@@ -1,0 +1,7 @@
+name = "fable-razona"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+
+# ACCESS_TEAM_DOMAIN, ACCESS_AUD and DEEPSEEK_API_KEY are configured
+# in Cloudflare deployment settings (the key only as an encrypted secret).
+# No real cases or data stores are connected at this stage.
