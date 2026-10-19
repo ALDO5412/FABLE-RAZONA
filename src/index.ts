@@ -1,0 +1,62 @@
+import { createRemoteJWKSet, jwtVerify } from "jose";
+
+export interface Env {
+  ACCESS_TEAM_DOMAIN?: string;
+  ACCESS_AUD?: string;
+  DEEPSEEK_API_KEY?: string;
+}
+
+const headers = {
+  "content-type": "application/json; charset=utf-8",
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+};
+
+function json(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), { status, headers });
+}
+
+function config(env: Env): { domain: string; audience: string } | null {
+  const domain = (env.ACCESS_TEAM_DOMAIN || "").trim().replace(/^https:\/\//, "").replace(/\/$/, "");
+  const audience = (env.ACCESS_AUD || "").trim();
+  if (!domain || !audience || !/^[a-zA-Z0-9.-]+\.cloudflareaccess\.com$/.test(domain)) return null;
+  return {domain, audience};
+}
+
+export async function authorize(request: Request, env: Env): Promise<boolean> {
+  const c = config(env);
+  if (!c) return false; // Fail closed when Cloudflare Access is not configured.
+  const token = request.headers.get("cf-access-jwt-assertion");
+  if (!token) return false;
+  try {
+    const issuer = `https://${c.domain}`;
+    const keys = createRemoteJWKSet(new URL(`${issuer}/cdn-cgi/access/certs`));
+    const verified = await jwtVerify(token, keys, { issuer, audience: c.audience, algorithms: ["RS256"] });
+    return typeof verified.payload.sub === "string" && verified.payload.sub.length > 0;
+  } catch { return false; }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname === "/api/health" && request.method === "GET") {
+      return json({service:"FABLE RAZONA",version:"0.1.0",status:"staging",readyForCases:false});
+    }
+    if (url.pathname === "/") {
+      return new Response("FABLE RAZONA — preparación técnica. Acceso a expedientes deshabilitado.", {
+        headers: {"content-type":"text/plain; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}
+      });
+    }
+    // Protect all other paths before any potential business operation.
+    if (!(await authorize(request, env))) return json({ok:false,error:"UNAUTHORIZED"},401);
+    if (url.pathname === "/api/cases" && request.method === "GET") {
+      return json({ok:true,cases:[],notice:"Sin expedientes incorporados. Almacenamiento todavía no configurado."});
+    }
+    if (url.pathname === "/api/analyze" && request.method === "POST") {
+      return json({ok:false,error:"NOT_ENABLED",notice:"Requiere almacenamiento seguro, trazabilidad y autorización explícita."},503);
+    }
+    return json({ok:false,error:"NOT_FOUND"},404);
+  }
+};
