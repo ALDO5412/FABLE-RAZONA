@@ -35,7 +35,6 @@ export async function syntheticMemory(request:Request,env:TestEnv):Promise<Respo
   if(body.expected_version===0)result=await env.FABLE_DB.prepare("INSERT OR IGNORE INTO case_states(case_id,state_id,version,payload_json,payload_sha256) VALUES(?,?,1,?,?)").bind(key,state,payload,checksum).run();
   else result=await env.FABLE_DB.prepare("UPDATE case_states SET version=?,payload_json=?,payload_sha256=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE case_id=? AND state_id=? AND version=?").bind(next,payload,checksum,key,state,body.expected_version).run();
   if(!result.meta.changes)return json({ok:false,error:"VERSION_CONFLICT"},409);
-  // Avoid logging state contents. Durable audit is required for production writes.
-  await env.FABLE_DB.prepare("INSERT INTO audit_events(event_id,case_id,action,actor_sub,result,metadata_json) VALUES(?,?,'SYNTHETIC_STATE_WRITE','access-authenticated','SUCCESS',?)").bind(crypto.randomUUID(),key,JSON.stringify({state_id:state,version:next})).run();
+  // SQLite triggers provide atomic audit alongside each successful write.
   return json({ok:true,case_id:key,state_id:state,version:next});
 }
