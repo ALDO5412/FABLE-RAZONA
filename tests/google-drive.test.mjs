@@ -180,3 +180,21 @@ test("Dashboard bundle enforces a signed Access identity before OAuth and Drive 
     assert.equal((await worker.fetch(correct,f.env)).status,200);
   });
 });
+
+test("Browser forms preserve same-origin POST Origin while refusing null or external origins",async()=>{
+  const f=setup();
+  for(const path of ["/oauth/google/start","/api/drive/test"]) {
+    const form=await handleGoogleDrive(req(path),f.env);
+    assert.equal(form.headers.get("referrer-policy"),"same-origin");
+    for(const unsafeOrigin of ["null","https://other.test",""]) {
+      const headers=unsafeOrigin?{origin:unsafeOrigin}:{};
+      const post=new Request(origin+path,{method:"POST",headers});
+      const response=await handleGoogleDrive(post,f.env);
+      assert.equal(response.status,403);
+      assert.equal((await response.json()).error,"ORIGIN_MISMATCH");
+    }
+  }
+  const start=await begin(f.env);
+  assert.equal(start.response.status,303);
+  assert.equal(start.response.headers.get("referrer-policy"),"no-referrer");
+});

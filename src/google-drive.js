@@ -15,7 +15,7 @@ function gdJson(value, status = 200, extra = {}) {
 }
 function gdForm(action, label, notice) {
   return new Response('<!doctype html><html lang="es"><meta charset="utf-8"><title>FABLE RAZONA — Drive</title><h1>FABLE RAZONA — Drive</h1><p>' + notice + '</p><form method="post" action="' + action + '"><button type="submit">' + label + '</button></form></html>',
-    {headers:{...gdHeaders, "content-type":"text/html; charset=utf-8"}});
+    {headers:{...gdHeaders, "referrer-policy":"same-origin", "content-type":"text/html; charset=utf-8"}});
 }
 function gdB64(bytes) { return btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }
 function gdUnb64(s) { return Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")), c=>c.charCodeAt(0)); }
