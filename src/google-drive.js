@@ -67,7 +67,7 @@ async function gdValidateForm(request, env, action) {
   } catch {return {status:403,error:"FORM_SESSION_INVALID"};}
   // Null/missing Origin is accepted only after authenticated Access plus a verified,
   // action-bound encrypted form token that also matches a host-only browser cookie.
-  return null;
+  return action==="/api/drive/review-state" ? {fields:Object.fromEntries(params)} : null;
 }
 function gdB64(bytes) { return btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }
 function gdUnb64(s) { return Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")), c=>c.charCodeAt(0)); }
@@ -188,7 +188,7 @@ export function inspectCaseState(document, expected) {
 export async function handleGoogleDrive(request, env) {
   let stage="REQUEST";
   const url=new URL(request.url);
-  const reviewBody=request.method==="POST" && url.pathname==="/api/drive/review-state" ? request.clone() : null;
+  let reviewFields;
   if(url.origin!==GD_ORIGIN) return gdJson({ok:false,error:"WRONG_ORIGIN"},400);
   if(url.pathname==="/api/drive/diagnostics" && request.method==="GET") {
     return gdJson({ok:true,configuration:{
@@ -202,7 +202,8 @@ export async function handleGoogleDrive(request, env) {
     if(request.method==="POST") {
       stage="FORM_VALIDATION";
       const failure=await gdValidateForm(request,env,url.pathname);
-      if(failure) return gdJson({ok:false,error:failure.error,notice:"Abre de nuevo la pantalla de conexión y pulsa su botón.",retry:GD_ORIGIN+(url.pathname==="/api/drive/test"?"/api/drive/test":"/oauth/google/start")},failure.status);
+      if(failure?.fields) reviewFields=failure.fields;
+      if(failure?.error) return gdJson({ok:false,error:failure.error,notice:"Abre de nuevo la pantalla de conexión y pulsa su botón.",retry:GD_ORIGIN+(url.pathname==="/api/drive/test"?"/api/drive/test":"/oauth/google/start")},failure.status);
     }
     if(url.pathname==="/oauth/google/start" && request.method==="GET") {
       stage="FORM_RENDER";
@@ -263,8 +264,7 @@ export async function handleGoogleDrive(request, env) {
         '<p><label>ID del Google Doc <input required name="file_id" maxlength="160" pattern="[A-Za-z0-9_-]+"></label></p>');
     }
     if(url.pathname==="/api/drive/review-state" && request.method==="POST") {
-      const params=new URLSearchParams(await reviewBody.text());
-      const reference={case_id:params.get("case_id"),state_id:params.get("state_id"),file_id:params.get("file_id")};
+      const reference={case_id:reviewFields?.case_id,state_id:reviewFields?.state_id,file_id:reviewFields?.file_id};
       if(!/^[A-Za-z0-9_-]{10,160}$/.test(reference.file_id || "") ||
          !/^[A-Za-z0-9_-]{1,160}$/.test(reference.case_id || "") ||
          !/^[A-Za-z0-9_-]{1,160}$/.test(reference.state_id || ""))
