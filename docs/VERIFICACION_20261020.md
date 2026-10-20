@@ -1,0 +1,11 @@
+# Comprobación del entorno (20-10-2026)
+- Fuente: respuesta de `/api/health` aportada por el operador.
+- Worker activo: versión 0.3.1, estado staging, `readyForCases=false`.
+- D1: binding `FABLE_DB` confirmado en panel por operador.
+- D1: tablas `cases`, `case_states`, `audit_events`, índice `idx_audit_case_time` comprobados por consulta SQL.
+- Prueba manual: `TEST-FABLE-001` existe, status synthetic; conteos cases=1, case_states=0, audit_events=0.
+- El módulo Google Drive existente es `src/google-drive.js` (JavaScript), no `src/google-drive.ts`.
+- El repositorio ya contiene `.github/workflows/validate.yml` con validación npm/TypeScript/Worker dry-run.
+- La ruta nueva `/api/diagnostics/d1` solo existe en rama y NO ha sido probada en Worker desplegado.
+- No habilitar escritura HTTP, expedientes reales ni DeepSeek antes de verificar compilación, autenticación y aislamiento.
+- No copiar secretos ni credenciales en informes, repositorio ni capturas.
