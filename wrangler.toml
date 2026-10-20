@@ -5,9 +5,12 @@ keep_vars = true
 
 # Public Access identifiers verified from signed Access redirect metadata.
 [vars]
+GOOGLE_CLIENT_ID = "1073326603990-itrng4guopqokt3o21vuhpdqci6f01sv.apps.googleusercontent.com"
 ACCESS_TEAM_DOMAIN = "odd-hat-efa1.cloudflareaccess.com"
 ACCESS_AUD = "e82bd3b9c133aac421586cbdb14db55ab65fb3c7ce7429e7e8d5aa817a223749"
 
 # DEEPSEEK_API_KEY must only be configured as an encrypted secret.
-# No real cases or data stores are connected at this stage.
+# Bind a dedicated KV namespace as FABLE_AUTH_KV in the dashboard.
+# Never put GOOGLE_CLIENT_SECRET or refresh tokens in this file.
+# No real cases are connected.
 

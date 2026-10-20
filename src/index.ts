@@ -1,10 +1,14 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { PROJECT_MEMORY, memoryStatus } from "./project-memory.js";
+import { handleGoogleDrive } from "./google-drive.js";
 
 export interface Env {
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
   DEEPSEEK_API_KEY?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  FABLE_AUTH_KV?: KVNamespace;
 }
 
 const headers = {
@@ -47,8 +51,11 @@ export default {
     // A public liveness probe contains no project or case details.
     if (url.pathname === "/healthz" && request.method === "GET") return json({ok:true});
     if (!(await authorize(request, env))) return json({ok:false,error:"UNAUTHORIZED"},401);
+    if (url.pathname.startsWith("/oauth/google/") || url.pathname === "/api/drive" || url.pathname.startsWith("/api/drive/")) {
+      return handleGoogleDrive(request, env);
+    }
     if (url.pathname === "/api/health" && request.method === "GET") {
-      return json({service:"FABLE RAZONA",version:"0.2.0",status:"staging",readyForCases:false,memory:memoryStatus()});
+      return json({service:"FABLE RAZONA",version:"0.3.0",status:"staging",readyForCases:false,memory:memoryStatus()});
     }
     if (url.pathname === "/") {
       return new Response("FABLE RAZONA — preparación técnica. Acceso a expedientes deshabilitado.", {
