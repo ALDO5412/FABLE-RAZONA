@@ -1409,7 +1409,7 @@ var dashboard_entry_default = {
 };
 // Google Drive bridge. All callers must first validate the owner's Cloudflare Access JWT.
 // No case data, free-form content, or credentials are accepted from request bodies.
-const GD_RELEASE = "2026-10-20.3";
+const GD_RELEASE = "2026-10-20.4";
 const GD_ORIGIN = "https://fable-razona.aldofloresp.workers.dev";
 const GD_CALLBACK = GD_ORIGIN + "/oauth/google/callback";
 const GD_SCOPE = "https://www.googleapis.com/auth/drive.file";
@@ -1508,8 +1508,18 @@ function gdConfig(env) {
   return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.FABLE_AUTH_KV?.get && env.FABLE_AUTH_KV?.put && env.FABLE_AUTH_KV?.delete);
 }
 async function gdGoogle(url, init) {
-  const response=await fetch(url,{...init,redirect:"error",signal:AbortSignal.timeout(15000)});
-  if(!response.ok) throw new Error("GOOGLE_REQUEST_FAILED");
+  let response;
+  try {response=await fetch(url,{...init,redirect:"error",signal:AbortSignal.timeout(15000)});}
+  catch {const failure=new Error("GOOGLE_NETWORK_FAILED");failure.safeReason="GOOGLE_NETWORK_FAILED";throw failure;}
+  if(!response.ok) {
+    const failure=new Error("GOOGLE_REQUEST_FAILED");
+    failure.safeReason="GOOGLE_REQUEST_FAILED";failure.googleHttpStatus=response.status;
+    // Whitelist machine codes only. Never expose error descriptions or provider response bodies.
+    const allowed=new Set(["invalid_client","invalid_grant","access_denied","unauthorized_client","invalid_scope","redirect_uri_mismatch"]);
+    try {const payload=await response.json();if(typeof payload.error==="string" && allowed.has(payload.error))failure.safeReason=payload.error;}
+    catch {}
+    throw failure;
+  }
   return response;
 }
 async function gdToken(env, params) {
@@ -1534,6 +1544,7 @@ async function gdRefresh(env, connection) {
 }
 const gdClear = {"set-cookie":GD_COOKIE+"=; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"};
 async function handleGoogleDrive(request, env) {
+  let stage="REQUEST";
   const url=new URL(request.url);
   if(url.origin!==GD_ORIGIN) return gdJson({ok:false,error:"WRONG_ORIGIN"},400);
   if(url.pathname==="/api/drive/diagnostics" && request.method==="GET") {
@@ -1546,15 +1557,18 @@ async function handleGoogleDrive(request, env) {
   if(!gdConfig(env)) return gdJson({ok:false,error:"DRIVE_SETUP_REQUIRED",required:["GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","FABLE_AUTH_KV"],readyForCases:false},503);
   try {
     if(request.method==="POST") {
+      stage="FORM_VALIDATION";
       const failure=await gdValidateForm(request,env,url.pathname);
       if(failure) return gdJson({ok:false,error:failure.error,notice:"Abre de nuevo la pantalla de conexión y pulsa su botón.",retry:GD_ORIGIN+(url.pathname==="/api/drive/test"?"/api/drive/test":"/oauth/google/start")},failure.status);
     }
     if(url.pathname==="/oauth/google/start" && request.method==="GET") {
-      return gdForm("/oauth/google/start","Conectar mi Google Drive",
+      stage="FORM_RENDER";
+      return await gdForm("/oauth/google/start","Conectar mi Google Drive",
         "Autoriza únicamente tu cuenta aldofloresp@gmail.com. Se solicitará acceso a archivos creados o seleccionados para esta aplicación. Los expedientes y el historial siguen deshabilitados.", env);
     }
     if(url.pathname==="/oauth/google/start" && request.method==="POST") {
       const state=gdRandom(), verifier=gdRandom();
+      stage="OAUTH_STATE_SAVE";
       await gdPut(env,"oauth-state:"+state,{verifier,createdAt:Date.now()},{expirationTtl:600});
       const challenge=gdB64(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
       const destination=new URL("https://accounts.google.com/o/oauth2/v2/auth");
@@ -1568,36 +1582,46 @@ async function handleGoogleDrive(request, env) {
       const state=url.searchParams.get("state");
       const cookie=(request.headers.get("cookie")||"").split(";").map(v=>v.trim()).find(v=>v.startsWith(GD_COOKIE+"="))?.slice(GD_COOKIE.length+1);
       if(!state || !/^[A-Za-z0-9_-]{43}$/.test(state) || cookie!==state) return gdJson({ok:false,error:"INVALID_OAUTH_STATE"},400,gdClear);
+      stage="OAUTH_STATE_READ";
       const pending=await gdGet(env,"oauth-state:"+state);
       if(!pending || Date.now()-pending.createdAt>600000 || Date.now()<pending.createdAt) return gdJson({ok:false,error:"EXPIRED_OAUTH_STATE"},400,gdClear);
+      stage="OAUTH_STATE_CONSUME";
       await env.FABLE_AUTH_KV.delete("oauth-state:"+state);
       if(url.searchParams.has("error")) return gdJson({ok:false,error:"CONSENT_NOT_GRANTED"},400,gdClear);
       const code=url.searchParams.get("code");
       if(!code) return gdJson({ok:false,error:"OAUTH_CODE_MISSING"},400,gdClear);
+      stage="TOKEN_EXCHANGE";
       const token=await gdToken(env,{grant_type:"authorization_code",code,redirect_uri:GD_CALLBACK,code_verifier:pending.verifier});
+      stage="GOOGLE_IDENTITY";
       const email=await gdIdentity(token.access_token);
       if(typeof token.scope!=="string" || !token.scope.split(" ").includes(GD_SCOPE) || token.scope.split(" ").includes("https://www.googleapis.com/auth/drive"))
         return gdJson({ok:false,error:"UNEXPECTED_DRIVE_SCOPE"},400,gdClear);
       if(typeof token.refresh_token!=="string" || !token.refresh_token) return gdJson({ok:false,error:"OFFLINE_CONSENT_REQUIRED"},400,gdClear);
       // Store only encrypted refresh credentials. Access tokens are never persisted or returned.
+      stage="VAULT_SAVE";
       await gdPut(env,"google-connection",{refresh_token:token.refresh_token,email,connectedAt:new Date().toISOString()});
       return new Response(null,{status:303,headers:{...gdHeaders,...gdClear,location:GD_ORIGIN+"/api/drive"}});
     }
     if(url.pathname==="/api/drive" && request.method==="GET") {
+      stage="VAULT_READ";
       const connection=await gdGet(env,"google-connection");
       if(!connection) return gdJson({ok:true,connected:false,status:"CONSENT_REQUIRED",start:GD_ORIGIN+"/oauth/google/start",readyForCases:false});
+      stage="TOKEN_REFRESH";
       await gdRefresh(env,connection);
       return gdJson({ok:true,connected:true,account:connection.email,status:"GOOGLE_IDENTITY_VERIFIED",
         scope:GD_SCOPE,connectedAt:connection.connectedAt,storageTest:"NOT_EXECUTED_BY_STATUS",
         test:GD_ORIGIN+"/api/drive/test",readyForCases:false,caseMemoryEnabled:false,conversationHistoryEnabled:false});
     }
     if(url.pathname==="/api/drive/test" && request.method==="GET") {
-      return gdForm("/api/drive/test","Guardar y releer prueba sintética",
+      stage="FORM_RENDER";
+      return await gdForm("/api/drive/test","Guardar y releer prueba sintética",
         "Se creará un archivo JSON de prueba en Mi unidad. No se leerán ni importarán expedientes.", env);
     }
     if(url.pathname==="/api/drive/test" && request.method==="POST") {
+      stage="VAULT_READ";
       const connection=await gdGet(env,"google-connection");
       if(!connection) return gdJson({ok:false,error:"CONSENT_REQUIRED"},409);
+      stage="TOKEN_REFRESH";
       const access=await gdRefresh(env,connection);
       const operationId=crypto.randomUUID(), savedAt=new Date().toISOString();
       const data={schema_version:1,case_id:"TEST-FABLE-RAZONA-CONEXION",state_id:"TEST-"+operationId,
@@ -1609,10 +1633,12 @@ async function handleGoogleDrive(request, env) {
       const boundary="fable_"+operationId;
       const body="--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+JSON.stringify(metadata)+
         "\r\n--"+boundary+"\r\nContent-Type: application/json\r\n\r\n"+content+"\r\n--"+boundary+"--";
+      stage="SYNTHETIC_UPLOAD";
       const created=await (await gdGoogle("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,version,modifiedTime",{
         method:"POST",headers:{authorization:"Bearer "+access,"content-type":"multipart/related; boundary="+boundary},body})).json();
       if(typeof created.id!=="string" || !/^[A-Za-z0-9_-]+$/.test(created.id)) throw new Error("FILE_ID_MISSING");
       const fileUrl="https://www.googleapis.com/drive/v3/files/"+created.id;
+      stage="SYNTHETIC_READBACK";
       const readback=await (await gdGoogle(fileUrl+"?alt=media",{headers:{authorization:"Bearer "+access}})).text();
       if(readback!==content) return gdJson({ok:false,error:"READBACK_MISMATCH",fileId:created.id,operationId},502);
       const receipt={operation_id:operationId,file_id:created.id,case_id:data.case_id,state_id:data.state_id,
@@ -1620,13 +1646,28 @@ async function handleGoogleDrive(request, env) {
         saved_at:savedAt,readback_at:new Date().toISOString(),preserved_fields:"EXACT_BYTES_MATCH",
         result:"PASS_READBACK",synthetic:true,readyForCases:false};
       // A receipt contains no case evidence or credentials.
+      stage="RECEIPT_SAVE";
       await env.FABLE_AUTH_KV.put("last-synthetic-test",JSON.stringify(receipt));
       return gdJson({ok:true,receipt});
     }
     return gdJson({ok:false,error:"METHOD_OR_ROUTE_NOT_ALLOWED"},405);
-  } catch {
-    // Never return Google response bodies, code parameters, client secrets or tokens.
-    return gdJson({ok:false,error:"DRIVE_OPERATION_FAILED",notice:"Revisa la configuración o vuelve a autorizar Google. No se reintentó ninguna escritura automáticamente.",readyForCases:false},502,gdClear);
+  } catch(error) {
+    // Report only a controlled stage, whitelisted reason and numeric HTTP status.
+    const allowed=new Set(["invalid_client","invalid_grant","access_denied","unauthorized_client","invalid_scope","redirect_uri_mismatch","GOOGLE_REQUEST_FAILED","GOOGLE_NETWORK_FAILED"]);
+    const reason=allowed.has(error?.safeReason)?error.safeReason:
+      (["VAULT_READ","VAULT_SAVE","OAUTH_STATE_READ","OAUTH_STATE_SAVE","OAUTH_STATE_CONSUME","RECEIPT_SAVE"].includes(stage)?"AUTHORIZATION_STORAGE_FAILED":"INTERNAL_OPERATION_FAILED");
+    const messages={
+      invalid_client:"Google rechazó el ID o secreto del cliente. Comprueba que ambos pertenecen al cliente FABLE RAZONA - Drive.",
+      invalid_grant:"La autorización venció, fue revocada o el código ya fue usado. Abre la conexión de nuevo.",
+      redirect_uri_mismatch:"La dirección de retorno debe coincidir exactamente con la configurada en Google.",
+      access_denied:"Google no concedió el permiso. Inicia la conexión de nuevo con tu cuenta autorizada.",
+      GOOGLE_NETWORK_FAILED:"No se pudo contactar con Google. No se reintentó ninguna escritura.",
+      AUTHORIZATION_STORAGE_FAILED:"No se pudo leer o guardar la autorización. Comprueba la vinculación KV y si cambió el secreto.",
+    };
+    return gdJson({ok:false,error:"DRIVE_OPERATION_FAILED",stage,reason,
+      ...(Number.isInteger(error?.googleHttpStatus)?{googleHttpStatus:error.googleHttpStatus}:{}),
+      notice:messages[reason]||"Falló el paso indicado. No se mostraron credenciales ni se reintentaron escrituras.",
+      retry:GD_ORIGIN+"/oauth/google/start",readyForCases:false},502,gdClear);
   }
 }
 

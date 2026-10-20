@@ -14,6 +14,7 @@ function setup(options={}) {
   const fakeFetch=async(url,init={})=>{
     url=String(url); calls.push({url,init});
     if(url==="https://oauth2.googleapis.com/token") {
+      if(options.tokenError) return Response.json({error:options.tokenError,error_description:"PRIVATE_DESCRIPTION_SYNTHETIC_TOKEN"},{status:400});
       const params=new URLSearchParams(init.body);
       assert.equal(params.get("client_secret"),env.GOOGLE_CLIENT_SECRET);
       if(params.get("grant_type")==="authorization_code") {
@@ -263,8 +264,8 @@ test("Diagnostics expose deployment version and configuration presence, never cr
   const f=setup();
   const response=await handleGoogleDrive(req("/api/drive/diagnostics"),f.env);
   const data=await response.json();
-  assert.equal(response.headers.get("x-fable-release"),"2026-10-20.3");
-  assert.equal(data.release,"2026-10-20.3");assert.equal(data.configuration.vaultBound,true);
+  assert.equal(response.headers.get("x-fable-release"),"2026-10-20.4");
+  assert.equal(data.release,"2026-10-20.4");assert.equal(data.configuration.vaultBound,true);
   assert.ok(!JSON.stringify(data).includes(f.env.GOOGLE_CLIENT_SECRET));
 });
 
@@ -274,4 +275,32 @@ test("Only the OAuth start form permits redirects to Google's exact authorizatio
   assert.equal(start.headers.get("content-security-policy"),"default-src 'none'; form-action 'self' https://accounts.google.com; frame-ancestors 'none'");
   const storage=await handleGoogleDrive(req("/api/drive/test"),f.env);
   assert.equal(storage.headers.get("content-security-policy"),"default-src 'none'; form-action 'self'; frame-ancestors 'none'");
+});
+
+test("OAuth errors identify the failing step without exposing provider descriptions or credentials",async()=>{
+  for(const reason of ["invalid_client","invalid_grant"]) {
+    const f=setup({tokenError:reason});
+    await withFetch(f.fakeFetch,async()=>{
+      const {response}=await connect(f.env),body=await response.json();
+      assert.equal(body.stage,"TOKEN_EXCHANGE");assert.equal(body.reason,reason);assert.equal(body.googleHttpStatus,400);
+      assert.equal(body.release,"2026-10-20.4");
+      assert.ok(!JSON.stringify(body).includes("PRIVATE_DESCRIPTION"));
+      assert.ok(!JSON.stringify(body).includes(f.env.GOOGLE_CLIENT_SECRET));
+      assert.equal(f.items.has("google-connection"),false);
+    });
+  }
+});
+test("Unknown provider messages are not reflected to the browser",async()=>{
+  const f=setup({tokenError:"secret-value-must-never-appear"});
+  await withFetch(f.fakeFetch,async()=>{
+    const {response}=await connect(f.env),body=await response.json();
+    assert.equal(body.reason,"GOOGLE_REQUEST_FAILED");
+    assert.ok(!JSON.stringify(body).includes("secret-value"));
+  });
+});
+test("KV failure is attributed without leaking the exception text",async()=>{
+  const f=setup();f.env.FABLE_AUTH_KV.put=async()=>{throw new Error("PRIVATE_EXCEPTION_TOKEN");};
+  const response=await submit(f.env,"/oauth/google/start"),body=await response.json();
+  assert.equal(body.stage,"OAUTH_STATE_SAVE");assert.equal(body.reason,"AUTHORIZATION_STORAGE_FAILED");
+  assert.ok(!JSON.stringify(body).includes("PRIVATE_EXCEPTION"));
 });
