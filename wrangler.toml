@@ -14,3 +14,7 @@ ACCESS_AUD = "e82bd3b9c133aac421586cbdb14db55ab65fb3c7ce7429e7e8d5aa817a223749"
 # Never put GOOGLE_CLIENT_SECRET or refresh tokens in this file.
 # No real cases are connected.
 
+
+[[kv_namespaces]]
+binding = "FABLE_AUTH_KV"
+id = "59bb1dfa554145a4b534d00517c57ae5"
