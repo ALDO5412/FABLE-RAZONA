@@ -18,3 +18,10 @@ ACCESS_AUD = "e82bd3b9c133aac421586cbdb14db55ab65fb3c7ce7429e7e8d5aa817a223749"
 [[kv_namespaces]]
 binding = "FABLE_AUTH_KV"
 id = "59bb1dfa554145a4b534d00517c57ae5"
+
+# Base D1 exclusiva de FABLE RAZONA; ID verificado en Cloudflare el 20-10-2026.
+[[d1_databases]]
+binding = "FABLE_DB"
+database_name = "fable-razona-db"
+database_id = "c82cd05c-febf-4106-aace-aa5e82a65533"
+migrations_dir = "migrations"
