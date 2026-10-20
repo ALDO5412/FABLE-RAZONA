@@ -34,7 +34,9 @@ export async function authorize(request: Request, env: Env): Promise<boolean> {
     const issuer = `https://${c.domain}`;
     const keys = createRemoteJWKSet(new URL(`${issuer}/cdn-cgi/access/certs`));
     const verified = await jwtVerify(token, keys, { issuer, audience: c.audience, algorithms: ["RS256"] });
-    return typeof verified.payload.sub === "string" && verified.payload.sub.length > 0;
+    return typeof verified.payload.sub === "string" && verified.payload.sub.length > 0
+      && typeof verified.payload.email === "string"
+      && verified.payload.email.trim().toLowerCase() === "aldofloresp@gmail.com";
   } catch { return false; }
 }
 
