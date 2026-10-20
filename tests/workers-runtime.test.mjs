@@ -55,7 +55,7 @@ test("Native Workers exchanges and refreshes synthetic authorization with manual
     assert.equal(response.status,303);
     const status=await mf.dispatchFetch(origin+"/api/drive"),body=await status.json();
     assert.equal(status.status,200);assert.equal(body.connected,true);
-    assert.equal(body.release,"2026-10-20.5");assert.equal(body.readyForCases,false);
+    assert.equal(body.release,"2026-10-20.6");assert.equal(body.readyForCases,false);
     assert.ok(!JSON.stringify(body).includes("synthetic-refresh"));
   } finally {await mf.dispose();await mock.close();}
 });

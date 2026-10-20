@@ -202,7 +202,7 @@ test("Forms identify the release and contain action-bound tokens without persist
     const form=await handleGoogleDrive(req(path),f.env);
     assert.equal(form.headers.get("referrer-policy"),"same-origin");
     const html=await form.text();
-    assert.match(html,/2026-10-20\.5/);assert.match(html,/name="_csrf"/);
+    assert.match(html,/2026-10-20\.6/);assert.match(html,/name="_csrf"/);
     assert.ok(!html.includes(f.env.GOOGLE_CLIENT_SECRET));
     assert.match(form.headers.get("set-cookie"),/^__Host-fable_drive_form=.*Secure; HttpOnly; SameSite=Lax; Path=\//);
   }
