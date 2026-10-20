@@ -1409,7 +1409,7 @@ var dashboard_entry_default = {
 };
 // Google Drive bridge. All callers must first validate the owner's Cloudflare Access JWT.
 // No case data, free-form content, or credentials are accepted from request bodies.
-const GD_RELEASE = "2026-10-20.5";
+const GD_RELEASE = "2026-10-20.6";
 const GD_ORIGIN = "https://fable-razona.aldofloresp.workers.dev";
 const GD_CALLBACK = GD_ORIGIN + "/oauth/google/callback";
 const GD_SCOPE = "https://www.googleapis.com/auth/drive.file";
@@ -1429,13 +1429,13 @@ function gdCookieValue(request, name) {
   return (request.headers.get("cookie") || "").split(";").map(v=>v.trim())
     .find(v=>v.startsWith(name+"="))?.slice(name.length+1);
 }
-async function gdForm(action, label, notice, env) {
+async function gdForm(action, label, notice, env, fields = "") {
   const token=gdB64(new TextEncoder().encode(await gdSeal({
     purpose:"drive-form", action, nonce:gdRandom(), createdAt:Date.now()
   },env.GOOGLE_CLIENT_SECRET)));
   const html='<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
     '<title>FABLE RAZONA — Drive</title><main><h1>FABLE RAZONA</h1><h2>Conexión con Google Drive</h2><p>'+notice+
-    '</p><form method="post" action="'+action+'"><input type="hidden" name="_csrf" value="'+token+'"><button type="submit">'+label+
+    '</p><form method="post" action="'+action+'"><input type="hidden" name="_csrf" value="'+token+'">'+fields+'<button type="submit">'+label+
     '</button></form><p><a href="/">Volver al inicio</a></p><small>Versión '+GD_RELEASE+'</small></main></html>';
   return new Response(html,{headers:{...gdHeaders,"referrer-policy":"same-origin","content-type":"text/html; charset=utf-8",
     "content-security-policy": action==="/oauth/google/start"
@@ -1463,7 +1463,8 @@ async function gdValidateForm(request, env, action) {
   const bytes=new Uint8Array(length);let offset=0;
   for(const chunk of chunks) {bytes.set(chunk,offset);offset+=chunk.length;}
   const params=new URLSearchParams(new TextDecoder().decode(bytes));
-  if([...params.keys()].some(key=>key!=="_csrf") || params.getAll("_csrf").length>1)
+  const allowedFields=action==="/api/drive/review-state" ? ["_csrf","case_id","state_id","file_id"] : ["_csrf"];
+  if([...params.keys()].some(key=>!allowedFields.includes(key)) || allowedFields.some(key=>params.getAll(key).length>1))
     return {status:400,error:"BODY_NOT_ALLOWED"};
   const token=params.get("_csrf"), cookie=gdCookieValue(request,GD_FORM_COOKIE);
   if(!token || token.length>2048 || !cookie || token!==cookie) return {status:403,error:"FORM_SESSION_INVALID"};
@@ -1543,9 +1544,60 @@ async function gdRefresh(env, connection) {
   return token.access_token;
 }
 const gdClear = {"set-cookie":GD_COOKIE+"=; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"};
+// Pure validation only. No network, persistence, evidence conclusions or model calls.
+function inspectCaseState(document, expected) {
+  const fail = error => ({ok:false,error,readyForCases:false});
+  if (!expected || !/^[A-Za-z0-9_-]{1,160}$/.test(expected.case_id || "") ||
+      !/^[A-Za-z0-9_-]{1,160}$/.test(expected.state_id || "") ||
+      !/^[A-Za-z0-9_-]{10,160}$/.test(expected.file_id || "")) return fail("INVALID_CASE_REFERENCE");
+  if (document?.documentId !== expected.file_id) return fail("SOURCE_ID_MISMATCH");
+  if (typeof document.revisionId !== "string" || !document.revisionId) return fail("NATIVE_REVISION_MISSING");
+  // Include all document tabs rather than silently importing the first tab only.
+  const chunks = [];
+  function elements(items) {
+    for (const item of items || []) {
+      for (const e of item.paragraph?.elements || []) if (typeof e.textRun?.content === "string") chunks.push(e.textRun.content);
+      for (const row of item.table?.tableRows || []) for (const cell of row.tableCells || []) elements(cell.content);
+    }
+  }
+  function tabs(items) {
+    for (const tab of items || []) {
+      elements(tab.documentTab?.body?.content);
+      tabs(tab.childTabs);
+    }
+  }
+  if (document.tabs?.length) tabs(document.tabs); else elements(document.body?.content);
+  const text = chunks.join("").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  if (!text || text.length > 200000) return fail("STATE_CONTENT_UNAVAILABLE_OR_TOO_LARGE");
+  function fields(key) {
+    return text.split("\n").filter(line => line.startsWith(key+":")).map(line => line.slice(key.length+1).trim());
+  }
+  for (const key of ["case_id","state_id"]) {
+    const values=fields(key);
+    if (values.length!==1 || values[0]!==expected[key]) return fail("CASE_IDENTITY_MISMATCH");
+  }
+  const logical = fields("logical_revision");
+  const logicalRevision = logical.length===1 && /^[1-9][0-9]*$/.test(logical[0]) && Number.isSafeInteger(Number(logical[0]))
+    ? Number(logical[0]) : null;
+  const counts = {};
+  for (const name of ["OBJECTIVE","PENDING","NEXT_STEP"]) {
+    counts[name] = text.split("\n").filter(line=>line.trim()===name).length;
+  }
+  const issues=[];
+  if (logicalRevision===null) issues.push("LOGICAL_REVISION_UNRESOLVED");
+  if (fields("updated_at").length!==1 || !/^\d{4}-\d{2}-\d{2}/.test(fields("updated_at")[0] || "")) issues.push("UPDATED_AT_UNRESOLVED");
+  for (const [name,count] of Object.entries(counts)) if(count!==1) issues.push(name+"_NOT_UNIQUE");
+  if (/^historical_aliases:|ALIAS_IDENTITY_VERIFIED|NEXT_STEP_ALIAS_HISTORY/m.test(text)) issues.push("ALIAS_RECONCILIATION_REQUIRED");
+  return {ok:true,status:"SOURCE_IDENTITY_READ",case_id:expected.case_id,state_id:expected.state_id,
+    file_id:document.documentId,native_revision:document.revisionId,logical_revision:logicalRevision,
+    section_counts:counts,issues,readyForCases:false,caseMemoryEnabled:false,mutation:"NOT_EXECUTED",
+    evidenceValidation:"NOT_EXECUTED"};
+}
+
 async function handleGoogleDrive(request, env) {
   let stage="REQUEST";
   const url=new URL(request.url);
+  const reviewBody=request.method==="POST" && url.pathname==="/api/drive/review-state" ? request.clone() : null;
   if(url.origin!==GD_ORIGIN) return gdJson({ok:false,error:"WRONG_ORIGIN"},400);
   if(url.pathname==="/api/drive/diagnostics" && request.method==="GET") {
     return gdJson({ok:true,configuration:{
@@ -1611,6 +1663,49 @@ async function handleGoogleDrive(request, env) {
       return gdJson({ok:true,connected:true,account:connection.email,status:"GOOGLE_IDENTITY_VERIFIED",
         scope:GD_SCOPE,connectedAt:connection.connectedAt,storageTest:"NOT_EXECUTED_BY_STATUS",
         test:GD_ORIGIN+"/api/drive/test",readyForCases:false,caseMemoryEnabled:false,conversationHistoryEnabled:false});
+    }
+    if(url.pathname==="/api/drive/review-state" && request.method==="GET") {
+      return await gdForm("/api/drive/review-state","Revisar identidad del estado",
+        "Lectura de un único CASE STATE previamente seleccionado para esta aplicación. No guarda ni modifica expedientes. No envía datos a DeepSeek.",env,
+        '<p><label>CASE_ID <input required name="case_id" maxlength="160" pattern="[A-Za-z0-9_-]+"></label></p>'+
+        '<p><label>STATE_ID <input required name="state_id" maxlength="160" pattern="[A-Za-z0-9_-]+"></label></p>'+
+        '<p><label>ID del Google Doc <input required name="file_id" maxlength="160" pattern="[A-Za-z0-9_-]+"></label></p>');
+    }
+    if(url.pathname==="/api/drive/review-state" && request.method==="POST") {
+      const params=new URLSearchParams(await reviewBody.text());
+      const reference={case_id:params.get("case_id"),state_id:params.get("state_id"),file_id:params.get("file_id")};
+      if(!/^[A-Za-z0-9_-]{10,160}$/.test(reference.file_id || "") ||
+         !/^[A-Za-z0-9_-]{1,160}$/.test(reference.case_id || "") ||
+         !/^[A-Za-z0-9_-]{1,160}$/.test(reference.state_id || ""))
+        return gdJson({ok:false,error:"INVALID_CASE_REFERENCE",readyForCases:false},400);
+      stage="VAULT_READ";
+      const connection=await gdGet(env,"google-connection");
+      if(!connection) return gdJson({ok:false,error:"CONSENT_REQUIRED",readyForCases:false},409);
+      stage="TOKEN_REFRESH";
+      const access=await gdRefresh(env,connection);
+      stage="CASE_STATE_READ";
+      let response;
+      try {
+        response=await gdGoogle("https://docs.googleapis.com/v1/documents/"+reference.file_id+"?includeTabsContent=true",{
+          headers:{authorization:"Bearer "+access}
+        });
+      } catch(error) {
+        if([403,404].includes(error?.googleHttpStatus))
+          return gdJson({ok:false,error:"SOURCE_NOT_ACCESSIBLE",notice:"El Worker no tiene acceso a este archivo. La conexión de ChatGPT y la del Worker tienen permisos independientes. Debe seleccionarse el archivo para esta aplicación; no se ampliaron los permisos de Drive.",readyForCases:false},409);
+        throw error;
+      }
+      // Limit provider data before parsing. Never log document bodies.
+      const reader=response.body.getReader(),chunks=[];let length=0;
+      for(;;) {
+        const part=await reader.read();if(part.done)break;
+        length+=part.value.byteLength;
+        if(length>1000000) {await reader.cancel();return gdJson({ok:false,error:"SOURCE_TOO_LARGE",readyForCases:false},413);}
+        chunks.push(part.value);
+      }
+      const bytes=new Uint8Array(length);let offset=0;
+      for(const chunk of chunks) {bytes.set(chunk,offset);offset+=chunk.length;}
+      const result=inspectCaseState(JSON.parse(new TextDecoder().decode(bytes)),reference);
+      return gdJson({...result,read_at:new Date().toISOString(),saved:false},result.ok?200:409);
     }
     if(url.pathname==="/api/drive/test" && request.method==="GET") {
       stage="FORM_RENDER";

@@ -265,8 +265,8 @@ test("Diagnostics expose deployment version and configuration presence, never cr
   const f=setup();
   const response=await handleGoogleDrive(req("/api/drive/diagnostics"),f.env);
   const data=await response.json();
-  assert.equal(response.headers.get("x-fable-release"),"2026-10-20.5");
-  assert.equal(data.release,"2026-10-20.5");assert.equal(data.configuration.vaultBound,true);
+  assert.equal(response.headers.get("x-fable-release"),"2026-10-20.6");
+  assert.equal(data.release,"2026-10-20.6");assert.equal(data.configuration.vaultBound,true);
   assert.ok(!JSON.stringify(data).includes(f.env.GOOGLE_CLIENT_SECRET));
 });
 
@@ -284,7 +284,7 @@ test("OAuth errors identify the failing step without exposing provider descripti
     await withFetch(f.fakeFetch,async()=>{
       const {response}=await connect(f.env),body=await response.json();
       assert.equal(body.stage,"TOKEN_EXCHANGE");assert.equal(body.reason,reason);assert.equal(body.googleHttpStatus,400);
-      assert.equal(body.release,"2026-10-20.5");
+      assert.equal(body.release,"2026-10-20.6");
       assert.ok(!JSON.stringify(body).includes("PRIVATE_DESCRIPTION"));
       assert.ok(!JSON.stringify(body).includes(f.env.GOOGLE_CLIENT_SECRET));
       assert.equal(f.items.has("google-connection"),false);
@@ -304,4 +304,47 @@ test("KV failure is attributed without leaking the exception text",async()=>{
   const response=await submit(f.env,"/oauth/google/start"),body=await response.json();
   assert.equal(body.stage,"OAUTH_STATE_SAVE");assert.equal(body.reason,"AUTHORIZATION_STORAGE_FAILED");
   assert.ok(!JSON.stringify(body).includes("PRIVATE_EXCEPTION"));
+});
+
+async function reviewRequest(env, reference, originHeader=origin) {
+  const request=await formRequest(env,"/api/drive/review-state",originHeader);
+  const body=new URLSearchParams(await request.text());
+  for(const [key,value] of Object.entries(reference)) body.set(key,value);
+  return new Request(request.url,{method:"POST",headers:request.headers,body});
+}
+test("State review reads one authorized Google Doc without writes or payload disclosure",async()=>{
+  const f=setup(),reference={case_id:"TEST-CASE-A",state_id:"TEST-STATE-A",file_id:"synthetic_state_A"};
+  const source={documentId:reference.file_id,revisionId:"native-A",body:{content:[{paragraph:{elements:[{textRun:{content:
+    "case_id: TEST-CASE-A\nstate_id: TEST-STATE-A\nlogical_revision: 1\nupdated_at: 2026-10-20\nOBJECTIVE\nPRIVATE_SOURCE_TEXT\nPENDING\nReview\nNEXT_STEP\nReview\n"
+  }}]}}]}};
+  await withFetch(async(url,init)=>{
+    if(String(url).startsWith("https://docs.googleapis.com/")) {
+      f.calls.push({url,init});assert.equal(init.redirect,"manual");assert.equal(init.method,undefined);
+      return Response.json(source);
+    }
+    return f.fakeFetch(url,init);
+  },async()=>{
+    await connect(f.env);f.calls.length=0;
+    const response=await handleGoogleDrive(await reviewRequest(f.env,reference),f.env);
+    assert.equal(response.status,200);
+    const r=await response.json();
+    assert.equal(r.case_id,reference.case_id);assert.equal(r.native_revision,"native-A");assert.equal(r.saved,false);
+    assert.equal(r.readyForCases,false);assert.ok(!JSON.stringify(r).includes("PRIVATE_SOURCE_TEXT"));
+    assert.equal(f.calls.filter(c=>String(c.url).includes("docs.googleapis.com")).length,1);
+    assert.ok(!f.calls.some(c=>String(c.url).includes("/upload/")));
+  });
+});
+test("Review cannot bypass selection, CSRF or source identifier validation",async()=>{
+  const f=setup(),reference={case_id:"TEST-CASE-A",state_id:"TEST-STATE-A",file_id:"synthetic_state_A"};
+  await withFetch(async(url,init)=>{
+    if(String(url).startsWith("https://docs.googleapis.com/")) return Response.json({error:{message:"PRIVATE_DETAIL"}},{status:403});
+    return f.fakeFetch(url,init);
+  },async()=>{
+    await connect(f.env);
+    assert.equal((await handleGoogleDrive(await reviewRequest(f.env,reference,"https://foreign.example"),f.env)).status,403);
+    assert.equal((await handleGoogleDrive(await reviewRequest(f.env,{...reference,file_id:"../token"}),f.env)).status,400);
+    const denied=await handleGoogleDrive(await reviewRequest(f.env,reference),f.env);
+    assert.equal(denied.status,409);const r=await denied.json();assert.equal(r.error,"SOURCE_NOT_ACCESSIBLE");
+    assert.ok(!JSON.stringify(r).includes("PRIVATE_DETAIL"));
+  });
 });
