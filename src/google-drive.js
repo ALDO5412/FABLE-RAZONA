@@ -1,6 +1,6 @@
 // Google Drive bridge. All callers must first validate the owner's Cloudflare Access JWT.
 // No case data, free-form content, or credentials are accepted from request bodies.
-const GD_RELEASE = "2026-10-20.4";
+const GD_RELEASE = "2026-10-20.5";
 const GD_ORIGIN = "https://fable-razona.aldofloresp.workers.dev";
 const GD_CALLBACK = GD_ORIGIN + "/oauth/google/callback";
 const GD_SCOPE = "https://www.googleapis.com/auth/drive.file";
@@ -100,7 +100,7 @@ function gdConfig(env) {
 }
 async function gdGoogle(url, init) {
   let response;
-  try {response=await fetch(url,{...init,redirect:"error",signal:AbortSignal.timeout(15000)});}
+  try {response=await fetch(url,{...init,redirect:"manual",signal:AbortSignal.timeout(15000)});}
   catch {const failure=new Error("GOOGLE_NETWORK_FAILED");failure.safeReason="GOOGLE_NETWORK_FAILED";throw failure;}
   if(!response.ok) {
     const failure=new Error("GOOGLE_REQUEST_FAILED");

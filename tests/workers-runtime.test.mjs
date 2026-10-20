@@ -1,0 +1,65 @@
+// Actual workerd runtime with synthetic Google replies and no real network or credentials.
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {Miniflare,createFetchMock} from "miniflare";
+const origin="https://fable-razona.aldofloresp.workers.dev";
+const scope="https://www.googleapis.com/auth/drive.file";
+const production=await readFile(new URL("../src/google-drive.js",import.meta.url),"utf8");
+async function runtime(source,{redirect=false}={}) {
+  const mock=createFetchMock();mock.disableNetConnect();
+  mock.get("https://oauth2.googleapis.com").intercept({method:"POST",path:"/token"})
+    .reply(redirect?302:200,redirect?"":JSON.stringify({access_token:"synthetic-access",refresh_token:"synthetic-refresh",scope}),
+      {headers:redirect?{location:"https://untrusted.example/capture"}:{"content-type":"application/json"}}).persist();
+  mock.get("https://openidconnect.googleapis.com").intercept({method:"GET",path:"/v1/userinfo"})
+    .reply(200,JSON.stringify({email:"aldofloresp@gmail.com",email_verified:true}),
+      {headers:{"content-type":"application/json"}}).persist();
+  const mf=new Miniflare({modules:true,compatibilityDate:"2026-10-01",cf:false,
+    script:source+"\nexport default {fetch:handleGoogleDrive};",
+    bindings:{GOOGLE_CLIENT_ID:"synthetic-client",GOOGLE_CLIENT_SECRET:"synthetic-runtime-only-secret"},
+    kvNamespaces:["FABLE_AUTH_KV"],fetchMock:mock});
+  return {mf,mock};
+}
+async function connect(mf) {
+  const form=await mf.dispatchFetch(origin+"/oauth/google/start");
+  assert.equal(form.status,200);
+  const html=await form.text(),token=html.match(/name="_csrf" value="([^"]+)"/)?.[1];
+  assert.ok(token);
+  const formCookie=form.headers.get("set-cookie").split(";")[0];
+  const start=await mf.dispatchFetch(origin+"/oauth/google/start",{method:"POST",headers:{
+    origin,cookie:formCookie,"content-type":"application/x-www-form-urlencoded"
+  },body:new URLSearchParams({_csrf:token}).toString()});
+  assert.equal(start.status,303);
+  const state=new URL(start.headers.get("location")).searchParams.get("state");
+  const cookie=start.headers.get("set-cookie").split(";")[0];
+  return mf.dispatchFetch(origin+"/oauth/google/callback?state="+state+"&code=synthetic-code",{headers:{cookie}});
+}
+test("Native Workers reproduces the former unsupported redirect mode failure",async()=>{
+  const old=production.replace('redirect:"manual",signal:AbortSignal.timeout(15000)','redirect:"error",signal:AbortSignal.timeout(15000)');
+  assert.notEqual(old,production);
+  const {mf,mock}=await runtime(old);
+  try {
+    const response=await connect(mf),body=await response.json();
+    assert.equal(response.status,502);
+    assert.equal(body.stage,"TOKEN_EXCHANGE");assert.equal(body.reason,"GOOGLE_NETWORK_FAILED");
+  } finally {await mf.dispose();await mock.close();}
+});
+test("Native Workers exchanges and refreshes synthetic authorization with manual redirects",async()=>{
+  const {mf,mock}=await runtime(production);
+  try {
+    const response=await connect(mf);
+    assert.equal(response.status,303);
+    const status=await mf.dispatchFetch(origin+"/api/drive"),body=await status.json();
+    assert.equal(status.status,200);assert.equal(body.connected,true);
+    assert.equal(body.release,"2026-10-20.5");assert.equal(body.readyForCases,false);
+    assert.ok(!JSON.stringify(body).includes("synthetic-refresh"));
+  } finally {await mf.dispose();await mock.close();}
+});
+test("Native Workers refuses to follow token redirects to another host",async()=>{
+  const {mf,mock}=await runtime(production,{redirect:true});
+  try {
+    const response=await connect(mf),body=await response.json();
+    assert.equal(response.status,502);assert.equal(body.stage,"TOKEN_EXCHANGE");
+    assert.equal(body.reason,"GOOGLE_REQUEST_FAILED");assert.equal(body.googleHttpStatus,302);
+  } finally {await mf.dispose();await mock.close();}
+});

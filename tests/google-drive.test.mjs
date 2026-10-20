@@ -13,6 +13,7 @@ function setup(options={}) {
   let content;
   const fakeFetch=async(url,init={})=>{
     url=String(url); calls.push({url,init});
+    assert.equal(init.redirect,"manual","Google calls must use the Workers-supported no-follow mode");
     if(url==="https://oauth2.googleapis.com/token") {
       if(options.tokenError) return Response.json({error:options.tokenError,error_description:"PRIVATE_DESCRIPTION_SYNTHETIC_TOKEN"},{status:400});
       const params=new URLSearchParams(init.body);
@@ -201,7 +202,7 @@ test("Forms identify the release and contain action-bound tokens without persist
     const form=await handleGoogleDrive(req(path),f.env);
     assert.equal(form.headers.get("referrer-policy"),"same-origin");
     const html=await form.text();
-    assert.match(html,/2026-10-20\.4/);assert.match(html,/name="_csrf"/);
+    assert.match(html,/2026-10-20\.5/);assert.match(html,/name="_csrf"/);
     assert.ok(!html.includes(f.env.GOOGLE_CLIENT_SECRET));
     assert.match(form.headers.get("set-cookie"),/^__Host-fable_drive_form=.*Secure; HttpOnly; SameSite=Lax; Path=\//);
   }
@@ -264,8 +265,8 @@ test("Diagnostics expose deployment version and configuration presence, never cr
   const f=setup();
   const response=await handleGoogleDrive(req("/api/drive/diagnostics"),f.env);
   const data=await response.json();
-  assert.equal(response.headers.get("x-fable-release"),"2026-10-20.4");
-  assert.equal(data.release,"2026-10-20.4");assert.equal(data.configuration.vaultBound,true);
+  assert.equal(response.headers.get("x-fable-release"),"2026-10-20.5");
+  assert.equal(data.release,"2026-10-20.5");assert.equal(data.configuration.vaultBound,true);
   assert.ok(!JSON.stringify(data).includes(f.env.GOOGLE_CLIENT_SECRET));
 });
 
@@ -283,7 +284,7 @@ test("OAuth errors identify the failing step without exposing provider descripti
     await withFetch(f.fakeFetch,async()=>{
       const {response}=await connect(f.env),body=await response.json();
       assert.equal(body.stage,"TOKEN_EXCHANGE");assert.equal(body.reason,reason);assert.equal(body.googleHttpStatus,400);
-      assert.equal(body.release,"2026-10-20.4");
+      assert.equal(body.release,"2026-10-20.5");
       assert.ok(!JSON.stringify(body).includes("PRIVATE_DESCRIPTION"));
       assert.ok(!JSON.stringify(body).includes(f.env.GOOGLE_CLIENT_SECRET));
       assert.equal(f.items.has("google-connection"),false);
