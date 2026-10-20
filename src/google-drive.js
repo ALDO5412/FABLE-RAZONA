@@ -282,7 +282,7 @@ export async function handleGoogleDrive(request, env) {
         });
       } catch(error) {
         if([403,404].includes(error?.googleHttpStatus))
-          return gdJson({ok:false,error:"SOURCE_NOT_ACCESSIBLE",notice:"El Worker no tiene acceso a este archivo. La conexión de ChatGPT y la del Worker tienen permisos independientes. Debe seleccionarse el archivo para esta aplicación; no se ampliaron los permisos de Drive.",readyForCases:false},409);
+          return gdJson({ok:false,error:"SOURCE_NOT_ACCESSIBLE",notice:"Google rechazó la lectura. Comprueba que Google Docs API esté habilitada y que el archivo esté seleccionado para esta aplicación. ChatGPT y el Worker tienen autorizaciones independientes; no se ampliaron los permisos de Drive.",readyForCases:false},409);
         throw error;
       }
       // Limit provider data before parsing. Never log document bodies.
