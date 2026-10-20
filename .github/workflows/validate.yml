@@ -18,3 +18,9 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npx wrangler deploy --dry-run
+      - name: Install browser test dependencies
+        run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.56.1
+      - name: Install Chromium for synthetic regressions
+        run: npx playwright install --with-deps chromium
+      - name: Check actual browser form submissions
+        run: node tests/browser/drive-forms.mjs

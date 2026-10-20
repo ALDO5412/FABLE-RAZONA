@@ -27,3 +27,13 @@ La carpeta creada previamente por el conector de ChatGPT no queda autorizada aut
 KV tiene consistencia eventual. El estado OAuth caduca en diez minutos y el código de Google es de un solo uso; la memoria de expedientes no utiliza KV y sigue bloqueada. La prueba crea un archivo nuevo sin sobrescribir estados. No prueba concurrencia, aislamiento de expedientes, auditoría jurídica ni memoria conversacional. No se reintentan escrituras ambiguas. Una expiración o revocación de OAuth requiere reconexión; modo de prueba de Google no equivale a autorización indefinida.
 
 Fuentes: https://developers.google.com/identity/protocols/oauth2/web-server y https://developers.google.com/workspace/drive/api/guides/api-specific-auth
+
+## Formularios y diagnóstico (versión 2026-10-20.3)
+
+Cada formulario contiene un token cifrado de diez minutos, ligado a su acción y a una cookie __Host- Secure/HttpOnly/SameSite=Lax. Todas las rutas mantienen la validación criptográfica de Access y la exclusividad del correo.
+
+Los envíos con Origin externo o Sec-Fetch-Site cross-site se rechazan. Si el navegador oculta Origin, solo se acepta un token válido que coincida con la cookie y la acción; nunca se autoriza por Origin nulo en sí mismo. El tamaño del formulario está limitado a 4096 bytes y no se aceptan campos de expedientes.
+
+La página muestra su versión. GET /api/drive/diagnostics devuelve versión y presencia de configuración, sin valores de secretos. Permite distinguir una versión guardada en GitHub de una desplegada.
+
+CI comprueba formularios en Chromium con tráfico interceptado: envío normal, Origin nulo provocado por no-referrer y ataque desde otro sitio. Estas pruebas no autentican una cuenta real ni verifican el despliegue de Cloudflare.

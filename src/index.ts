@@ -55,7 +55,7 @@ export default {
       return handleGoogleDrive(request, env);
     }
     if (url.pathname === "/api/health" && request.method === "GET") {
-      return json({service:"FABLE RAZONA",version:"0.3.0",status:"staging",readyForCases:false,memory:memoryStatus()});
+      return json({service:"FABLE RAZONA",version:"0.3.1",status:"staging",readyForCases:false,memory:memoryStatus()});
     }
     if (url.pathname === "/") {
       return new Response("FABLE RAZONA — preparación técnica. Acceso a expedientes deshabilitado.", {

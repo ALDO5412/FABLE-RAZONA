@@ -49,10 +49,23 @@ async function withFetch(fake,fn) {
   try { return await fn(); } finally {globalThis.fetch=original;}
 }
 function req(path, method="GET", cookie, body) {
-  return new Request(origin+path,{method,headers:{origin,...(cookie?{cookie}:{})},...(method==="POST"?{body:body??""}:{})});
+  return new Request(origin+path,{method,headers:{origin,...(method==="POST"?{"content-type":"application/x-www-form-urlencoded"}:{}),...(cookie?{cookie}:{})},...(method==="POST"?{body:body??""}:{})});
+}
+async function formRequest(env,path, originHeader=origin) {
+  const form=await handleGoogleDrive(req(path),env);
+  const html=await form.text();
+  const token=html.match(/name="_csrf" value="([^"]+)"/)?.[1];
+  assert.ok(token,"Form must contain an encrypted CSRF token");
+  const cookie=form.headers.get("set-cookie").split(";")[0];
+  const headers={"content-type":"application/x-www-form-urlencoded",cookie};
+  if(originHeader!==null) headers.origin=originHeader;
+  return new Request(origin+path,{method:"POST",headers,body:new URLSearchParams({_csrf:token})});
+}
+async function submit(env,path) {
+  return handleGoogleDrive(await formRequest(env,path),env);
 }
 async function begin(env) {
-  const response=await handleGoogleDrive(req("/oauth/google/start","POST"),env);
+  const response=await submit(env,"/oauth/google/start");
   assert.equal(response.status,303);
   const destination=new URL(response.headers.get("location"));
   const cookie=response.headers.get("set-cookie").split(";")[0];
@@ -130,7 +143,7 @@ test("Fresh requests can use persisted authorization to create and read a synthe
   const f=setup();
   await withFetch(f.fakeFetch,async()=>{
     await connect(f.env);
-    const result=await handleGoogleDrive(req("/api/drive/test","POST"),f.env);
+    const result=await submit(f.env,"/api/drive/test");
     assert.equal(result.status,200);
     const data=await result.json();
     assert.equal(data.receipt.result,"PASS_READBACK");
@@ -143,7 +156,7 @@ test("A readback mismatch never reports PASS",async()=>{
   const f=setup({mismatch:true});
   await withFetch(f.fakeFetch,async()=>{
     await connect(f.env);
-    const result=await handleGoogleDrive(req("/api/drive/test","POST"),f.env);
+    const result=await submit(f.env,"/api/drive/test");
     assert.equal(result.status,502);
     assert.equal((await result.json()).error,"READBACK_MISMATCH");
     assert.equal(f.items.has("last-synthetic-test"),false);
@@ -163,7 +176,6 @@ test("Dashboard bundle enforces a signed Access identity before OAuth and Drive 
   const f=setup();
   const {privateKey,publicKey}=await generateKeyPair("RS256");
   const key=await exportJWK(publicKey);Object.assign(key,{kid:"synthetic-key",alg:"RS256",use:"sig"});
-  const original=globalThis.fetch;
   const mock=async(url,init)=>{
     if(String(url)==="https://odd-hat-efa1.cloudflareaccess.com/cdn-cgi/access/certs") return Response.json({keys:[key]});
     return f.fakeFetch(url,init);
@@ -181,20 +193,77 @@ test("Dashboard bundle enforces a signed Access identity before OAuth and Drive 
   });
 });
 
-test("Browser forms preserve same-origin POST Origin while refusing null or external origins",async()=>{
+
+test("Forms identify the release and contain action-bound tokens without persisting credentials",async()=>{
   const f=setup();
   for(const path of ["/oauth/google/start","/api/drive/test"]) {
     const form=await handleGoogleDrive(req(path),f.env);
     assert.equal(form.headers.get("referrer-policy"),"same-origin");
-    for(const unsafeOrigin of ["null","https://other.test",""]) {
-      const headers=unsafeOrigin?{origin:unsafeOrigin}:{};
-      const post=new Request(origin+path,{method:"POST",headers});
-      const response=await handleGoogleDrive(post,f.env);
-      assert.equal(response.status,403);
-      assert.equal((await response.json()).error,"ORIGIN_MISMATCH");
-    }
+    const html=await form.text();
+    assert.match(html,/2026-10-20\.3/);assert.match(html,/name="_csrf"/);
+    assert.ok(!html.includes(f.env.GOOGLE_CLIENT_SECRET));
+    assert.match(form.headers.get("set-cookie"),/^__Host-fable_drive_form=.*Secure; HttpOnly; SameSite=Lax; Path=\//);
   }
-  const start=await begin(f.env);
-  assert.equal(start.response.status,303);
-  assert.equal(start.response.headers.get("referrer-policy"),"no-referrer");
+  assert.equal(f.items.size,0);
+});
+test("Missing or null Origin still requires encrypted token, matching cookie and Access at caller",async()=>{
+  for(const originHeader of ["null",null]) {
+    const f=setup();
+    const valid=await formRequest(f.env,"/oauth/google/start",originHeader);
+    assert.equal((await handleGoogleDrive(valid,f.env)).status,303);
+    const forged=new Request(origin+"/oauth/google/start",{method:"POST",headers:{
+      ...(originHeader?{origin:originHeader}:{}),"content-type":"application/x-www-form-urlencoded",
+      cookie:"__Host-fable_drive_form=forged"},body:"_csrf=forged"});
+    assert.equal((await handleGoogleDrive(forged,f.env)).status,403);
+  }
+});
+test("Explicit external Origin or cross-site fetch metadata fails even with a genuine token",async()=>{
+  const f=setup();
+  const external=await formRequest(f.env,"/oauth/google/start","https://other.test");
+  const denied=await handleGoogleDrive(external,f.env);
+  assert.equal(denied.status,403);assert.equal((await denied.json()).error,"ORIGIN_MISMATCH");
+  const valid=await formRequest(f.env,"/oauth/google/start");
+  const headers=new Headers(valid.headers);headers.set("sec-fetch-site","cross-site");
+  const crossSite=new Request(valid,{headers});
+  assert.equal((await handleGoogleDrive(crossSite,f.env)).status,403);
+  assert.equal(f.items.size,0);
+});
+test("Tokens cannot be transplanted to another action or used without the host cookie",async()=>{
+  const f=setup();
+  const valid=await formRequest(f.env,"/oauth/google/start");
+  const moved=new Request(origin+"/api/drive/test",{method:"POST",headers:valid.headers,body:await valid.text()});
+  assert.equal((await handleGoogleDrive(moved,f.env)).status,403);
+  const missing=await formRequest(f.env,"/oauth/google/start");
+  const headers=new Headers(missing.headers);headers.delete("cookie");
+  assert.equal((await handleGoogleDrive(new Request(missing,{headers}),f.env)).status,403);
+});
+test("Expired and tampered tokens fail closed; rejected forms have no state writes",async()=>{
+  const f=setup(), valid=await formRequest(f.env,"/oauth/google/start");
+  const original=Date.now;Date.now=()=>original()+600001;
+  try {assert.equal((await handleGoogleDrive(valid,f.env)).status,403);}
+  finally {Date.now=original;}
+  const bad=await formRequest(f.env,"/oauth/google/start");
+  const params=new URLSearchParams(await bad.text());const token=params.get("_csrf");
+  const changed=token.slice(0,token.length-5)+"AAAAA";
+  const headers=new Headers(bad.headers);headers.set("cookie","__Host-fable_drive_form="+changed);
+  assert.equal((await handleGoogleDrive(new Request(bad.url,{method:"POST",headers,body:"_csrf="+changed}),f.env)).status,403);
+  assert.equal(f.items.size,0);
+});
+test("Oversized posts and extra fields are rejected without writing or contacting Google",async()=>{
+  const f=setup();
+  const huge=new Request(origin+"/oauth/google/start",{method:"POST",headers:{origin,"content-type":"application/x-www-form-urlencoded"},body:"a".repeat(4097)});
+  assert.equal((await handleGoogleDrive(huge,f.env)).status,413);
+  const valid=await formRequest(f.env,"/oauth/google/start");
+  const body=(await valid.text())+"&case=evidence";
+  assert.equal((await handleGoogleDrive(new Request(valid.url,{method:"POST",headers:valid.headers,body}),f.env)).status,400);
+  assert.equal(f.items.size,0);assert.equal(f.calls.length,0);
+});
+
+test("Diagnostics expose deployment version and configuration presence, never credentials",async()=>{
+  const f=setup();
+  const response=await handleGoogleDrive(req("/api/drive/diagnostics"),f.env);
+  const data=await response.json();
+  assert.equal(response.headers.get("x-fable-release"),"2026-10-20.3");
+  assert.equal(data.release,"2026-10-20.3");assert.equal(data.configuration.vaultBound,true);
+  assert.ok(!JSON.stringify(data).includes(f.env.GOOGLE_CLIENT_SECRET));
 });

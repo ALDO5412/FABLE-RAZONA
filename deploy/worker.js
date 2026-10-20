@@ -1374,7 +1374,7 @@ var src_default = {
     if (url.pathname === "/healthz" && request.method === "GET") return json({ ok: true });
     if (!await authorize(request, env)) return json({ ok: false, error: "UNAUTHORIZED" }, 401);
     if (url.pathname === "/api/health" && request.method === "GET") {
-      return json({ service: "FABLE RAZONA", version: "0.3.0", status: "staging", readyForCases: false, memory: memoryStatus() });
+      return json({ service: "FABLE RAZONA", version: "0.3.1", status: "staging", readyForCases: false, memory: memoryStatus() });
     }
     if (url.pathname === "/") {
       return new Response("FABLE RAZONA \u2014 preparaci\xF3n t\xE9cnica. Acceso a expedientes deshabilitado.", {
@@ -1409,22 +1409,70 @@ var dashboard_entry_default = {
 };
 // Google Drive bridge. All callers must first validate the owner's Cloudflare Access JWT.
 // No case data, free-form content, or credentials are accepted from request bodies.
+const GD_RELEASE = "2026-10-20.3";
 const GD_ORIGIN = "https://fable-razona.aldofloresp.workers.dev";
 const GD_CALLBACK = GD_ORIGIN + "/oauth/google/callback";
 const GD_SCOPE = "https://www.googleapis.com/auth/drive.file";
 const GD_OWNER = "aldofloresp@gmail.com";
 const GD_COOKIE = "__Host-fable_google_oauth";
 const gdHeaders = {
-  "cache-control": "no-store", "referrer-policy": "no-referrer",
+  "cache-control": "no-store", "referrer-policy": "no-referrer", "x-fable-release":GD_RELEASE,
   "x-content-type-options": "nosniff",
   "content-security-policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
 };
 function gdJson(value, status = 200, extra = {}) {
-  return new Response(JSON.stringify(value), {status, headers: {...gdHeaders, "content-type":"application/json; charset=utf-8", ...extra}});
+  return new Response(JSON.stringify({release:GD_RELEASE,...value}), {status, headers: {...gdHeaders, "content-type":"application/json; charset=utf-8", ...extra}});
 }
-function gdForm(action, label, notice) {
-  return new Response('<!doctype html><html lang="es"><meta charset="utf-8"><title>FABLE RAZONA — Drive</title><h1>FABLE RAZONA — Drive</h1><p>' + notice + '</p><form method="post" action="' + action + '"><button type="submit">' + label + '</button></form></html>',
-    {headers:{...gdHeaders, "referrer-policy":"same-origin", "content-type":"text/html; charset=utf-8"}});
+const GD_FORM_COOKIE = "__Host-fable_drive_form";
+const GD_FORM_TTL = 600000;
+function gdCookieValue(request, name) {
+  return (request.headers.get("cookie") || "").split(";").map(v=>v.trim())
+    .find(v=>v.startsWith(name+"="))?.slice(name.length+1);
+}
+async function gdForm(action, label, notice, env) {
+  const token=gdB64(new TextEncoder().encode(await gdSeal({
+    purpose:"drive-form", action, nonce:gdRandom(), createdAt:Date.now()
+  },env.GOOGLE_CLIENT_SECRET)));
+  const html='<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
+    '<title>FABLE RAZONA — Drive</title><main><h1>FABLE RAZONA</h1><h2>Conexión con Google Drive</h2><p>'+notice+
+    '</p><form method="post" action="'+action+'"><input type="hidden" name="_csrf" value="'+token+'"><button type="submit">'+label+
+    '</button></form><p><a href="/">Volver al inicio</a></p><small>Versión '+GD_RELEASE+'</small></main></html>';
+  return new Response(html,{headers:{...gdHeaders,"referrer-policy":"same-origin","content-type":"text/html; charset=utf-8",
+    "set-cookie":GD_FORM_COOKIE+"="+token+"; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=600"}});
+}
+async function gdValidateForm(request, env, action) {
+  const origin=request.headers.get("origin");
+  if((origin && origin!=="null" && origin!==GD_ORIGIN) || request.headers.get("sec-fetch-site")==="cross-site")
+    return {status:403,error:"ORIGIN_MISMATCH"};
+  if(!request.headers.get("content-type")?.toLowerCase().startsWith("application/x-www-form-urlencoded"))
+    return {status:400,error:"FORM_REQUIRED"};
+  // Bound reads before parsing; no free-form data or large uploads are accepted.
+  if(Number(request.headers.get("content-length")||0)>4096) return {status:413,error:"FORM_TOO_LARGE"};
+  const reader=request.body?.getReader(), chunks=[];let length=0;
+  if(reader) {
+    for(;;) {
+      const part=await reader.read();if(part.done)break;
+      length+=part.value.byteLength;
+      if(length>4096) {await reader.cancel();return {status:413,error:"FORM_TOO_LARGE"};}
+      chunks.push(part.value);
+    }
+  }
+  const bytes=new Uint8Array(length);let offset=0;
+  for(const chunk of chunks) {bytes.set(chunk,offset);offset+=chunk.length;}
+  const params=new URLSearchParams(new TextDecoder().decode(bytes));
+  if([...params.keys()].some(key=>key!=="_csrf") || params.getAll("_csrf").length>1)
+    return {status:400,error:"BODY_NOT_ALLOWED"};
+  const token=params.get("_csrf"), cookie=gdCookieValue(request,GD_FORM_COOKIE);
+  if(!token || token.length>2048 || !cookie || token!==cookie) return {status:403,error:"FORM_SESSION_INVALID"};
+  try {
+    const payload=await gdOpen(new TextDecoder().decode(gdUnb64(token)),env.GOOGLE_CLIENT_SECRET);
+    if(payload.purpose!=="drive-form" || payload.action!==action || typeof payload.createdAt!=="number" ||
+       !/^[A-Za-z0-9_-]{43}$/.test(payload.nonce) || Date.now()-payload.createdAt>GD_FORM_TTL || payload.createdAt>Date.now())
+      return {status:403,error:"FORM_SESSION_EXPIRED"};
+  } catch {return {status:403,error:"FORM_SESSION_INVALID"};}
+  // Null/missing Origin is accepted only after authenticated Access plus a verified,
+  // action-bound encrypted form token that also matches a host-only browser cookie.
+  return null;
 }
 function gdB64(bytes) { return btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }
 function gdUnb64(s) { return Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")), c=>c.charCodeAt(0)); }
@@ -1485,15 +1533,24 @@ const gdClear = {"set-cookie":GD_COOKIE+"=; Secure; HttpOnly; SameSite=Lax; Path
 async function handleGoogleDrive(request, env) {
   const url=new URL(request.url);
   if(url.origin!==GD_ORIGIN) return gdJson({ok:false,error:"WRONG_ORIGIN"},400);
+  if(url.pathname==="/api/drive/diagnostics" && request.method==="GET") {
+    return gdJson({ok:true,configuration:{
+      clientIdPresent:Boolean(env.GOOGLE_CLIENT_ID),
+      clientSecretPresent:Boolean(env.GOOGLE_CLIENT_SECRET),
+      vaultBound:Boolean(env.FABLE_AUTH_KV?.get && env.FABLE_AUTH_KV?.put && env.FABLE_AUTH_KV?.delete)
+    },readyForCases:false});
+  }
   if(!gdConfig(env)) return gdJson({ok:false,error:"DRIVE_SETUP_REQUIRED",required:["GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","FABLE_AUTH_KV"],readyForCases:false},503);
-  if(request.method==="POST" && request.headers.get("origin")!==GD_ORIGIN) return gdJson({ok:false,error:"ORIGIN_MISMATCH"},403);
   try {
+    if(request.method==="POST") {
+      const failure=await gdValidateForm(request,env,url.pathname);
+      if(failure) return gdJson({ok:false,error:failure.error,notice:"Abre de nuevo la pantalla de conexión y pulsa su botón.",retry:GD_ORIGIN+(url.pathname==="/api/drive/test"?"/api/drive/test":"/oauth/google/start")},failure.status);
+    }
     if(url.pathname==="/oauth/google/start" && request.method==="GET") {
       return gdForm("/oauth/google/start","Conectar mi Google Drive",
-        "Autoriza únicamente tu cuenta aldofloresp@gmail.com. Se solicitará acceso a archivos creados o seleccionados para esta aplicación. Los expedientes y el historial siguen deshabilitados.");
+        "Autoriza únicamente tu cuenta aldofloresp@gmail.com. Se solicitará acceso a archivos creados o seleccionados para esta aplicación. Los expedientes y el historial siguen deshabilitados.", env);
     }
     if(url.pathname==="/oauth/google/start" && request.method==="POST") {
-      if((await request.text()).length>0) return gdJson({ok:false,error:"BODY_NOT_ALLOWED"},400);
       const state=gdRandom(), verifier=gdRandom();
       await gdPut(env,"oauth-state:"+state,{verifier,createdAt:Date.now()},{expirationTtl:600});
       const challenge=gdB64(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
@@ -1533,10 +1590,9 @@ async function handleGoogleDrive(request, env) {
     }
     if(url.pathname==="/api/drive/test" && request.method==="GET") {
       return gdForm("/api/drive/test","Guardar y releer prueba sintética",
-        "Se creará un archivo JSON de prueba en Mi unidad. No se leerán ni importarán expedientes.");
+        "Se creará un archivo JSON de prueba en Mi unidad. No se leerán ni importarán expedientes.", env);
     }
     if(url.pathname==="/api/drive/test" && request.method==="POST") {
-      if((await request.text()).length>0) return gdJson({ok:false,error:"BODY_NOT_ALLOWED"},400);
       const connection=await gdGet(env,"google-connection");
       if(!connection) return gdJson({ok:false,error:"CONSENT_REQUIRED"},409);
       const access=await gdRefresh(env,connection);
