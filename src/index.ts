@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { PROJECT_MEMORY, memoryStatus } from "./project-memory.js";
 import { handleGoogleDrive } from "./google-drive.js";
+import { d1Diagnostics } from "./d1-diagnostics.js";
 
 export interface Env {
   ACCESS_TEAM_DOMAIN?: string;
@@ -9,6 +10,7 @@ export interface Env {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   FABLE_AUTH_KV?: KVNamespace;
+  FABLE_DB?: D1Database;
 }
 
 const headers = {
@@ -53,6 +55,9 @@ export default {
     if (!(await authorize(request, env))) return json({ok:false,error:"UNAUTHORIZED"},401);
     if (url.pathname.startsWith("/oauth/google/") || url.pathname === "/api/drive" || url.pathname.startsWith("/api/drive/")) {
       return handleGoogleDrive(request, env);
+    }
+    if (url.pathname === "/api/diagnostics/d1" && request.method === "GET") {
+      return json(await d1Diagnostics(env));
     }
     if (url.pathname === "/api/health" && request.method === "GET") {
       return json({service:"FABLE RAZONA",version:"0.3.1",status:"staging",readyForCases:false,memory:memoryStatus()});
