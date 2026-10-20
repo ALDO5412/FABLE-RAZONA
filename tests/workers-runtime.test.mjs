@@ -30,13 +30,13 @@ async function connect(mf) {
   const html=await form.text(),token=html.match(/name="_csrf" value="([^"]+)"/)?.[1];
   assert.ok(token);
   const formCookie=form.headers.get("set-cookie").split(";")[0];
-  const start=await mf.dispatchFetch(origin+"/oauth/google/start",{method:"POST",headers:{
+  const start=await mf.dispatchFetch(origin+"/oauth/google/start",{method:"POST",redirect:"manual",headers:{
     origin,cookie:formCookie,"content-type":"application/x-www-form-urlencoded"
   },body:new URLSearchParams({_csrf:token}).toString()});
   assert.equal(start.status,303);
   const state=new URL(start.headers.get("location")).searchParams.get("state");
   const cookie=start.headers.get("set-cookie").split(";")[0];
-  return mf.dispatchFetch(origin+"/oauth/google/callback?state="+state+"&code=synthetic-code",{headers:{cookie}});
+  return mf.dispatchFetch(origin+"/oauth/google/callback?state="+state+"&code=synthetic-code",{redirect:"manual",headers:{cookie}});
 }
 test("Native Workers reproduces the former unsupported redirect mode failure",async()=>{
   const old=production.replace('redirect:"manual",signal:AbortSignal.timeout(15000)','redirect:"error",signal:AbortSignal.timeout(15000)');
