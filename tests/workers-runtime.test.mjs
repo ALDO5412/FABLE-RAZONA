@@ -2,23 +2,27 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {Miniflare,createFetchMock} from "miniflare";
+import miniflare from "miniflare";
+const {Miniflare,convertV4MiniflareOptions}=miniflare;
 const origin="https://fable-razona.aldofloresp.workers.dev";
 const scope="https://www.googleapis.com/auth/drive.file";
 const production=await readFile(new URL("../src/google-drive.js",import.meta.url),"utf8");
 async function runtime(source,{redirect=false}={}) {
-  const mock=createFetchMock();mock.disableNetConnect();
-  mock.get("https://oauth2.googleapis.com").intercept({method:"POST",path:"/token"})
-    .reply(redirect?302:200,redirect?"":JSON.stringify({access_token:"synthetic-access",refresh_token:"synthetic-refresh",scope}),
-      {headers:redirect?{location:"https://untrusted.example/capture"}:{"content-type":"application/json"}}).persist();
-  mock.get("https://openidconnect.googleapis.com").intercept({method:"GET",path:"/v1/userinfo"})
-    .reply(200,JSON.stringify({email:"aldofloresp@gmail.com",email_verified:true}),
-      {headers:{"content-type":"application/json"}}).persist();
-  const mf=new Miniflare({modules:true,compatibilityDate:"2026-10-01",cf:false,
+  const outboundService=async(request)=>{
+    if(request.url==="https://oauth2.googleapis.com/token" && request.method==="POST") {
+      return redirect
+        ? new Response("",{status:302,headers:{location:"https://untrusted.example/capture"}})
+        : Response.json({access_token:"synthetic-access",refresh_token:"synthetic-refresh",scope});
+    }
+    if(request.url==="https://openidconnect.googleapis.com/v1/userinfo" && request.method==="GET")
+      return Response.json({email:"aldofloresp@gmail.com",email_verified:true});
+    throw new Error("Unexpected outbound destination in isolated runtime test");
+  };
+  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:"2026-10-01",cf:false,
     script:source+"\nexport default {fetch:handleGoogleDrive};",
     bindings:{GOOGLE_CLIENT_ID:"synthetic-client",GOOGLE_CLIENT_SECRET:"synthetic-runtime-only-secret"},
-    kvNamespaces:["FABLE_AUTH_KV"],fetchMock:mock});
-  return {mf,mock};
+    kvNamespaces:["FABLE_AUTH_KV"],outboundService}));
+  return {mf,mock:{close:async()=>{}}};
 }
 async function connect(mf) {
   const form=await mf.dispatchFetch(origin+"/oauth/google/start");
