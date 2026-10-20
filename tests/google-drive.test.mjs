@@ -267,3 +267,11 @@ test("Diagnostics expose deployment version and configuration presence, never cr
   assert.equal(data.release,"2026-10-20.3");assert.equal(data.configuration.vaultBound,true);
   assert.ok(!JSON.stringify(data).includes(f.env.GOOGLE_CLIENT_SECRET));
 });
+
+test("Only the OAuth start form permits redirects to Google's exact authorization host",async()=>{
+  const f=setup();
+  const start=await handleGoogleDrive(req("/oauth/google/start"),f.env);
+  assert.equal(start.headers.get("content-security-policy"),"default-src 'none'; form-action 'self' https://accounts.google.com; frame-ancestors 'none'");
+  const storage=await handleGoogleDrive(req("/api/drive/test"),f.env);
+  assert.equal(storage.headers.get("content-security-policy"),"default-src 'none'; form-action 'self'; frame-ancestors 'none'");
+});

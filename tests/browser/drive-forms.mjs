@@ -30,6 +30,7 @@ try {
       }
     });
     await page.route("https://accounts.google.com/**",async route=>{
+      if(route.request().resourceType()!=="document") return route.fulfill({status:204});
       const url=new URL(route.request().url());
       assert.equal(url.searchParams.get("code_challenge_method"),"S256");
       assert.equal(url.searchParams.get("scope"),"openid email https://www.googleapis.com/auth/drive.file");
@@ -38,7 +39,12 @@ try {
     });
     await page.goto(origin+"/oauth/google/start");
     await page.getByRole("button",{name:"Conectar mi Google Drive",exact:true}).click();
-    await page.waitForURL("https://accounts.google.com/**");
+    try {await page.waitForURL("https://accounts.google.com/**",{timeout:15000});}
+    catch(error) {
+      console.error(JSON.stringify({phase:"oauth-navigation",forceNoReferrer,postStatus,observedOrigin,routeFailure,
+        currentOrigin:new URL(page.url()).origin,accountsReached}));
+      throw error;
+    }
     assert.equal(routeFailure,undefined);
     assert.equal(postStatus,303);assert.equal(accountsReached,true);
     assert.equal(observedOrigin,forceNoReferrer?"null":origin);
@@ -53,7 +59,7 @@ try {
   await page.route(origin+"/**",async route=>{
     const incoming=route.request();
     const response=await handleGoogleDrive(new Request(incoming.url(),{method:incoming.method(),
-      headers:await incoming.allHeaders(),body:incoming.postData()??""}),env);
+      headers:await incoming.allHeaders(),...(incoming.method()==="POST"?{body:incoming.postData()??""}:{})}),env);
     rejected=response.status;
     await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
   });

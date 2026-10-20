@@ -1438,6 +1438,9 @@ async function gdForm(action, label, notice, env) {
     '</p><form method="post" action="'+action+'"><input type="hidden" name="_csrf" value="'+token+'"><button type="submit">'+label+
     '</button></form><p><a href="/">Volver al inicio</a></p><small>Versión '+GD_RELEASE+'</small></main></html>';
   return new Response(html,{headers:{...gdHeaders,"referrer-policy":"same-origin","content-type":"text/html; charset=utf-8",
+    "content-security-policy": action==="/oauth/google/start"
+      ? "default-src 'none'; form-action 'self' https://accounts.google.com; frame-ancestors 'none'"
+      : gdHeaders["content-security-policy"],
     "set-cookie":GD_FORM_COOKIE+"="+token+"; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=600"}});
 }
 async function gdValidateForm(request, env, action) {
