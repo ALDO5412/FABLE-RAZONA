@@ -1,7 +1,13 @@
 name = "fable-razona"
 main = "src/index.ts"
 compatibility_date = "2026-10-01"
+keep_vars = true
 
-# ACCESS_TEAM_DOMAIN, ACCESS_AUD and DEEPSEEK_API_KEY are configured
-# in Cloudflare deployment settings (the key only as an encrypted secret).
+# Public Access identifiers verified from signed Access redirect metadata.
+[vars]
+ACCESS_TEAM_DOMAIN = "odd-hat-efa1.cloudflareaccess.com"
+ACCESS_AUD = "e82bd3b9c133aac421586cbdb14db55ab65fb3c7ce7429e7e8d5aa817a223749"
+
+# DEEPSEEK_API_KEY must only be configured as an encrypted secret.
 # No real cases or data stores are connected at this stage.
+

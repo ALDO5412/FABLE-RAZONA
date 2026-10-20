@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { PROJECT_MEMORY, memoryStatus } from "./project-memory.js";
 
 export interface Env {
   ACCESS_TEAM_DOMAIN?: string;
@@ -43,16 +44,23 @@ export async function authorize(request: Request, env: Env): Promise<boolean> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    // A public liveness probe contains no project or case details.
+    if (url.pathname === "/healthz" && request.method === "GET") return json({ok:true});
+    if (!(await authorize(request, env))) return json({ok:false,error:"UNAUTHORIZED"},401);
     if (url.pathname === "/api/health" && request.method === "GET") {
-      return json({service:"FABLE RAZONA",version:"0.1.0",status:"staging",readyForCases:false});
+      return json({service:"FABLE RAZONA",version:"0.2.0",status:"staging",readyForCases:false,memory:memoryStatus()});
     }
     if (url.pathname === "/") {
       return new Response("FABLE RAZONA — preparación técnica. Acceso a expedientes deshabilitado.", {
         headers: {"content-type":"text/plain; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}
       });
     }
-    // Protect all other paths before any potential business operation.
-    if (!(await authorize(request, env))) return json({ok:false,error:"UNAUTHORIZED"},401);
+    if (url.pathname === "/api/memory" && request.method === "GET") {
+      return json({ok:true,status:memoryStatus(),project:PROJECT_MEMORY});
+    }
+    if (url.pathname === "/api/memory") {
+      return json({ok:false,error:"READ_ONLY",notice:"Solo configuración del proyecto; no admite datos de expedientes."},405);
+    }
     if (url.pathname === "/api/cases" && request.method === "GET") {
       return json({ok:true,cases:[],notice:"Sin expedientes incorporados. Almacenamiento todavía no configurado."});
     }
@@ -62,3 +70,4 @@ export default {
     return json({ok:false,error:"NOT_FOUND"},404);
   }
 };
+
