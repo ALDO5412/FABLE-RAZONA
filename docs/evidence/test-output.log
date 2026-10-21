@@ -6,217 +6,217 @@ TAP version 13
 # Subtest: Read-only inspection binds source, case, state and native revision without claiming import
 ok 1 - Read-only inspection binds source, case, state and native revision without claiming import
   ---
-  duration_ms: 1.950852
+  duration_ms: 2.032508
   ...
 # Subtest: Cross-case state, source mismatch and duplicate identities fail closed
 ok 2 - Cross-case state, source mismatch and duplicate identities fail closed
   ---
-  duration_ms: 0.295836
+  duration_ms: 0.299171
   ...
 # Subtest: Legacy revisions and competing pending sections require reconciliation
 ok 3 - Legacy revisions and competing pending sections require reconciliation
   ---
-  duration_ms: 1.188295
+  duration_ms: 1.190445
   ...
 # Subtest: Every tab participates in identity validation
 ok 4 - Every tab participates in identity validation
   ---
-  duration_ms: 0.218413
+  duration_ms: 0.275843
   ...
 # Subtest: Document content cannot grant persistence, approval or evidence status
 ok 5 - Document content cannot grant persistence, approval or evidence status
   ---
-  duration_ms: 0.298948
+  duration_ms: 0.368155
   ...
 # Subtest: Reject oversized states, invalid references and alias promotion
 ok 6 - Reject oversized states, invalid references and alias promotion
   ---
-  duration_ms: 0.437723
+  duration_ms: 0.695372
   ...
 # Subtest: Drive setup fails closed without KV; start GET has no side effects
 ok 7 - Drive setup fails closed without KV; start GET has no side effects
   ---
-  duration_ms: 28.660944
+  duration_ms: 33.824082
   ...
 # Subtest: OAuth uses minimal scope, PKCE, encrypted state and secure session cookie
 ok 8 - OAuth uses minimal scope, PKCE, encrypted state and secure session cookie
   ---
-  duration_ms: 13.416193
+  duration_ms: 18.896064
   ...
 # Subtest: Cross-origin requests, invalid callback state and unexpected content are rejected
 ok 9 - Cross-origin requests, invalid callback state and unexpected content are rejected
   ---
-  duration_ms: 2.079925
+  duration_ms: 1.567885
   ...
 # Subtest: OAuth requires the same browser cookie and never calls Google for mismatched state
 ok 10 - OAuth requires the same browser cookie and never calls Google for mismatched state
   ---
-  duration_ms: 6.485538
+  duration_ms: 8.637106
   ...
 # Subtest: Reject other Google account without persisting a connection
 ok 11 - Reject other Google account without persisting a connection
   ---
-  duration_ms: 17.137094
+  duration_ms: 18.365593
   ...
 # Subtest: Reject unverified email without persisting a connection
 ok 12 - Reject unverified email without persisting a connection
   ---
-  duration_ms: 11.808779
+  duration_ms: 17.281994
   ...
 # Subtest: Reject missing refresh token without persisting a connection
 ok 13 - Reject missing refresh token without persisting a connection
   ---
-  duration_ms: 13.861778
+  duration_ms: 8.768681
   ...
 # Subtest: Reject broad Drive scope without persisting a connection
 ok 14 - Reject broad Drive scope without persisting a connection
   ---
-  duration_ms: 11.952015
+  duration_ms: 9.033947
   ...
 # Subtest: Successful OAuth stores encrypted credentials, clears state and verifies refreshed identity
 ok 15 - Successful OAuth stores encrypted credentials, clears state and verifies refreshed identity
   ---
-  duration_ms: 24.204934
+  duration_ms: 22.239479
   ...
 # Subtest: Fresh requests can use persisted authorization to create and read a synthetic test
 ok 16 - Fresh requests can use persisted authorization to create and read a synthetic test
   ---
-  duration_ms: 22.569148
+  duration_ms: 19.363127
   ...
 # Subtest: A readback mismatch never reports PASS
 ok 17 - A readback mismatch never reports PASS
   ---
-  duration_ms: 12.276025
+  duration_ms: 12.969959
   ...
 # Subtest: Changing the vault secret or corrupting ciphertext fails closed
 ok 18 - Changing the vault secret or corrupting ciphertext fails closed
   ---
-  duration_ms: 14.610694
+  duration_ms: 15.15576
   ...
 # Subtest: Dashboard bundle enforces a signed Access identity before OAuth and Drive routes
 ok 19 - Dashboard bundle enforces a signed Access identity before OAuth and Drive routes
   ---
-  duration_ms: 151.726096
+  duration_ms: 307.24689
   ...
 # Subtest: Forms identify the release and contain action-bound tokens without persisting credentials
 ok 20 - Forms identify the release and contain action-bound tokens without persisting credentials
   ---
-  duration_ms: 2.69637
+  duration_ms: 3.112098
   ...
 # Subtest: Missing or null Origin still requires encrypted token, matching cookie and Access at caller
 ok 21 - Missing or null Origin still requires encrypted token, matching cookie and Access at caller
   ---
-  duration_ms: 9.342659
+  duration_ms: 11.631729
   ...
 # Subtest: Explicit external Origin or cross-site fetch metadata fails even with a genuine token
 ok 22 - Explicit external Origin or cross-site fetch metadata fails even with a genuine token
   ---
-  duration_ms: 6.039166
+  duration_ms: 8.981267
   ...
 # Subtest: Tokens cannot be transplanted to another action or used without the host cookie
 ok 23 - Tokens cannot be transplanted to another action or used without the host cookie
   ---
-  duration_ms: 7.899787
+  duration_ms: 9.925712
   ...
 # Subtest: Expired and tampered tokens fail closed; rejected forms have no state writes
 ok 24 - Expired and tampered tokens fail closed; rejected forms have no state writes
   ---
-  duration_ms: 3.570995
+  duration_ms: 4.798566
   ...
 # Subtest: Oversized posts and extra fields are rejected without writing or contacting Google
 ok 25 - Oversized posts and extra fields are rejected without writing or contacting Google
   ---
-  duration_ms: 2.104452
+  duration_ms: 3.885759
   ...
 # Subtest: Diagnostics expose deployment version and configuration presence, never credentials
 ok 26 - Diagnostics expose deployment version and configuration presence, never credentials
   ---
-  duration_ms: 0.346336
+  duration_ms: 0.385323
   ...
 # Subtest: Only the OAuth start form permits redirects to Google's exact authorization host
 ok 27 - Only the OAuth start form permits redirects to Google's exact authorization host
   ---
-  duration_ms: 2.385595
+  duration_ms: 3.789466
   ...
 # Subtest: OAuth errors identify the failing step without exposing provider descriptions or credentials
 ok 28 - OAuth errors identify the failing step without exposing provider descriptions or credentials
   ---
-  duration_ms: 8.36143
+  duration_ms: 17.710865
   ...
 # Subtest: Unknown provider messages are not reflected to the browser
 ok 29 - Unknown provider messages are not reflected to the browser
   ---
-  duration_ms: 3.624199
+  duration_ms: 3.546354
   ...
 # Subtest: KV failure is attributed without leaking the exception text
 ok 30 - KV failure is attributed without leaking the exception text
   ---
-  duration_ms: 2.742358
+  duration_ms: 2.440159
   ...
 # Subtest: State review reads one authorized Google Doc without writes or payload disclosure
 ok 31 - State review reads one authorized Google Doc without writes or payload disclosure
   ---
-  duration_ms: 22.364236
+  duration_ms: 25.430256
   ...
 # Subtest: Review cannot bypass selection, CSRF or source identifier validation
 ok 32 - Review cannot bypass selection, CSRF or source identifier validation
   ---
-  duration_ms: 7.766895
+  duration_ms: 10.009842
   ...
 # Subtest: project memory survives fresh module loads and cannot be changed in process
 ok 33 - project memory survives fresh module loads and cannot be changed in process
   ---
-  duration_ms: 5.890669
+  duration_ms: 5.636082
   ...
 # Subtest: memory reports the actual limits of persistence
 ok 34 - memory reports the actual limits of persistence
   ---
-  duration_ms: 0.232105
+  duration_ms: 0.230533
   ...
 # Subtest: anonymous access to / fails closed
 ok 35 - anonymous access to / fails closed
   ---
-  duration_ms: 17.363825
+  duration_ms: 21.787152
   ...
 # Subtest: anonymous access to /api/health fails closed
 ok 36 - anonymous access to /api/health fails closed
   ---
-  duration_ms: 0.639597
+  duration_ms: 0.621364
   ...
 # Subtest: anonymous access to /api/memory fails closed
 ok 37 - anonymous access to /api/memory fails closed
   ---
-  duration_ms: 0.512182
+  duration_ms: 0.521336
   ...
 # Subtest: anonymous access to /api/cases fails closed
 ok 38 - anonymous access to /api/cases fails closed
   ---
-  duration_ms: 0.447535
+  duration_ms: 0.575526
   ...
 # Subtest: forged identity headers and malformed tokens cannot grant memory access
 ok 39 - forged identity headers and malformed tokens cannot grant memory access
   ---
-  duration_ms: 0.838175
+  duration_ms: 0.842804
   ...
 # Subtest: liveness exposes no memory or case data
 ok 40 - liveness exposes no memory or case data
   ---
-  duration_ms: 0.6181
+  duration_ms: 1.422395
   ...
 # Subtest: Native Workers reproduces the former unsupported redirect mode failure
 ok 41 - Native Workers reproduces the former unsupported redirect mode failure
   ---
-  duration_ms: 381.075447
+  duration_ms: 402.712438
   ...
 # Subtest: Native Workers exchanges and refreshes synthetic authorization with manual redirects
 ok 42 - Native Workers exchanges and refreshes synthetic authorization with manual redirects
   ---
-  duration_ms: 205.10668
+  duration_ms: 172.903386
   ...
 # Subtest: Native Workers refuses to follow token redirects to another host
 ok 43 - Native Workers refuses to follow token redirects to another host
   ---
-  duration_ms: 146.438691
+  duration_ms: 144.057726
   ...
 1..43
 # tests 43
@@ -226,5 +226,5 @@ ok 43 - Native Workers refuses to follow token redirects to another host
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 2131.677609
+# duration_ms 2384.88184
 EXIT=0
