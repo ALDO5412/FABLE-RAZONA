@@ -6,9 +6,8 @@ keep_vars = true
 
 [vars]
 ENABLE_SYNTHETIC_TESTS = "false"
-# Intentionally no ACCESS_TEAM_DOMAIN or ACCESS_AUD.
-# All protected endpoints fail closed until an independent staging
-# Cloudflare Access application is created and its AUD configured.
+ACCESS_TEAM_DOMAIN = "odd-hat-efa1.cloudflareaccess.com"
+ACCESS_AUD = "2fa6ba23fcf7a22cede5d167e5b1f474c0ced3d9bee57589723da2b6b803a521"
 
 [[kv_namespaces]]
 binding = "FABLE_AUTH_KV"
