@@ -1,24 +1,19 @@
-# FAIL #17 — Verificación del fix
-Fecha de revisión UTC: 2026-10-21T12:14:19Z
-Ejecutor: ChatGPT mediante conector GitHub (lectura) y registro aportado por operador.
-Rama: fix/auditoria-p0; el SHA específico de rama se altera al registrar la evidencia. No se ha corrido suite sobre ese SHA.
-
-## Git history / sustitución auditable
-Comandos solicitados: `git log --oneline -20 -- tests/workers-runtime.test.mjs`, `git blame -L 30,45 tests/workers-runtime.test.mjs`, `grep -n 'redirect' tests/workers-runtime.test.mjs`, `grep -rn 'redirect' src/ workers/ 2>/dev/null || true`.
-[ND] No se obtuvieron las salidas literales de estos comandos: el contenedor no puede resolver github.com para clonar. No se fabrican resultados de git/blame/grep.
-[V] Alternativa verificable: API GitHub, commit `f6620bfc2f66709a1566c083acdfdf31ff149f1a`.
-URL: https://github.com/ALDO5412/FABLE-RAZONA/commit/f6620bfc2f66709a1566c083acdfdf31ff149f1a
-
-## Diff literal del fix de test (obtenido del commit)
-```diff
--  const start=await mf.dispatchFetch(origin+"/oauth/google/start",{method:"POST",headers:{
-+  const start=await mf.dispatchFetch(origin+"/oauth/google/start",{method:"POST",redirect:"manual",headers:{
--  return mf.dispatchFetch(origin+"/oauth/google/callback?state="+state+"&code=synthetic-code",{headers:{cookie}});
-+  return mf.dispatchFetch(origin+"/oauth/google/callback?state="+state+"&code=synthetic-code",{redirect:"manual",headers:{cookie}});
+# Fallo #17 — verificación de cierre sobre SHA inmutable
+Ejecutor: ChatGPT, lectura del diff Github y evidencia GitHub Actions.
+Fecha UTC del run: 2026-10-21T12:45:15Z
+SHA probado: 0ec3b14d7db0d2379d5b57fa9961206f1a5fdb88
+Fix de cliente de prueba: f6620bfc2f66709a1566c083acdfdf31ff149f1a.
+Fix proveedor OAuth: 63e4d366887b318e8fddd57f5172f49510572ebc.
+[V] En SHA auditado, mf.dispatchFetch POST y callback emplean redirect:"manual". La aserción start.status === 303 está vigente.
+[V] Log real docs/evidence/test-output.log, pruebas 41–43:
 ```
-[V] El cliente Miniflare ya no sigue redirecciones en las dos solicitudes; el test compara `start.status === 303`.
-[V] Rama auditada contiene el mismo archivo que main (GitHub fetch SHA blob `5139fc920b0ce004b08cb02cad01e4a192b35946`).
-[V] Cambio de código proveedor separado: `63e4d366887b318e8fddd57f5172f49510572ebc` incorpora `redirect:"manual"` en la solicitud externa Google.
-[V] Log #17 aportado por operador: 35 pruebas, 32 PASS, 3 FAIL, comparación `200 !== 303` en `connect()` línea 36.
-[ND] Verificación de reproducción sobre SHA final de rama no realizada; el estado de la prueba de 303 en ejecución auditada requiere salida del test.
-Conclusión: **ABIERTO** hasta prueba reproducible y fijación de SHA; no corresponde cherry-pick (el fix YA está en la rama).
+ok 41 - Native Workers reproduces the former unsupported redirect mode failure
+ok 42 - Native Workers exchanges and refreshes synthetic authorization with manual redirects
+ok 43 - Native Workers refuses to follow token redirects to another host
+# tests 43
+# pass 43
+# fail 0
+EXIT=0
+```
+Metadatos reales docs/evidence/run-meta.json: exit "0", node v20.20.2, ref fix/auditoria-p0.
+Conclusión: **CERRADO para el SHA probado 0ec3b14**. No extrapolar a otro SHA ni a producción. La firma del auditor y etiqueta inmutable quedan pendientes.
