@@ -65,7 +65,7 @@ jobs:
             exit 1
           fi
       - name: Commitear solo evidencia sintética y metadatos
-        if: ${{ always() && github.event_name == 'push' }}
+        if: ${{ success() && github.event_name == 'push' }}
         shell: bash
         run: |
           git config user.name evidence-bot
