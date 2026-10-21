@@ -53,3 +53,18 @@ gh run view RUN_ID --repo ALDO5412/FABLE-RAZONA --log-failed
 - [I] El síntoma es consistente con seguimiento automático del redirect HTTP en el simulador y con pérdida de observación del 303; el log no permite acreditar por sí solo cuál capa siguió el redirect.
 - [V] El código actual de `main` usa `redirect:"manual"` en `mf.dispatchFetch` para POST y callback y mantiene aserción explícita de 303.
 - [ND] No se ha reproducido el commit histórico ni atribuido de forma exhaustiva la corrección; contrastar ejecución #18 y posteriores con registros antes de cerrar el caso.
+
+## Matriz de cierre auditado — 21-10-2026
+| # | Tarea | Estado | Evidencia | Insumo faltante |
+|---|---|---|---|---|
+| 1a | Fallo #17 OAuth | ABIERTO (fix [V], reproducción [ND]) | docs/evidence/FAIL_17_VERIFY.md | suite sobre SHA |
+| 1b | Runs #11–#16 | [ND] | docs/evidence/CI_SEQUENCE.md | logs y databaseId |
+| 1c | Suite rama | [ND] | docs/evidence/TEST_RUN_BRANCH.log | checkout y resultados |
+| 1d | Tag + versión | BLOQUEADO | docs/DEPLOY_VERSION.md | suite verde |
+| 2 | Access | [ND] | — | CF_API_TOKEN |
+| 3 | D1/KV | [ND] | — | D1_ENDPOINT + AUTH_*; autorización de pruebas sintéticas |
+| 4 | DeepSeek | BLOQUEADO | — | orden expresa |
+| 5 | Aislamiento | [ND] | — | prueba 3 |
+| 6 | Restore | [ND] | — | prueba 3 |
+
+No se generó tag, no se desplegó, no se fusionó. Ver docs/ACCEPTANCE.md: firma pendiente.
