@@ -4,6 +4,7 @@ on:
     branches: [fix/auditoria-p0]
     paths:
       - '.github/workflows/staging-deploy.yml'
+      - 'wrangler.staging.toml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,15 +35,17 @@ jobs:
             /database_name\s*=\s*"fable-razona-staging-db"/,
             /database_id\s*=\s*"879cea9f-e821-4128-a248-e40ca24512e6"/,
             /id\s*=\s*"bb0e86b3f1044f049c3adf2bf158de5e"/,
-            /ENABLE_SYNTHETIC_TESTS\s*=\s*"false"/
+            /ENABLE_SYNTHETIC_TESTS\s*=\s*"false"/,
+            /ACCESS_TEAM_DOMAIN\s*=\s*"odd-hat-efa1.cloudflareaccess.com"/,
+            /ACCESS_AUD\s*=\s*"2fa6ba23fcf7a22cede5d167e5b1f474c0ced3d9bee57589723da2b6b803a521"/
           ];
           if (!exact.every(r=>r.test(c)) ||
               c.includes('c82cd05c-febf-4106-aace-aa5e82a65533') ||
               c.includes('59bb1dfa554145a4b534d00517c57ae5') ||
-              /ACCESS_AUD\s*=/.test(c.replace(/^\s*#.*$/gm,''))) {
+              /ACCESS_AUD\s*=\s*"e82bd3b9c133aac421586cbdb14db55ab65fb3c7ce7429e7e8d5aa817a223749"/.test(c)) {
             throw Error('STAGING_GUARD_FAILED: refusing to deploy');
           }
-          console.log('STAGING_GUARD_PASS: isolated Worker, KV, D1; Access not configured (fail closed)');
+          console.log('STAGING_GUARD_PASS: isolated Worker, KV, D1; dedicated Access AUD configured');
           NODE
       - name: Run complete tests
         run: npm test
