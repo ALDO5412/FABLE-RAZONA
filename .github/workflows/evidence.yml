@@ -71,7 +71,8 @@ jobs:
         run: |
           git config user.name evidence-bot
           git config user.email evidence-bot@users.noreply.github.com
-          git add docs/evidence/test-output.log docs/evidence/run-meta.json docs/evidence/runs.json
+          git add docs/evidence/run-meta.json docs/evidence/runs.json
+          git add -f docs/evidence/test-output.log
           git diff --cached --quiet && exit 0
           git commit -m "docs(evidence): suite P0 y metadatos [skip ci]"
           git push origin HEAD:"$GITHUB_REF_NAME"
