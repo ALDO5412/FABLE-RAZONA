@@ -1,7 +1,7 @@
 {
-  "sha": "6c1e8a0eaac829083b30354530cad145146dfbaa",
+  "sha": "8a78fbf2c485bf90a1cade91710728abbb5a421a",
   "ref": "fix/auditoria-p0",
-  "timestamp_utc": "2026-10-21T19:22:51Z",
+  "timestamp_utc": "2026-10-21T19:29:01Z",
   "node": "v20.20.2",
-  "exit": "0"
+  "exit": "1"
 }
