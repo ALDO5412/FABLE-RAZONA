@@ -1,63 +1,89 @@
-name: P0 audit evidence (no deploy)
+name: Evidencia P0 (sin despliegue)
 on:
+  push:
+    branches: [fix/auditoria-p0]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
-    inputs:
-      run_tests:
-        description: Run complete synthetic test suite
-        type: boolean
-        required: true
-        default: true
-      run_ci:
-        description: Reserved, no additional actions
-        type: boolean
-        required: false
-        default: false
-      run_access:
-        description: Reserved, not implemented
-        type: boolean
-        required: false
-        default: false
-      run_d1kv:
-        description: Reserved, not implemented
-        type: boolean
-        required: false
-        default: false
 permissions:
-  contents: read
+  contents: write
+  actions: read
+  pull-requests: write
+concurrency:
+  group: evidencia-p0-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  tests:
-    if: ${{ inputs.run_tests }}
+  suite:
+    if: ${{ github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[skip ci]') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
           cache: npm
-      - name: Identify tested commit
-        run: |
-          git rev-parse HEAD | tee tested-sha.txt
-          node --version | tee environment.txt
-          npm --version | tee -a environment.txt
-          date -u +'%Y-%m-%dT%H:%M:%SZ' | tee -a environment.txt
-      - run: npm ci
-      - name: Execute full suite and preserve exit status
+      - name: Instalar
+        run: npm ci
+      - name: Ejecutar suite íntegra
+        id: test
         shell: bash
         run: |
           set -o pipefail
           set +e
           npm test 2>&1 | tee test-output.log
-          exitcode=${PIPESTATUS[0]}
-          echo "EXIT=$exitcode" | tee -a test-output.log
-          exit "$exitcode"
-      - name: Upload reproducible evidence
+          code=${PIPESTATUS[0]}
+          echo "exit=$code" >> "$GITHUB_OUTPUT"
+          echo "EXIT=$code" | tee -a test-output.log
+          exit 0
+      - name: Registrar evidencia y metadatos
+        if: always()
+        shell: bash
+        env:
+          TEST_EXIT: ${{ steps.test.outputs.exit }}
+        run: |
+          mkdir -p docs/evidence
+          test -f test-output.log && cp test-output.log docs/evidence/test-output.log || true
+          jq -n --arg sha "$GITHUB_SHA" --arg ref "$GITHUB_REF_NAME" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg node "$(node -v)" --arg exit "$TEST_EXIT"             '{sha:$sha,ref:$ref,timestamp_utc:$at,node:$node,exit:$exit}' > docs/evidence/run-meta.json
+      - name: Inventario histórico (solo metadatos)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run list --repo "$GITHUB_REPOSITORY" --limit 100             --json databaseId,displayTitle,headSha,conclusion,workflowName,createdAt,event             > docs/evidence/runs.json
+          # Logs completos pueden contener cookies, tokens o información de identidad.
+          # No se suben automáticamente al repositorio.
+      - name: Confirmar ausencia de secretos antes de publicar
+        if: always()
+        shell: bash
+        run: |
+          if [ -f docs/evidence/test-output.log ] && grep -Eiq 'Bearer [A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}' docs/evidence/test-output.log; then
+            echo "::error::Posible credencial detectada: se bloquea el commit de logs"
+            exit 1
+          fi
+      - name: Commitear solo evidencia sintética y metadatos
+        if: ${{ always() && github.event_name == 'push' }}
+        shell: bash
+        run: |
+          git config user.name evidence-bot
+          git config user.email evidence-bot@users.noreply.github.com
+          git add docs/evidence/test-output.log docs/evidence/run-meta.json docs/evidence/runs.json
+          git diff --cached --quiet && exit 0
+          git commit -m "docs(evidence): suite P0 y metadatos [skip ci]"
+          git push origin HEAD:"$GITHUB_REF_NAME"
+      - name: Publicar artefacto de respaldo
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-log-${{ github.sha }}
+          name: evidence-${{ github.sha }}
           path: |
-            test-output.log
-            tested-sha.txt
-            environment.txt
+            docs/evidence/test-output.log
+            docs/evidence/run-meta.json
+            docs/evidence/runs.json
           if-no-files-found: warn
+      - name: Fallar si falla suite
+        if: ${{ steps.test.outputs.exit != '0' }}
+        run: exit 1
