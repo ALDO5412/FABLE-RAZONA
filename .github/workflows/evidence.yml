@@ -1,0 +1,63 @@
+name: P0 audit evidence (no deploy)
+on:
+  workflow_dispatch:
+    inputs:
+      run_tests:
+        description: Run complete synthetic test suite
+        type: boolean
+        required: true
+        default: true
+      run_ci:
+        description: Reserved, no additional actions
+        type: boolean
+        required: false
+        default: false
+      run_access:
+        description: Reserved, not implemented
+        type: boolean
+        required: false
+        default: false
+      run_d1kv:
+        description: Reserved, not implemented
+        type: boolean
+        required: false
+        default: false
+permissions:
+  contents: read
+jobs:
+  tests:
+    if: ${{ inputs.run_tests }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - name: Identify tested commit
+        run: |
+          git rev-parse HEAD | tee tested-sha.txt
+          node --version | tee environment.txt
+          npm --version | tee -a environment.txt
+          date -u +'%Y-%m-%dT%H:%M:%SZ' | tee -a environment.txt
+      - run: npm ci
+      - name: Execute full suite and preserve exit status
+        shell: bash
+        run: |
+          set -o pipefail
+          set +e
+          npm test 2>&1 | tee test-output.log
+          exitcode=${PIPESTATUS[0]}
+          echo "EXIT=$exitcode" | tee -a test-output.log
+          exit "$exitcode"
+      - name: Upload reproducible evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-log-${{ github.sha }}
+          path: |
+            test-output.log
+            tested-sha.txt
+            environment.txt
+          if-no-files-found: warn
