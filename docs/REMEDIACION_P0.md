@@ -46,3 +46,10 @@ gh run view RUN_ID --repo ALDO5412/FABLE-RAZONA --log-failed
 ```
 - Registrar run ID, job ID, SHA, primer error causal, commit posterior que lo corrige y evidencia de CI de esa corrección. Filtrar redactando tokens, cookies y credenciales de los logs antes de compartir.
 - La ejecución #20 ya tiene causa documentada: expectativas de versión .5 contra implementación .6. No extrapolar a otras ejecuciones.
+
+## Evidencia puntual: workflow fallido #17 (20-10-2026)
+- [V] Log proporcionado por el operador: `npm test` ejecutó 35 pruebas; 32 aprobaron, 3 fallaron.
+- [V] Fallaron tres subtests de `tests/workers-runtime.test.mjs` (reproducción del antiguo modo de redirección, intercambio/refresh OAuth y rechazo de redirecciones de token), todos en `connect()` línea 36 con `200 !== 303`.
+- [I] El síntoma es consistente con seguimiento automático del redirect HTTP en el simulador y con pérdida de observación del 303; el log no permite acreditar por sí solo cuál capa siguió el redirect.
+- [V] El código actual de `main` usa `redirect:"manual"` en `mf.dispatchFetch` para POST y callback y mantiene aserción explícita de 303.
+- [ND] No se ha reproducido el commit histórico ni atribuido de forma exhaustiva la corrección; contrastar ejecución #18 y posteriores con registros antes de cerrar el caso.
