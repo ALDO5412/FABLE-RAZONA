@@ -1,0 +1,62 @@
+name: Deploy isolated FABLE RAZONA staging
+on:
+  push:
+    branches: [fix/auditoria-p0]
+    paths:
+      - '.github/workflows/staging-deploy.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-fable-razona-staging
+  cancel-in-progress: false
+jobs:
+  deploy-staging:
+    if: ${{ github.ref == 'refs/heads/fix/auditoria-p0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Hard-stop if staging configuration targets production
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const c = readFileSync('wrangler.staging.toml','utf8');
+          const exact = [
+            /name\s*=\s*"fable-razona-staging"/,
+            /database_name\s*=\s*"fable-razona-staging-db"/,
+            /database_id\s*=\s*"879cea9f-e821-4128-a248-e40ca24512e6"/,
+            /id\s*=\s*"bb0e86b3f1044f049c3adf2bf158de5e"/,
+            /ENABLE_SYNTHETIC_TESTS\s*=\s*"false"/
+          ];
+          if (!exact.every(r=>r.test(c)) ||
+              c.includes('c82cd05c-febf-4106-aace-aa5e82a65533') ||
+              c.includes('59bb1dfa554145a4b534d00517c57ae5') ||
+              /ACCESS_AUD\s*=/.test(c.replace(/^\s*#.*$/gm,''))) {
+            throw Error('STAGING_GUARD_FAILED: refusing to deploy');
+          }
+          console.log('STAGING_GUARD_PASS: isolated Worker, KV, D1; Access not configured (fail closed)');
+          NODE
+      - name: Run complete tests
+        run: npm test
+      - name: Wrangler compile-only check
+        run: npx wrangler deploy --config wrangler.staging.toml --dry-run
+      - name: Deploy STAGING only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_STAGING_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "3543787b81dd7a1931a127706f3b1848"
+        shell: bash
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_STAGING_API_TOKEN"; exit 1; }
+          npx wrangler deploy --config wrangler.staging.toml --name fable-razona-staging
+      - name: Record deployment boundary
+        run: |
+          echo "Staging only; all non-public endpoints remain unauthorized until separate Access configuration."
+          echo "No production deploy or case data."
