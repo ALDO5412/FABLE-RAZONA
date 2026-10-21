@@ -22,9 +22,9 @@ function fixture(){
    },
    async run(){
     if(sql.startsWith('INSERT OR IGNORE INTO case_states')){
-     const [cid,sid,version,payload_json,payload_sha256]=args, k=cid+'|'+sid;
+     const [cid,sid,payload_json,payload_sha256]=args, k=cid+'|'+sid;
      if(rows.has(k))return {meta:{changes:0}};
-     rows.set(k,{version,payload_json,payload_sha256,updated_at:'2026-10-21T00:00:00Z'});
+     rows.set(k,{version:1,payload_json,payload_sha256,updated_at:'2026-10-21T00:00:00Z'});
      audit.push({case_id:cid,state_id:sid,action:'CASE_STATE_CREATED'});
      return {meta:{changes:1}};
     }
