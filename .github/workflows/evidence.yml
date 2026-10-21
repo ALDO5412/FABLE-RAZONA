@@ -57,15 +57,16 @@ jobs:
           # Logs completos pueden contener cookies, tokens o información de identidad.
           # No se suben automáticamente al repositorio.
       - name: Confirmar ausencia de secretos antes de publicar
+        id: secret_scan
         if: always()
         shell: bash
         run: |
-          if [ -f docs/evidence/test-output.log ] && grep -Eiq 'Bearer [A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}' docs/evidence/test-output.log; then
+          if grep -RIEq '(AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|sk-[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer [A-Za-z0-9_-]{24,})' docs/evidence --include='*.log' --include='*.json'; then
             echo "::error::Posible credencial detectada: se bloquea el commit de logs"
             exit 1
           fi
       - name: Commitear solo evidencia sintética y metadatos
-        if: ${{ success() && github.event_name == 'push' }}
+        if: ${{ always() && github.event_name == 'push' && steps.secret_scan.outcome == 'success' && steps.test.outputs.exit != '' }}
         shell: bash
         run: |
           git config user.name evidence-bot
