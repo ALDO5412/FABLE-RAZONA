@@ -5,6 +5,11 @@ on:
     paths:
       - '.github/workflows/staging-deploy.yml'
       - 'wrangler.staging.toml'
+      - 'src/**'
+      - 'migrations/**'
+      - 'tests/**'
+      - 'package.json'
+      - 'package-lock.json'
   workflow_dispatch:
 permissions:
   contents: read
