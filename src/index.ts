@@ -62,7 +62,8 @@ export default {
       return syntheticMemory(request, env);
     }
     if (url.pathname === "/api/diagnostics/d1" && request.method === "GET") {
-      return json(await d1Diagnostics(env));
+      const diagnosis = await d1Diagnostics(env);
+      return json(diagnosis, diagnosis.ok ? 200 : 503);
     }
     if (url.pathname === "/api/health" && request.method === "GET") {
       return json({service:"FABLE RAZONA",version:"0.3.1",status:"staging",readyForCases:false,memory:memoryStatus()});
@@ -79,7 +80,7 @@ export default {
       return json({ok:false,error:"READ_ONLY",notice:"Solo configuración del proyecto; no admite datos de expedientes."},405);
     }
     if (url.pathname === "/api/cases" && request.method === "GET") {
-      return json({ok:true,cases:[],notice:"Sin expedientes incorporados. Almacenamiento todavía no configurado."});
+      return json({ok:true,cases:[],notice:"Sin expedientes incorporados. Memoria de expedientes deshabilitada; D1 reservado para pruebas sintéticas."});
     }
     if (url.pathname === "/api/analyze" && request.method === "POST") {
       return json({ok:false,error:"NOT_ENABLED",notice:"Requiere almacenamiento seguro, trazabilidad y autorización explícita."},503);
