@@ -30,3 +30,19 @@ Obtener IDs y logs de todas las ejecuciones fallidas del 20-10-2026, establecer 
 - [I] Causa del fallo #20: expectativas de pruebas no sincronizadas con versión del módulo Drive; advertencia de Node.js 20 no es causa acreditada.
 - [V] En la revisión actual de `main` y `fix/auditoria-p0` ambos tests ya esperan `2026-10-20.6`; `src/google-drive.js` define ese mismo identificador.
 - [ND] Cierre del conjunto de fallos del 20-10 pendiente de inventario exhaustivo y verificación de las restantes ejecuciones. No atribuir a este caso las demás fallas.
+
+## Inventario exhaustivo GitHub Actions — procedimiento reproducible
+- [ND] La conexión GitHub actualmente disponible permite consultar jobs/logs mediante ID, pero no enumerar todas las ejecuciones push históricas por fecha; un resultado parcial no acredita exhaustividad.
+- Operador con GitHub CLI autenticada, sin secretos en la salida:
+
+```bash
+gh run list --repo ALDO5412/FABLE-RAZONA --limit 100 --json databaseId,createdAt,headSha,status,conclusion,event,name,url --jq '.[] | select(.createdAt | startswith("2026-10-20")) | [.databaseId,.createdAt,.conclusion,.headSha,.url] | @tsv'
+```
+
+- Para cada ejecución con `conclusion == failure`:
+```bash
+gh run view RUN_ID --repo ALDO5412/FABLE-RAZONA --json jobs,conclusion,headSha,url
+gh run view RUN_ID --repo ALDO5412/FABLE-RAZONA --log-failed
+```
+- Registrar run ID, job ID, SHA, primer error causal, commit posterior que lo corrige y evidencia de CI de esa corrección. Filtrar redactando tokens, cookies y credenciales de los logs antes de compartir.
+- La ejecución #20 ya tiene causa documentada: expectativas de versión .5 contra implementación .6. No extrapolar a otras ejecuciones.
