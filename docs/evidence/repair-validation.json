@@ -1,0 +1,61 @@
+{
+  "generated_at_utc": "2026-10-22T09:39:47.160749+00:00",
+  "source_worker_commit": "7e6740d108c1eb957b62e7dd5425a8138c1f07ad",
+  "source_plugin_release": "pluginrel_6abbb63b10608191945bf95ecfbb3d54",
+  "worker_candidate": "0.3.2-rc.1",
+  "plugin_candidate": "4.3.2-rc.1",
+  "results": {
+    "npm_ci": "PASS",
+    "npm_run_check": "PASS",
+    "worker_tests": {
+      "passed": 51,
+      "failed": 0,
+      "scope": "LOCAL_SYNTHETIC_WORKER_AND_SQLITE"
+    },
+    "python_tests": {
+      "passed": 52,
+      "failed": 0,
+      "scope": "LOCAL_REFERENCE_RUNTIME"
+    },
+    "wrangler_staging_dry_run": "PASS",
+    "remote_persistence": "NOT_TESTED",
+    "chat_two_session_e2e": "NOT_TESTED",
+    "production_write": "NOT_APPLICABLE"
+  },
+  "files_sha256": {
+    ".github/workflows/evidence.yml": "95b451eb02c81ffb59944dd36d612486b08564bb43d888bcbe94cec3c30fdbaf",
+    ".github/workflows/staging-deploy.yml": "8f40c1ef13b1e032fc17ee9379bc8c811f82db5d34975062b8fa24f59d966f06",
+    ".github/workflows/validate.yml": "2c6d78130eb80a083999c470b94824a0f376bd4cea325c0cab08da73b0efc628",
+    "deploy/worker.js": "191d9ccf6d2c717278a22584a49de056b6e89cb5f9adf673ce73f47663db867d",
+    "docs/ACCEPTANCE.md": "038e0b027d975a11bd8f73912f29167aaf1040d97acc6b45e4c41b3a98ce52e3",
+    "docs/DEPLOY_VERSION.md": "ccc4d2cc1574b8fd37af6730d4fd65917fc57f2d5ea0400a8891b36ffbd5a97a",
+    "docs/RECONCILIATION_20261022.md": "df9a2635b140476844a38efebb08994bd900fa9c1a7434129c2e5839c905f840",
+    "docs/REMEDIACION_P0.md": "5d91f46adda35bebfd083c6865e9755ce127f5fad08bcb47171910bf20457437",
+    "docs/evidence/repair-compile.txt": "d2bc605799b1ece06892609248a6488c543d30ae115a8b55d313e478736c187e",
+    "docs/evidence/repair-plugin-tests.txt": "9d5d89e8d4d6f5bc8929205bdfb03d9683662236076f8348b9ce8da39c5defb3",
+    "docs/evidence/repair-worker-tests.txt": "f018dd5872e20175e22332ba5eae707b0fc10dcf05a157ffc09764890482a0b6",
+    "migrations/0003_remove_duplicate_synthetic_audit.sql": "b6c2bb2b72ef80591ccf853d2908b15bf435fa9844d7cea44b03450bfc9d2c0e",
+    "package-lock.json": "5f5e730f64e8383eba11eaf6193902b8b92f93c66aa242586d55d197c448f76e",
+    "package.json": "9e0a043a4c929e9dc705cd9c2b66f002c7f1b1e76a30f6fb9341148ac2ecf79f",
+    "plugin-candidate/.codex-plugin/plugin.json": "021e575b8857f24b91f090e5f6ac22260b957143ac64aeac9221a9b4a3264191",
+    "plugin-candidate/ESTADO_FABLE.json": "64fcbb08641ddafaef7519e1fd7052141393d58179fb2e0f3bb13de57372acf4",
+    "plugin-candidate/README_ESTADO_CANONICO.md": "a85f642b37d05b1bcc33ad42900b99e2f849a7f54f0fdf5ba90c4cf32b701165",
+    "plugin-candidate/SESSION_INIT.md": "69804b5d65066eb1102969f6d764335300afe8b8d86c4557e72c9bef342c45d1",
+    "plugin-candidate/history/4.3.1_ESTADO_FABLE.json": "0b37a1fe6613accf961d6fb6620da9c7618da16e00d18dd691fdfe297232212f",
+    "plugin-candidate/history/4.3.1_README_ESTADO_CANONICO.md": "0c684f8dfb774e94f2f375846942442218c3a8b8e3979d88e2b3548c9f0ab9f6",
+    "plugin-candidate/history/4.3.1_SESSION_INIT.md": "400bf3c996715efdbc73d2390dcccd4d1357ea15394ccae74e4bc49fd3b4c4d8",
+    "plugin-candidate/runtime/fable_runtime/__init__.py": "15b1d76dae8bd03f4582118fa84d7200b8a188b35ccdfc5fba5f26a37d42caaa",
+    "plugin-candidate/runtime/fable_runtime/cli.py": "7bdffb19ce103e162ff1cd5272cbdb82c3ae0f83aa153c6bedc8cd999502e7a7",
+    "plugin-candidate/runtime/fable_runtime/core.py": "46d31c1a112ce328f27502dee8a6c7b818f86b6318033dd94163e132032ec839",
+    "plugin-candidate/runtime/fable_runtime/drive_contract.py": "11a7c4176ae31e7c925a811ce4ed7277b5c4c68c95b3169b0996ec5cf089e42e",
+    "plugin-candidate/runtime/policy.json": "59e8c6ad3c771dcc3ee48737b78827435e300f3d752a0f8952d910f2a2dce647",
+    "plugin-candidate/tests/test_adversarial_f01_f13.py": "2b8b47dc52e35e8a3c0b6491dca1da19f0ea17e360e6850dff5f9d62fa0992d3",
+    "plugin-candidate/tests/test_reconciliation_security.py": "e5f3cb0fcf346f6d705c7ff7a6e3eb33409cf57dcc84e2d12d02fad5a37740ca",
+    "plugin-candidate/tests/test_runtime_controls.py": "adfedc04082f303c355c4fde82e83772090d14235305639ac0c80295bb475aa7",
+    "src/index.ts": "4602b50f6bd9429c5bfbfc9071d306767208893e895a8588d5f366951328b0d9",
+    "src/synthetic-memory.ts": "b66179b570273d46f38fbc5d786239f53afd6b93788f02b17dbb0943c1f003d0",
+    "src/version.ts": "eb3ac668e4cb0c06f70ca668331f151ebb857ad7f1c42814bd205cc736fa70ee",
+    "tests/synthetic-d1-runtime.test.mjs": "5fbb5339b2c103e97d231322809dd1233f70d74ebb457a78a12a075c32d6d873",
+    "tests/version.test.mjs": "818baf2264f1682fdc2498eeb394978d410222e9cccb9ddecbb5a3b3a478b503"
+  }
+}

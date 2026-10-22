@@ -1,3 +1,4 @@
+import { WORKER_VERSION } from "./version.js";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { PROJECT_MEMORY, memoryStatus } from "./project-memory.js";
 import { handleGoogleDrive } from "./google-drive.js";
@@ -66,7 +67,7 @@ export default {
       return json(diagnosis, diagnosis.ok ? 200 : 503);
     }
     if (url.pathname === "/api/health" && request.method === "GET") {
-      return json({service:"FABLE RAZONA",version:"0.3.1",status:"staging",readyForCases:false,memory:memoryStatus()});
+      return json({service:"FABLE RAZONA",version:WORKER_VERSION,status:"staging",readyForCases:false,memory:memoryStatus()});
     }
     if (url.pathname === "/") {
       return new Response("FABLE RAZONA — preparación técnica. Acceso a expedientes deshabilitado.", {
@@ -88,4 +89,5 @@ export default {
     return json({ok:false,error:"NOT_FOUND"},404);
   }
 };
+
 

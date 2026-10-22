@@ -1,15 +1,5 @@
 name: Deploy isolated FABLE RAZONA staging
 on:
-  push:
-    branches: [fix/auditoria-p0]
-    paths:
-      - '.github/workflows/staging-deploy.yml'
-      - 'wrangler.staging.toml'
-      - 'src/**'
-      - 'migrations/**'
-      - 'tests/**'
-      - 'package.json'
-      - 'package-lock.json'
   workflow_dispatch:
 permissions:
   contents: read
@@ -68,3 +58,4 @@ jobs:
         run: |
           echo "Staging only; all non-public endpoints remain unauthorized until separate Access configuration."
           echo "No production deploy or case data."
+
