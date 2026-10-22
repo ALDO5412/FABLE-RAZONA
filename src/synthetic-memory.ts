@@ -33,8 +33,9 @@ export async function syntheticMemory(request:Request,env:TestEnv):Promise<Respo
     if(raw.length>4096)return json({ok:false,error:"TOO_LARGE"},413);
     body=JSON.parse(raw) as Body;
   }catch{return json({ok:false,error:"INVALID_JSON"},400)}
+  if(!body || typeof body!=="object" || Array.isArray(body))return json({ok:false,error:"INVALID_JSON_OBJECT"},400);
   if(!idOk(body.case_id)||!idOk(body.state_id)||typeof body.value!=="string" || !/^synthetic:[a-zA-Z0-9 _.-]{1,100}$/.test(body.value))return json({ok:false,error:"SYNTHETIC_ONLY"},400);
-  if(!Number.isInteger(body.expected_version)||Number(body.expected_version)<0)return json({ok:false,error:"EXPECTED_VERSION_REQUIRED"},400);
+  if(!Number.isSafeInteger(body.expected_version)||Number(body.expected_version)<0||Number(body.expected_version)>=Number.MAX_SAFE_INTEGER)return json({ok:false,error:"EXPECTED_VERSION_REQUIRED"},400);
   const key=body.case_id as string, state=body.state_id as string, next=Number(body.expected_version)+1;
   const payload=JSON.stringify(body.value);
   const checksum=await sha256(payload);
@@ -47,3 +48,4 @@ export async function syntheticMemory(request:Request,env:TestEnv):Promise<Respo
   // SQLite triggers provide atomic audit alongside each successful write.
   return json({ok:true,case_id:key,state_id:state,version:next});
 }
+

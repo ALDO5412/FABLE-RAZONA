@@ -1,0 +1,40 @@
+{
+  "project_id": "FABLE",
+  "case_id": null,
+  "as_of": "2026-09-25",
+  "release": "4.2.7",
+  "candidate": null,
+  "canonical": true,
+  "release_status": "CANONICAL",
+  "deployment_status": "VERIFIED",
+  "persistent_memory_status": "NOT_END_TO_END_VERIFIED",
+  "objective": "Cierre canónico de la línea 4.2.x tras remediación completa.",
+  "completed": [
+    "Auditoría completa 2026-09-24",
+    "Remediación F01-F08",
+    "Suite operativa 45/45 contra plugin productivo",
+    "Publicación coordinada 4.2.4 → 4.2.5 → 4.2.6 → 4.2.7",
+    "Correcciones estructurales: policy cleanup, nomenclature note, tests neutralizados"
+  ],
+  "pending": [
+    "Readback final post-reconciliación STATE MASTER",
+    "Actualización de FABLE_STATE_MASTER a 4.2.7"
+  ],
+  "next_step": "Reconciliar STATE MASTER y validation record a 4.2.7.",
+  "source_refs": [
+    {
+      "release_id": "pluginrel_6ab67dba7a588191a997a3b6d19ef347",
+      "role": "base inmediata 4.2.6"
+    },
+    {
+      "release_id": "pluginrel_6ab67bb536cc8191b711e467bc00fb3b",
+      "role": "release 4.2.5"
+    },
+    {
+      "release_id": "pluginrel_6ab6719b374481918499a77aa0438ea1",
+      "role": "release 4.2.4 (primera remediada)"
+    }
+  ],
+  "save_scope": "Estado incluido en paquete; requiere reconciliación de STATE MASTER en Drive."
+}
+

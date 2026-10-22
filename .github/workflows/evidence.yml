@@ -6,25 +6,24 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
   actions: read
-  pull-requests: write
+  pull-requests: read
 concurrency:
   group: evidencia-p0-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   suite:
-    if: ${{ github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[skip ci]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          persist-credentials: true
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
       - name: Instalar
         run: npm ci
@@ -65,19 +64,8 @@ jobs:
             echo "::error::Posible credencial detectada: se bloquea el commit de logs"
             exit 1
           fi
-      - name: Commitear solo evidencia sintética y metadatos
-        if: ${{ always() && github.event_name == 'push' && steps.secret_scan.outcome == 'success' && steps.test.outputs.exit != '' }}
-        shell: bash
-        run: |
-          git config user.name evidence-bot
-          git config user.email evidence-bot@users.noreply.github.com
-          git add docs/evidence/run-meta.json docs/evidence/runs.json
-          git add -f docs/evidence/test-output.log
-          git diff --cached --quiet && exit 0
-          git commit -m "docs(evidence): suite P0 y metadatos [skip ci]"
-          git push origin HEAD:"$GITHUB_REF_NAME"
       - name: Publicar artefacto de respaldo
-        if: always()
+        if: ${{ always() && steps.secret_scan.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: evidence-${{ github.sha }}
@@ -89,3 +77,4 @@ jobs:
       - name: Fallar si falla suite
         if: ${{ steps.test.outputs.exit != '0' }}
         run: exit 1
+

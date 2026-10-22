@@ -1,3 +1,13 @@
+# Actualización 22-10-2026 — prevalece sobre el registro histórico siguiente
+
+Estado: NO APTO PARA EXPEDIENTES / VALIDATION_PENDING.
+[V] Evidencia histórica verificada: 48/48, EXIT=0, SHA 356a6f0cef250f2cf8e11191c870e75422618aee, run 39669588032, job 119463606012.
+Las referencias antiguas a 35/35 o 43/43 corresponden a cortes previos, no al último log recuperado.
+La candidata posterior debe evaluarse por sus propias pruebas; ver RECONCILIATION_20261022.md y evidence/repair-worker-tests.txt.
+[ND] Access real, D1/KV remoto, Drive E2E y continuidad entre conversaciones no acreditados. Sin promoción, firma ni tag de producción.
+
+## Registro histórico preservado
+
 # Aceptación de auditoría — pendiente de firma
 Fecha de revisión UTC: 2026-10-21T12:14:19Z
 Ejecutor: ChatGPT mediante conector GitHub; evidencia de fallos históricos facilitada por operador.
@@ -15,3 +25,4 @@ Ejecutor: ChatGPT mediante conector GitHub; evidencia de fallos históricos faci
 | 6 | Restore | [ND] | — | depende de 3 |
 
 Dictamen vigente: NO APTO. No autorizar producción con expedientes. Firma del auditor: PENDIENTE.
+
