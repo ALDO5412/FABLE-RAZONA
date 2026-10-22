@@ -43,7 +43,7 @@ export async function authorize(request: Request, env: Env): Promise<boolean> {
   try {
     const issuer = `https://${c.domain}`;
     const keys = createRemoteJWKSet(new URL(`${issuer}/cdn-cgi/access/certs`));
-    const verified = await jwtVerify(token, keys, { issuer, audience: c.audience, algorithms: ["RS256"] });
+    const verified = await jwtVerify(token, keys, { issuer, audience: c.audience, algorithms: ["RS256"], requiredClaims: ["sub", "email", "exp"] });
     return typeof verified.payload.sub === "string" && verified.payload.sub.length > 0
       && typeof verified.payload.email === "string"
       && verified.payload.email.trim().toLowerCase() === "aldofloresp@gmail.com";
@@ -89,5 +89,6 @@ export default {
     return json({ok:false,error:"NOT_FOUND"},404);
   }
 };
+
 
 

@@ -17,6 +17,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run check
       - run: npm test
+      - name: Validate offline recovery and migration rollback
+        run: python3 scripts/verify-recovery.py
       - name: Validate plugin candidate (synthetic only)
         run: python3 -m unittest discover -s plugin-candidate/tests -p "test_*.py"
       - run: npx wrangler deploy --dry-run
@@ -28,4 +30,5 @@ jobs:
         run: openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/fable-test-key.pem -out /tmp/fable-test-cert.pem -days 1 -subj '/CN=localhost'
       - name: Check actual browser form submissions
         run: node tests/browser/drive-forms.mjs
+
 
