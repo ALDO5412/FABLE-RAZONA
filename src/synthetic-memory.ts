@@ -1,14 +1,14 @@
 // Synthetic-only memory test, disabled unless ENABLE_SYNTHETIC_TESTS = "true".
 // Must be called only after Cloudflare Access JWT authorization in index.ts.
 export interface TestEnv {FABLE_DB?: D1Database; ENABLE_SYNTHETIC_TESTS?: string}
-type Body = {case_id?:unknown; state_id?:unknown; value?:unknown; expected_version?:unknown};
+type Body = {case_id?:unknown; state_id?:unknown; value?:unknown; operation_id?:unknown; expected_version?:unknown};
 const json = (data:unknown,status=200) => new Response(JSON.stringify(data), {status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
 const idOk=(v:unknown) => typeof v==="string" && /^TEST-[A-Z0-9_-]{4,60}$/.test(v);
 async function sha256(payload:string):Promise<string> {
   const bytes=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(payload)));
   return Array.from(bytes).map(x=>x.toString(16).padStart(2,"0")).join("");
 }
-export async function syntheticMemory(request:Request,env:TestEnv):Promise<Response> {
+export async function syntheticMemory(request:Request,env:TestEnv,actor_sub="SYSTEM_TEST"):Promise<Response> {
   if(env.ENABLE_SYNTHETIC_TESTS!=="true")return json({ok:false,error:"DISABLED"},503);
   if(!env.FABLE_DB)return json({ok:false,error:"D1_BINDING_MISSING"},503);
   const url=new URL(request.url);
@@ -41,11 +41,23 @@ export async function syntheticMemory(request:Request,env:TestEnv):Promise<Respo
   const checksum=await sha256(payload);
   const existing=await env.FABLE_DB.prepare("SELECT case_id FROM cases WHERE case_id=? AND status='synthetic'").bind(key).first();
   if(!existing)return json({ok:false,error:"CASE_NOT_FOUND"},404);
-  let result;
-  if(body.expected_version===0)result=await env.FABLE_DB.prepare("INSERT OR IGNORE INTO case_states(case_id,state_id,version,payload_json,payload_sha256) VALUES(?,?,1,?,?)").bind(key,state,payload,checksum).run();
-  else result=await env.FABLE_DB.prepare("UPDATE case_states SET version=?,payload_json=?,payload_sha256=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE case_id=? AND state_id=? AND version=?").bind(next,payload,checksum,key,state,body.expected_version).run();
-  if(!result.meta.changes)return json({ok:false,error:"VERSION_CONFLICT"},409);
-  // SQLite triggers provide atomic audit alongside each successful write.
-  return json({ok:true,case_id:key,state_id:state,version:next});
+  if(typeof body.operation_id!=="string" || !/^TEST-[A-Za-z0-9_-]{8,100}$/.test(body.operation_id))return json({ok:false,error:"OPERATION_ID_REQUIRED"},400);
+  const operation=body.operation_id;
+  const fingerprint=await sha256(JSON.stringify([actor_sub,key,state,body.expected_version,payload]));
+  const receipt=JSON.stringify({ok:true,operation_id:operation,actor_sub,case_id:key,state_id:state,version:next,payload_sha256:checksum});
+  try {
+    // One INSERT statement atomically records the immutable receipt, applies CAS,
+    // and runs state audit triggers. No in-memory retry cache or preflight race.
+    await env.FABLE_DB.prepare("INSERT INTO synthetic_operations(operation_id,case_id,state_id,expected_version,request_sha256,payload_json,payload_sha256,result_json,actor_sub) SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM synthetic_operations WHERE operation_id=?)")
+      .bind(operation,key,state,body.expected_version,fingerprint,payload,checksum,receipt,actor_sub,operation).run();
+    const saved=await env.FABLE_DB.prepare("SELECT request_sha256,result_json FROM synthetic_operations WHERE operation_id=?").bind(operation).first<{request_sha256:string;result_json:string}>();
+    if(!saved)return json({ok:false,error:"RECEIPT_MISSING"},503);
+    if(saved.request_sha256!==fingerprint)return json({ok:false,error:"OPERATION_ID_REUSED"},409);
+    return new Response(saved.result_json,{status:200,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
+  } catch(error) {
+    const message=String(error);
+    if(message.includes("VERSION_CONFLICT"))return json({ok:false,error:"VERSION_CONFLICT"},409);
+    if(message.includes("CASE_NOT_FOUND"))return json({ok:false,error:"CASE_NOT_FOUND"},404);
+    return json({ok:false,error:"STORAGE_FAILURE"},503);
+  }
 }
-

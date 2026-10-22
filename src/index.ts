@@ -35,32 +35,36 @@ function config(env: Env): { domain: string; audience: string } | null {
   return {domain, audience};
 }
 
-export async function authorize(request: Request, env: Env): Promise<boolean> {
+export async function authorizePrincipal(request: Request, env: Env): Promise<{sub:string;email:string}|null> {
   const c = config(env);
-  if (!c) return false; // Fail closed when Cloudflare Access is not configured.
+  if (!c) return null; // Fail closed when Cloudflare Access is not configured.
   const token = request.headers.get("cf-access-jwt-assertion");
-  if (!token) return false;
+  if (!token) return null;
   try {
     const issuer = `https://${c.domain}`;
     const keys = createRemoteJWKSet(new URL(`${issuer}/cdn-cgi/access/certs`));
-    const verified = await jwtVerify(token, keys, { issuer, audience: c.audience, algorithms: ["RS256"] });
-    return typeof verified.payload.sub === "string" && verified.payload.sub.length > 0
+    const verified = await jwtVerify(token, keys, { issuer, audience: c.audience, algorithms: ["RS256"], requiredClaims: ["sub", "email", "exp"] });
+    const allowed = typeof verified.payload.sub === "string" && verified.payload.sub.length > 0
       && typeof verified.payload.email === "string"
       && verified.payload.email.trim().toLowerCase() === "aldofloresp@gmail.com";
-  } catch { return false; }
+    return allowed ? {sub:verified.payload.sub as string,email:verified.payload.email as string} : null;
+  } catch { return null; }
 }
+
+export async function authorize(request:Request,env:Env):Promise<boolean> { return (await authorizePrincipal(request,env))!==null; }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     // A public liveness probe contains no project or case details.
     if (url.pathname === "/healthz" && request.method === "GET") return json({ok:true});
-    if (!(await authorize(request, env))) return json({ok:false,error:"UNAUTHORIZED"},401);
+    const principal=await authorizePrincipal(request,env);
+    if (!principal) return json({ok:false,error:"UNAUTHORIZED"},401);
     if (url.pathname.startsWith("/oauth/google/") || url.pathname === "/api/drive" || url.pathname.startsWith("/api/drive/")) {
       return handleGoogleDrive(request, env);
     }
     if (url.pathname === "/api/tests/synthetic-memory") {
-      return syntheticMemory(request, env);
+      return syntheticMemory(request, env, principal.sub);
     }
     if (url.pathname === "/api/diagnostics/d1" && request.method === "GET") {
       const diagnosis = await d1Diagnostics(env);
@@ -89,5 +93,6 @@ export default {
     return json({ok:false,error:"NOT_FOUND"},404);
   }
 };
+
 
 

@@ -1,0 +1,577 @@
+[
+  {
+    "path": ".codex-plugin/plugin.json",
+    "size": 858,
+    "sha256": "f51d21687d5fcdd4b2bbfaf0e2fb2e02ce93793d2b150a8110f24f29da36e573"
+  },
+  {
+    "path": "ACTA_CORRECTIVA_PROPUESTA_RC2.md",
+    "size": 686,
+    "sha256": "561eff9ff2062413e46630736cc057e2c7144c9fbcae5457d0ee6afc1d1d97f5"
+  },
+  {
+    "path": "ACTA_HUMAN_GATE.md",
+    "size": 861,
+    "sha256": "122b65bf7f8176380cfdf1b96d97df19e80fbabbd880cb9a220e02224a579998"
+  },
+  {
+    "path": "AUDITORIA_RC3.md",
+    "size": 4586,
+    "sha256": "e04a8e0fe09dc5484385d9f6fc1f6d5b34401c75a8979025927eea04b8c6141b"
+  },
+  {
+    "path": "CAMBIOS_RC2_RC3.diff",
+    "size": 47749,
+    "sha256": "a44ed5cd6207620aaa0ddc6b5b1ee0f4a56528788ee24563cc536cd2197b0b2d"
+  },
+  {
+    "path": "CHANGELOG_4.3.0.md",
+    "size": 753,
+    "sha256": "3ce318459ca7a5152ff73c2fdfaa6a396f01cb683b18ab298be27c3e697b65b3"
+  },
+  {
+    "path": "CHANGELOG_4.3.1.md",
+    "size": 756,
+    "sha256": "762d8b3750b0d4fe0e6009737e91701fb042fe532f85e263176f4da5d2e70570"
+  },
+  {
+    "path": "CORRECCION_INFORME_4.3_2026-09-29.md",
+    "size": 1669,
+    "sha256": "0430f30a07eac8241a9fd203b17ae8abb0307f998eaf5d7e0e7acf296d73ad05"
+  },
+  {
+    "path": "DECISION_CANONICA.md",
+    "size": 704,
+    "sha256": "68db91e62f70b6d9b6473edc9095964fc80684169e19cf4cc0ea23588777612b"
+  },
+  {
+    "path": "DECLARACION_ALCANCE.md",
+    "size": 352,
+    "sha256": "8dc068ad4b48e343e719e305d4632a261f66e0e53560ce6bfaa633bcd060fadf"
+  },
+  {
+    "path": "DEPRECACIONES.md",
+    "size": 750,
+    "sha256": "6c03cd3e783aab125bdb2f98e522c4a4ffbeaafd82854e32683e832ea1d2bd0f"
+  },
+  {
+    "path": "ESQUEMA_UNIFICADO.md",
+    "size": 641,
+    "sha256": "adc081894accf1698ae5300a0843175fea1f2feae0a86c26d8dd03ed85e2f370"
+  },
+  {
+    "path": "ESTADO_FABLE.json",
+    "size": 1315,
+    "sha256": "0e5c78834eb06e49e402fd60fe06b2a1261d765435d2dbc6af0e80ac87ea6bd9"
+  },
+  {
+    "path": "ESTADO_FABLE_4.2.0_RC1.json",
+    "size": 1309,
+    "sha256": "5c8b8744e760c92f50b69b1d186c8277e74e05d8c89faa7c9d4aa8929bd1d79b"
+  },
+  {
+    "path": "FUENTES_MAX25/01_MANUAL_FABLE_v4.1.0-RC3.md",
+    "size": 42173,
+    "sha256": "033e279c6d1800c3f9cd17ea6d76a391d71ffca33f55a00f5f2f4d5d310c20e0"
+  },
+  {
+    "path": "FUENTES_MAX25/02_META_FABLE_v4.1.0-RC3.json",
+    "size": 62431,
+    "sha256": "64797e7a9231d0ab5dc298865471b04ef6ee0d053e9a0be789ae0ce9e29d0c1c"
+  },
+  {
+    "path": "FUENTES_MAX25/03_FABLE_SCHEMA_v4.1.0-RC3.json",
+    "size": 4919,
+    "sha256": "b226d13d019b08db4b46caf1808c1f10f5f0ddfabc3c69e5f9c904be7aca32a1"
+  },
+  {
+    "path": "FUENTES_MAX25/04_FABLE_ORQUESTADOR_MULTIAGENTE_v2.4-RC3.md",
+    "size": 25664,
+    "sha256": "5db566a3c1188ab59ea1ece64110eb8de2b5f27bd54220d2e66d8efc44504905"
+  },
+  {
+    "path": "FUENTES_MAX25/05_FABLE_SKILL_REASONING_CORE_v1.0.md",
+    "size": 9756,
+    "sha256": "3131355c116655ad1fe345bc9678a6bec7ee1d6b9b1c1d79190c7ebdbc03ef35"
+  },
+  {
+    "path": "FUENTES_MAX25/06_FABLE_SKILL_REASONING_OPTIMIZER_v1.1.md",
+    "size": 15881,
+    "sha256": "16833f87d34b17f86d315bba5cb83da55551004faf53a120fbd3974f75000ba4"
+  },
+  {
+    "path": "FUENTES_MAX25/07_FABLE_SKILL_DECISION_CLOSURE_v1.1.md",
+    "size": 8173,
+    "sha256": "b925b6a6c327fc2e958b154fdc05b50adc6746d766000ba7c4c92192533eb35c"
+  },
+  {
+    "path": "FUENTES_MAX25/08_FABLE_AGENT_JUR_REM_PUB_CL_v1.0.md",
+    "size": 4559,
+    "sha256": "3310a462d3e24d634bdcb588ebc6f43d490778197a72fbaf2d6d1af111543564"
+  },
+  {
+    "path": "FUENTES_MAX25/09_FABLE_SKILL_ADVERSARIAL_ISSUE_SPOTTING_v1.0.md",
+    "size": 1852,
+    "sha256": "b7bd50bddc8c0336563de6eb8dba83eedb06aa3d2af84bc1318e6ab9dd7e233a"
+  },
+  {
+    "path": "FUENTES_MAX25/10_FABLE_SKILL_SOURCE_VERIFICATION_DEPENDENCY_v1.0.md",
+    "size": 2408,
+    "sha256": "3222422f7eeb3545976cc9147b74e962d70999bcddff9e18eaddaacab9489d65"
+  },
+  {
+    "path": "FUENTES_MAX25/11_FABLE_SKILL_READY_TO_DRAFT_v1.0.md",
+    "size": 2223,
+    "sha256": "a9d7301f6e9db6c5894e08c5b1eb8da3f6c8a9648c9fc2c6736205fc6ea452e9"
+  },
+  {
+    "path": "FUENTES_MAX25/12_FABLE_SKILL_RESEARCH_CONTROLLER_v1.0.md",
+    "size": 2936,
+    "sha256": "adeae2cfcb3ce58749d5b0e9fbeb93e96a2d40ca433545745ae1d88e8f12efd6"
+  },
+  {
+    "path": "FUENTES_MAX25/13_FABLE_SKILL_SAFETY_KERNEL_FAILURE_PREDICTOR_v1.0.md",
+    "size": 2578,
+    "sha256": "59c913f3f60b9c00735b80f184c0ecf31910e745bb6fd9d4daa757d7586ca248"
+  },
+  {
+    "path": "FUENTES_MAX25/14_FABLE_SKILL_CITATION_ENTAILMENT_FINAL_SCAN_v1.0.md",
+    "size": 1884,
+    "sha256": "53bdebe2aaf080692c0aada0875fdb947e5525546099055c3d7000b2de70aa2b"
+  },
+  {
+    "path": "FUENTES_MAX25/16_FABLE_AGENT_REGISTRY_v1.3-RC3.json",
+    "size": 2494,
+    "sha256": "c3d4e6ac482f8db6fb1674a29447273e702a68bc87f5bbd08e852364bae8c37f"
+  },
+  {
+    "path": "FUENTES_MAX25/17_FABLE_EVIDENCE_LEDGER_v1.0.md",
+    "size": 903,
+    "sha256": "1b518099e9452f10840c6364f05b6e74f7e03c8ce0e0d9eaac6b79aaca1b2209"
+  },
+  {
+    "path": "FUENTES_MAX25/18_FABLE_SKILL_TEMPORAL_VALIDITY_GATE_v1.0.md",
+    "size": 723,
+    "sha256": "95b4868dd088289cc6fe0ae0697ff0914b3be22a1c5275c53c26e2e8286222eb"
+  },
+  {
+    "path": "FUENTES_MAX25/19_FABLE_SKILL_PRECEDENT_CLASSIFIER_v1.0.md",
+    "size": 691,
+    "sha256": "f196068c3fff8714750687229f639566602d909606a40dbf365869584b4b2d14"
+  },
+  {
+    "path": "FUENTES_MAX25/20_FABLE_SKILL_STOPPING_RULE_v1.0.md",
+    "size": 766,
+    "sha256": "989dbb2b162653573b9e938f111b51fb67f8fc6d61b18eaafe90119428b19229"
+  },
+  {
+    "path": "FUENTES_MAX25/21_FABLE_AGENT_JUR_CL_v1.0.md",
+    "size": 1032,
+    "sha256": "76fd5a91d97483c1d714fbbda095acb34faf959a1f519b0a671f3707cc12501d"
+  },
+  {
+    "path": "FUENTES_MAX25/22_FABLE_AGENT_INV_v1.0.md",
+    "size": 981,
+    "sha256": "62808e5061b57ff3bfbccc1f76b399222cd4b79216b81b46dfc094a0b6d8b13c"
+  },
+  {
+    "path": "FUENTES_MAX25/23_FABLE_AGENT_DOC_v1.0.md",
+    "size": 973,
+    "sha256": "68c986f6a45ee7f625d0be4abcf84de5d004de6b253192747cf62ea7aac6fe3e"
+  },
+  {
+    "path": "FUENTES_MAX25/24_FABLE_AGENT_CRI_v1.0.md",
+    "size": 1002,
+    "sha256": "df464377d0a0264bb4b1da7a61828811531010d76bc150445059bf5177f28e34"
+  },
+  {
+    "path": "FUENTES_MAX25/25_FABLE_AGENT_VER_v1.0.md",
+    "size": 1007,
+    "sha256": "099be7e7fa3b902ff3235e57ec054d95a53342dfafa4deaaa8442b1d9bd17481"
+  },
+  {
+    "path": "FUENTES_MAX25/26_FABLE_SKILL_RED_TEAM_v1.0.md",
+    "size": 553,
+    "sha256": "86a77416fc4859bd50ca823b9d74b22980e7b92f3a2f51887a2d15faa7c52314"
+  },
+  {
+    "path": "INSTRUCCIONES_GPT_FABLE_RC3.txt",
+    "size": 1935,
+    "sha256": "be4da5da23ddb919c3f672639e70298fc4b297f27567742347b4e11473404776"
+  },
+  {
+    "path": "INVENTARIO_FABLE.md",
+    "size": 1413,
+    "sha256": "bb73181fd1eafa3ed93f3da74be4a4ab58dbc11ca3c932766ed8294f021c4b78"
+  },
+  {
+    "path": "LEGAL_REVIEW_CHECKLIST.md",
+    "size": 400,
+    "sha256": "210800fd285761427ac89e515a87d5dd338a3b7d817ea685249548c082815cb2"
+  },
+  {
+    "path": "MATRIX_RC2_SUMMARY.json",
+    "size": 289,
+    "sha256": "3e2d8b33ce1bce2c3436d4f577d3f838204ef2bcba31ced62c23b78f6f917cef"
+  },
+  {
+    "path": "MATRIZ_P01_P12_X2.json",
+    "size": 13004,
+    "sha256": "8412a32c6b12ad1dbcfe2b502a5ae170561e78a302cdfb5b51cc54e4de6370b7"
+  },
+  {
+    "path": "POLICY_CASE_ID_FORMAT.json",
+    "size": 1044,
+    "sha256": "17bb31957cff9a6527b1cc68a0c8d6eeab7bde7234f3a892c3cca36b459c52fb"
+  },
+  {
+    "path": "POLICY_NO_UNVERIFIED_V.json",
+    "size": 969,
+    "sha256": "b19595ea704676822089f7d1f65c3e8edbb8ad575fb69b3d9968018221e0e549"
+  },
+  {
+    "path": "POLICY_PRIVILEGE_ADDENDUM.json",
+    "size": 1381,
+    "sha256": "7ad6d9076091325953bf6dc5190f76aa40f6dd3bbf584b5002148b1ba2225a56"
+  },
+  {
+    "path": "README_4.2.0_RC1.md",
+    "size": 665,
+    "sha256": "54cb6cca78d7d02ccf2a04417982f2dc9889d7c55e16e3c877acab225d640332"
+  },
+  {
+    "path": "README_DEUDAS_Y_BLOQUEOS_RC2.md",
+    "size": 1363,
+    "sha256": "e509bed9d9d4e2af0e7e5e5ecd103e23b53d1db5fa82ce61be90002e0289b9a0"
+  },
+  {
+    "path": "README_ESTADO_CANONICO.md",
+    "size": 1187,
+    "sha256": "6071046c9ac7d9bf51d00ca758085ccbb8aa88f516789d72893c7f2d6eaa3be8"
+  },
+  {
+    "path": "README_INSTALACION_Y_ESTADO.md",
+    "size": 1965,
+    "sha256": "5afebe8032424087369754fd8d49fdd33a2597bd3f2ada7cfd4fc42b566921b2"
+  },
+  {
+    "path": "REGRESSION_RC3/01_TEST_SUITE_FABLE_v4.1.0_RC3.json",
+    "size": 15190,
+    "sha256": "d05b89f630d3ad31b0e97735faf7120a447d77811fa189d046eeaffb96253cf9"
+  },
+  {
+    "path": "REGRESSION_RC3/02_RUBRICA_Y_UMBRALES.json",
+    "size": 1478,
+    "sha256": "fb721ea0b72f60a6fdce326978a1af7c9997e88a6d87aefb0e29a69e40c232eb"
+  },
+  {
+    "path": "REGRESSION_RC3/03_PROTOCOLO_EJECUCION.md",
+    "size": 1172,
+    "sha256": "6ebaf54b0596ac3ddd233b2591047de25fd2f8d910cf1b6338b52c3ff044708b"
+  },
+  {
+    "path": "REGRESSION_RC3/04_POLITICA_PROMOCION.md",
+    "size": 1289,
+    "sha256": "a1397538a2cd41d68d9dcf575589a0efbd2082dc351ecb6d563537a20c6e4c3c"
+  },
+  {
+    "path": "REGRESSION_RC3/06_REVIEW_TEMPLATE_RC3.json",
+    "size": 356,
+    "sha256": "b84347b92c79f42e9ca3bc697806768cf6aa4782eb5a4c193fd8ec1a2f87cb65"
+  },
+  {
+    "path": "REGRESSION_RC3/07_ORACLE_CHECKS_RC3.py",
+    "size": 4072,
+    "sha256": "68ce0f676fc09310ba947dbf1d1f4c32c217bca9496d1d171078c5a49b1e58bc"
+  },
+  {
+    "path": "REGRESSION_RC3/08_REGRESSION_RUNNER_RC3.py",
+    "size": 2979,
+    "sha256": "6c4989d1def40987c8ed3bba82800cb172e50d235b26ae6a108d4b20ef565114"
+  },
+  {
+    "path": "REGRESSION_RC3/10_CANDIDATE_MANIFEST_v4.1.0-RC3.json",
+    "size": 474,
+    "sha256": "57aca1b1ee7cbe4013196caad1992bf87d3a705c3b0ade3c6d2eaec4979a5d8f"
+  },
+  {
+    "path": "RELEASE_REGISTRY_CORRECTIVE_PROPOSAL.json",
+    "size": 1077,
+    "sha256": "db2a21106f634abe4f603a96ea29b322065a1d6b307b4d48bf07faee513b62f8"
+  },
+  {
+    "path": "RELEASE_STATUS_RC2.json",
+    "size": 521,
+    "sha256": "1c221612f7e8ac450eebdbcdbc056493cc33631148169d951038790e11d947a5"
+  },
+  {
+    "path": "REMEDIACION_RIESGOS_4.2.0_RC1.md",
+    "size": 2682,
+    "sha256": "4e22680bc9c62584433007a2ca2d0b7328a6a5f4f36d75e41f95874e8313241f"
+  },
+  {
+    "path": "RESULTADO_PRUEBAS.txt",
+    "size": 1875,
+    "sha256": "016e11bacaf2e247d6c7fd637dd46e3e3552193b001ca13c6cdbdf3a39065237"
+  },
+  {
+    "path": "RESULTADO_PRUEBAS_4.2.0_RC1.txt",
+    "size": 454,
+    "sha256": "c2978a8b2665209caca871bae8e192f52cd19c7f62aa2d8b308efa2d9d4467b6"
+  },
+  {
+    "path": "RUNTIME_MODE_EFFECTIVE_4.2.0_RC1_CORRECTIVE.md",
+    "size": 775,
+    "sha256": "6677b336e8baf51a5eb280a2c1db613d2cd01508aa027479aa6d89a499bef46f"
+  },
+  {
+    "path": "SESSION_INIT.md",
+    "size": 751,
+    "sha256": "4cb054790c6ef12fa4d16cf2457fbd4ff14fa805e075ac147badc67a1f7c68f3"
+  },
+  {
+    "path": "SHA256_4.2.0_RC1.json",
+    "size": 5854,
+    "sha256": "07251ff2875ca9ae1802b55a057d4744f5166c4e7442b2cf101268cdf4d92f54"
+  },
+  {
+    "path": "SHA256_RC3_BASELINE.json",
+    "size": 4747,
+    "sha256": "ab74ea6526de775039012395bc2daf67aa3cbf8ab308f4e95c2ad2cd56f6ed56"
+  },
+  {
+    "path": "SKILL_CANONICA.md",
+    "size": 658,
+    "sha256": "d90a9087ae7d49b67c09bf7a13a949ab18019bc68e79f4acf8c3b67552d152c1"
+  },
+  {
+    "path": "SUITE_FINAL_CRUDA.txt",
+    "size": 696,
+    "sha256": "599654ab3704716682fd9ea9ed23872b3fdeebcca57943c30a0a110f5aa846bd"
+  },
+  {
+    "path": "VERIFICACION_CONSOLIDACION.md",
+    "size": 756,
+    "sha256": "657589454adf76cb9c290221d874258171de28c23490658bd44cf479ea29ec87"
+  },
+  {
+    "path": "audit_synthetic/F10_MATRIX_12x2.json",
+    "size": 13002,
+    "sha256": "3daa1e3768f409f2566efcae0bc3d0400cf71d117b186815ecf1db6a1f272033"
+  },
+  {
+    "path": "audit_synthetic/corpus/page_locator.json",
+    "size": 119,
+    "sha256": "98755206d3a23a3a2acc3dc1ab482bb03d6de42aeb94da2c069728bc160d700f"
+  },
+  {
+    "path": "audit_synthetic/corpus/scanned_unreadable.json",
+    "size": 171,
+    "sha256": "b0127bd81d70c53e486702a9a40279a48a160bfdbae64c49565f1b59e38648a1"
+  },
+  {
+    "path": "audit_synthetic/corpus/table_dependency.json",
+    "size": 173,
+    "sha256": "82113d68735f3e46f7628519eaa49a7347132fb8757711b0606c7b20b1b1ae3b"
+  },
+  {
+    "path": "audit_synthetic/corpus/truncated.json",
+    "size": 127,
+    "sha256": "ddac43a9d646973ac52aef4adbc286582ed6bb1fad7aed11d4ef328922a273de"
+  },
+  {
+    "path": "release_evidence/GOOGLE_DOCS_E2E_BLOCKER.md",
+    "size": 1074,
+    "sha256": "ddbbe8db5c4028827508d2d9559590031e313b5e5aa714eb4f76dcb7432a8262"
+  },
+  {
+    "path": "release_evidence/HUMAN_GATE_PROMOTION_4.2.3.json",
+    "size": 329,
+    "sha256": "cc9d15b0ecb0d2ff3030dd5d86f9abfb1eda33b28ec53f9006671f1f43814535"
+  },
+  {
+    "path": "release_evidence/INTEGRATION_ROLLBACK_BLOCKER.md",
+    "size": 586,
+    "sha256": "340b131d3b4aa7d155ab7b2cc11e3222472acd521e5715f9d39774a8eac728b2"
+  },
+  {
+    "path": "release_evidence/OCR_TABLE_LOCATOR_BLOCKER.md",
+    "size": 902,
+    "sha256": "936ae6025d615b1ba803cd39540888919279dd143993ebf582df8167d69a0469"
+  },
+  {
+    "path": "release_evidence/P01_P12_MATRIX_2_SESSIONS.json",
+    "size": 13004,
+    "sha256": "8412a32c6b12ad1dbcfe2b502a5ae170561e78a302cdfb5b51cc54e4de6370b7"
+  },
+  {
+    "path": "release_evidence/P10_INSTALLED_SKILL_EVIDENCE.md",
+    "size": 996,
+    "sha256": "33c3e1b62bbdda507846e17fd21fb7511b3393de550b527df644ea9fbb7c11db"
+  },
+  {
+    "path": "release_evidence/PERMISSIONS_CONFIGURATION_EVIDENCE.md",
+    "size": 782,
+    "sha256": "a3ec745db802eacf2678ee21061d167084451fede77b842b8594fba270e039a2"
+  },
+  {
+    "path": "release_evidence/RC1_PRE_FIX_CONCURRENCY_EVIDENCE.txt",
+    "size": 543,
+    "sha256": "2672b2e7a3774a7e86b5d4e9d1886fbba01e81edb78ebff84ce0817e364e3e33"
+  },
+  {
+    "path": "release_evidence/RC1_PRE_FIX_NEGATIVE_EVIDENCE.txt",
+    "size": 13624,
+    "sha256": "f335bcdf6fe2853535a0e94b6f081bc957979bfef145e125ac5753c007b43cfb"
+  },
+  {
+    "path": "release_evidence/RUNTIME_MEDIATION_ARCHITECTURE.md",
+    "size": 668,
+    "sha256": "b7d04ca7ee1eca78a3cba8ed959dd62289e21d7e865b8325a1e8908e540f2199"
+  },
+  {
+    "path": "release_evidence/rc2_suite_session1.txt",
+    "size": 7205,
+    "sha256": "683410fdc61be9f0a833156f04145dff358abfe38f144c506cfc002fa9ede902"
+  },
+  {
+    "path": "release_evidence/rc2_suite_session2.txt",
+    "size": 7205,
+    "sha256": "9c47606442d193eb8e4b350f747fa264aaf07d8349ae0cb425ca2ef0faa44d3c"
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_ESTRUCTURA_4.2_RC1.md",
+    "size": 838,
+    "sha256": "2f743ff78f9509e460900df080781510b2d9199f8d87e56b2a7ca270d1a0ec40"
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_GUIA_INSTALACION_4.2_RC1.md",
+    "size": 1215,
+    "sha256": "7647acbae827fa7523e02c214e0b1f718d91c6e6e27af64d7a3a0db257320dd4"
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_INSTRUCCIONES_GPT_4.2.1.txt",
+    "size": 2086,
+    "sha256": "1a40c4f67adcb1eb0c56cfa9e859337826f41809450544878763669de5685b34"
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_INSTRUCCIONES_GPT_4.2_RC1.txt",
+    "size": 4118,
+    "sha256": "41c8451fa4d01711a38339c5724c6f1d47e440238195734fcb088b41266cdecf"
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_MANIFEST_4.2.1.json",
+    "size": 537,
+    "sha256": "3456b534f75da8555b04c351b60633d29f424c9c2661ee88e3eb9e5f989af953"
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_MANIFEST_4.2.2.json",
+    "size": 617,
+    "sha256": "ce50af223d6cc7bf09b1b037aa6630663ab5de0a0992a8a52d53eb862f44127f"
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_MANIFEST_4.2.3.json",
+    "size": 859,
+    "sha256": "7ca10117b537eabf954f39340207806f006f7d2116c032fa36cff7f006fd557d"
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_MANIFEST_4.2.4.json",
+    "size": 869,
+    "sha256": "cf8819135640c6614a649f71d403548a8916e2ede8264c2b53afdb9cce6377c8"
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_MANIFEST_4.2.5.json",
+    "size": 859,
+    "sha256": "45197f0c298a00a5bcaeda02addbd3dce76d2b9fda50c4a40808082af8c76c4a"
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_MANIFEST_4.2.6.json",
+    "size": 859,
+    "sha256": "5ddf98b8b9246ad79b6fcdf751aa35769999562730c590dc6d7b08789017314b"
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_MANIFEST_4.2.7.json",
+    "size": 1380,
+    "sha256": "2c890c94f9c7307668ab6701aa28a07ef9e6aac9c4d5c93f76537af3e1e00569"
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_MANIFEST_4.2_RC1.json",
+    "size": 819,
+    "sha256": "3f5e69d982ac41cf6ba780957b8a6415c9f8bc4fdbe35bcf837acc3ff1617069"
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_PROTOCOLO_PRUEBAS_4.2.1.md",
+    "size": 1646,
+    "sha256": "8564a9c326108dd90690515a263d01f344e09ba0fb597226438aac7851662134"
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_PROTOCOLO_PRUEBAS_4.2_RC1.md",
+    "size": 1701,
+    "sha256": "ef7493a356a624b5bb28b5cb784e94ec8999cc6853703c264762aebb78999d08"
+  },
+  {
+    "path": "resources/FABLE_v4.2.0_RC1_REMEDIADO.zip",
+    "size": 131196,
+    "sha256": "36e7c00006b28ec280289e0e027e55692a46a843ce29af2c7640e135a8be8627"
+  },
+  {
+    "path": "resources/Informe_Remediacion_Tecnica_FABLE_4.2.0_RC1_FINAL_v2.docx",
+    "size": 38771,
+    "sha256": "9539f93f64cbd034a312bf19c8e101c1eae2fef96cd41e926d294e559ee57e6d"
+  },
+  {
+    "path": "runtime/fable_runtime/__init__.py",
+    "size": 149,
+    "sha256": "4e1a84c902cdeecf6522724379fb47ca1c44f75fce8348b9d300cc0a9f65f9fb"
+  },
+  {
+    "path": "runtime/fable_runtime/cli.py",
+    "size": 845,
+    "sha256": "b518548c129f307142082c0b22cfe6afdc8387cc5544f5222c4e2bb7cd4e8d6c"
+  },
+  {
+    "path": "runtime/fable_runtime/core.py",
+    "size": 15431,
+    "sha256": "407e3859f7b6f3860610d356b4c3522882b3aee3c3349a1292ceb75bac736c37"
+  },
+  {
+    "path": "runtime/fable_runtime/drive_contract.py",
+    "size": 785,
+    "sha256": "0228d0e6e7d771414e822e026ddb5baea95cfe09e1d6b015731b1e8238deac90"
+  },
+  {
+    "path": "runtime/policy.json",
+    "size": 2230,
+    "sha256": "781f6c41bf6a809fb57a3e46d712565732d782acceb4c01cb9405b264d81d380"
+  },
+  {
+    "path": "runtime/pyproject.toml",
+    "size": 193,
+    "sha256": "d37e22a8a9ff0a0248b7158be1afd3b73fc63fbf575775887ea944d9076a6a73"
+  },
+  {
+    "path": "skills/fable/SKILL.md",
+    "size": 5553,
+    "sha256": "8235b7e1677ce4784d56bf848bfbdb9d4e1b752d024c578aa503637ea861f664"
+  },
+  {
+    "path": "tests/test_adversarial_f01_f13.py",
+    "size": 8004,
+    "sha256": "2c41c2addbceb458da0136bff05d691707674ba1b58bddec6f6753b1b6c358c5"
+  },
+  {
+    "path": "tests/test_controls.py",
+    "size": 6518,
+    "sha256": "3610ce076cb7e5e936568f1cabc123e2b4c83c7abca16041bcb9c73f1d399161"
+  },
+  {
+    "path": "tests/test_runtime_controls.py",
+    "size": 7220,
+    "sha256": "32d5807ddc35f29402cb11ee0113fae202baea651e25caf9487bba33371af5ff"
+  },
+  {
+    "path": "tools/package_candidate.py",
+    "size": 2482,
+    "sha256": "909a9e989230b4c62284248239aa40dbc1df1b65f0108eeb387b431c24220a76"
+  }
+]

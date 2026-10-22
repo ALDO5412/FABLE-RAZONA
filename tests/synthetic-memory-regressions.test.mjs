@@ -11,16 +11,27 @@ const { syntheticMemory }=await import(pathToFileURL(resolve(modulePath)).href);
 
 function fixture(){
  const cases=new Set(['TEST-FABLE-001','TEST-FABLE-002']);
- const rows=new Map(); const audit=[];
+ const rows=new Map(); const operations=new Map(); const audit=[];
  const db={prepare(sql){
   const args=[];
   return {bind(...a){args.push(...a);return this;},
    async first(){
+    if(sql.startsWith('SELECT request_sha256'))return operations.get(args[0])??null;
     if(sql.includes('FROM cases'))return cases.has(args[0])?{case_id:args[0]}:null;
     if(sql.includes('FROM case_states'))return rows.get(args[0]+'|'+args[1])??null;
     throw Error('Unexpected SELECT '+sql);
    },
    async run(){
+    if(sql.startsWith('INSERT INTO synthetic_operations')){
+     const [operation,cid,sid,expected,request_sha256,payload_json,payload_sha256,result_json]=args;
+     if(operations.has(operation))return {meta:{changes:0}};
+     const k=cid+'|'+sid,old=rows.get(k);
+     if((expected===0&&old)||(expected>0&&old?.version!==expected))throw Error('VERSION_CONFLICT');
+     rows.set(k,{version:expected+1,payload_json,payload_sha256,updated_at:'2026-10-22T00:00:00Z'});
+     operations.set(operation,{request_sha256,result_json});
+     audit.push({case_id:cid,state_id:sid,action:expected===0?'CASE_STATE_CREATED':'CASE_STATE_UPDATED'});
+     return {meta:{changes:1}};
+    }
     if(sql.startsWith('INSERT OR IGNORE INTO case_states')){
      const [cid,sid,payload_json,payload_sha256]=args, k=cid+'|'+sid;
      if(rows.has(k))return {meta:{changes:0}};
@@ -47,7 +58,8 @@ async function invoke(env, method='GET',case_id='TEST-FABLE-001',state_id='TEST-
  const res=await syntheticMemory(new Request(url,{method, ...(body?{headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{})}),env);
  return {status:res.status,json:await res.json()};
 }
-const write=(cid,sid,value,expected_version)=>({case_id:cid,state_id:sid,value,expected_version});
+let operationCounter=0;
+const write=(cid,sid,value,expected_version)=>({case_id:cid,state_id:sid,value,expected_version,operation_id:`TEST-MOCK-${String(++operationCounter).padStart(12,"0")}`});
 
 test('fail closed when synthetic tests disabled or D1 unavailable',async()=>{
  const f=fixture();
@@ -75,9 +87,9 @@ test('create, read and isolate two independent synthetic cases',async()=>{
 test('optimistic versions reject collisions and accept valid update',async()=>{
  const f=fixture(),w=write('TEST-FABLE-001','TEST-STATE-001','synthetic:v1',0);
  assert.equal((await invoke(f.env,'POST',undefined,undefined,w)).json.version,1);
- assert.equal((await invoke(f.env,'POST',undefined,undefined,w)).status,409);
- assert.equal((await invoke(f.env,'POST',undefined,undefined,{...w,value:'synthetic:v2',expected_version:1})).json.version,2);
- assert.equal((await invoke(f.env,'POST',undefined,undefined,{...w,value:'synthetic:stale',expected_version:1})).status,409);
+ assert.equal((await invoke(f.env,'POST',undefined,undefined,w)).status,200);
+ assert.equal((await invoke(f.env,'POST',undefined,undefined,{...w,operation_id:'TEST-UPDATE-002',value:'synthetic:v2',expected_version:1})).json.version,2);
+ assert.equal((await invoke(f.env,'POST',undefined,undefined,{...w,operation_id:'TEST-STALE-003',value:'synthetic:stale',expected_version:1})).status,409);
  assert.equal((await invoke(f.env)).json.value,'synthetic:v2');
  assert.deepEqual(f.audit.map(e=>e.action),['CASE_STATE_CREATED','CASE_STATE_UPDATED']);
 });
@@ -93,3 +105,4 @@ test('tampered stored JSON or checksum cannot be returned',async()=>{
  result=await invoke(f.env);
  assert.equal(result.status,409);assert.equal(result.json.error,'INTEGRITY_MISMATCH');
 });
+

@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "synthetic": true,
+  "case_id": "TEST-FABLE-ACCREDITATION-20261022",
+  "state_id": "TEST-CONTINUITY-A-20261022",
+  "logical_revision": 1,
+  "native_revision": null,
+  "operation_id": "TEST-2b4f6cdd-e9a3-4f6b-88bd-8803f329bfcc",
+  "created_at": "2026-10-22T09:51:37.644954+00:00",
+  "OBJECTIVE": "Comprobar continuidad entre conversaciones mediante objeto sintético independiente",
+  "PENDING": [
+    "Recuperar en conversación B y cotejar recibo externo"
+  ],
+  "NEXT_STEP": "Leer por file_id en otra conversación; no modificar",
+  "marker": "a94ead23-d135-46c5-89d9-c998d1877267",
+  "release_status": "VALIDATION_PENDING",
+  "scope": "DRIVE_CONNECTOR_ONLY; no Worker runtime claim"
+}
