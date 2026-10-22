@@ -25,3 +25,19 @@ binding = "FABLE_DB"
 database_name = "fable-razona-db"
 database_id = "c82cd05c-febf-4106-aace-aa5e82a65533"
 migrations_dir = "migrations"
+
+# Preview bindings use the resources declared in wrangler.staging.toml.
+[previews.vars]
+ENABLE_SYNTHETIC_TESTS = "false"
+ACCESS_TEAM_DOMAIN = "odd-hat-efa1.cloudflareaccess.com"
+ACCESS_AUD = "2fa6ba23fcf7a22cede5d167e5b1f474c0ced3d9bee57589723da2b6b803a521"
+
+[[previews.kv_namespaces]]
+binding = "FABLE_AUTH_KV"
+id = "bb0e86b3f1044f049c3adf2bf158de5e"
+
+[[previews.d1_databases]]
+binding = "FABLE_DB"
+database_name = "fable-razona-staging-db"
+database_id = "879cea9f-e821-4128-a248-e40ca24512e6"
+migrations_dir = "migrations"
