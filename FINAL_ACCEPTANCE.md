@@ -6,7 +6,7 @@ Dictamen: NO APTO para operación de expedientes reales. VALIDATION_PENDING.
 | Estado | Resultado |
 |---|---|
 | Reparación local ejecutada | Parcial; idempotencia, guardas DML y exp implementados; pruebas satisfactorias |
-| Reparación integral terminada | No: mediación host, integración persistente y actor autenticado pendientes |
+| Reparación integral terminada | No: mediación host, integración persistente y atestación remota del actor pendientes |
 | Acreditación staging terminada | No: falta acceso autenticado y pruebas remotas |
 | Preparación productiva | No acreditada |
 | Autorización expedientes reales | No otorgada; no se presume de tests locales |

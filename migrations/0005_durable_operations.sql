@@ -2,6 +2,7 @@
 -- inside the same SQLite statement/transaction as the audit triggers.
 CREATE TABLE synthetic_operations (
  operation_id TEXT PRIMARY KEY NOT NULL,
+ actor_sub TEXT NOT NULL CHECK(length(actor_sub)>0),
  case_id TEXT NOT NULL REFERENCES cases(case_id),
  state_id TEXT NOT NULL,
  expected_version INTEGER NOT NULL CHECK(typeof(expected_version)='integer' AND expected_version>=0 AND expected_version<9007199254740991),

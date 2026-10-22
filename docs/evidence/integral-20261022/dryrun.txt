@@ -4,7 +4,7 @@
 
  ⛅️ wrangler 4.151.3
 ────────────────────
-Total Upload: 81.38 KiB / gzip: 20.09 KiB
+Total Upload: 81.78 KiB / gzip: 20.18 KiB
 Your Worker has access to the following bindings:
 Binding                                                                      Resource                  
 env.FABLE_AUTH_KV (bb0e86b3f1044f049c3adf2bf158de5e)                         KV Namespace              

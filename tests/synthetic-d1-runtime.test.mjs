@@ -10,7 +10,7 @@ const source=await readFile(new URL('../.test-build/synthetic-memory.js',import.
 const cid='TEST-FABLE-001',sid='TEST-STATE-001';
 function open(root){return new Miniflare(convertV4MiniflareOptions({
  modules:true,compatibilityDate:'2026-10-01',cf:false,resourcePersistencePath:root,
- script:source+'\nexport default {fetch:syntheticMemory};',
+ script:source+'\nexport default {fetch:(request,env)=>syntheticMemory(request,env,"TEST-AUTHENTICATED-SUBJECT")};',
  bindings:{ENABLE_SYNTHETIC_TESTS:'true'},d1Databases:{FABLE_DB:'local-test-db'},
  outboundService:async()=>{throw Error('External network forbidden');}
 }));}
@@ -35,7 +35,7 @@ test('local SQLite survives runtime replacement, rejects stale writer and record
   assert.deepEqual(writes.map(x=>x.status).sort(),[200,409]);
   const db2=await mf.getD1Database('FABLE_DB');
   assert.equal((await db2.prepare('SELECT COUNT(*) AS n FROM audit_events').first()).n,2);
-  assert.equal((await db2.prepare('SELECT DISTINCT actor_sub FROM audit_events').first()).actor_sub,'SYSTEM_TRIGGER');
+  assert.equal((await db2.prepare('SELECT DISTINCT actor_sub FROM audit_events').first()).actor_sub,'TEST-AUTHENTICATED-SUBJECT');
   await assert.rejects(db2.prepare("UPDATE case_states SET payload_json='\"synthetic:tampered\"' WHERE case_id=?").bind(cid).run(),/STATE_REVISION_CONFLICT/);
   assert.equal((await db2.prepare('SELECT COUNT(*) AS n FROM audit_events').first()).n,2);
   assert.equal((await read(mf)).status,200);
@@ -95,6 +95,9 @@ test('durable operations replay original receipt after lost response and runtime
   assert.equal((await request(mf,'synthetic:third',2,'TEST-DURABLE-OPERATION-003')).status,200);
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM audit_events').first()).n,3);
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM synthetic_operations').first()).n,3);
+  const events=await db.prepare('SELECT actor_sub,metadata_json FROM audit_events').all();
+  for(const e of events.results){assert.equal(e.actor_sub,'TEST-AUTHENTICATED-SUBJECT');assert.match(JSON.parse(e.metadata_json).operation_id,/^TEST-DURABLE-/);}
+
   assert.equal((await read(mf)).status,200);
   for(const sql of ["INSERT OR REPLACE INTO case_states SELECT * FROM case_states",'DELETE FROM case_states',"INSERT INTO case_states(case_id,state_id,version,payload_json,payload_sha256) VALUES('TEST-FABLE-001','TEST-FRACTION',1.5,'null','x')"])
    await assert.rejects(db.prepare(sql).run());
@@ -104,6 +107,8 @@ test('durable operations replay original receipt after lost response and runtime
   await db.exec("CREATE TRIGGER fail_receipt_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'INJECTED_AUDIT_FAILURE'); END;");
   assert.equal((await request(mf,'synthetic:rollback',3,'TEST-DURABLE-OPERATION-004')).status,503);
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM synthetic_operations').first()).n,3);
+
+
   assert.equal((await db.prepare('SELECT version FROM case_states').first()).version,3);
   await db.exec('DROP TRIGGER fail_receipt_audit');
   assert.equal((await request(mf,'synthetic:rollback',3,'TEST-DURABLE-OPERATION-004')).status,200);

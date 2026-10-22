@@ -8,7 +8,7 @@ async function sha256(payload:string):Promise<string> {
   const bytes=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(payload)));
   return Array.from(bytes).map(x=>x.toString(16).padStart(2,"0")).join("");
 }
-export async function syntheticMemory(request:Request,env:TestEnv):Promise<Response> {
+export async function syntheticMemory(request:Request,env:TestEnv,actor_sub="SYSTEM_TEST"):Promise<Response> {
   if(env.ENABLE_SYNTHETIC_TESTS!=="true")return json({ok:false,error:"DISABLED"},503);
   if(!env.FABLE_DB)return json({ok:false,error:"D1_BINDING_MISSING"},503);
   const url=new URL(request.url);
@@ -43,13 +43,13 @@ export async function syntheticMemory(request:Request,env:TestEnv):Promise<Respo
   if(!existing)return json({ok:false,error:"CASE_NOT_FOUND"},404);
   if(typeof body.operation_id!=="string" || !/^TEST-[A-Za-z0-9_-]{8,100}$/.test(body.operation_id))return json({ok:false,error:"OPERATION_ID_REQUIRED"},400);
   const operation=body.operation_id;
-  const fingerprint=await sha256(JSON.stringify([key,state,body.expected_version,payload]));
-  const receipt=JSON.stringify({ok:true,operation_id:operation,case_id:key,state_id:state,version:next,payload_sha256:checksum});
+  const fingerprint=await sha256(JSON.stringify([actor_sub,key,state,body.expected_version,payload]));
+  const receipt=JSON.stringify({ok:true,operation_id:operation,actor_sub,case_id:key,state_id:state,version:next,payload_sha256:checksum});
   try {
     // One INSERT statement atomically records the immutable receipt, applies CAS,
     // and runs state audit triggers. No in-memory retry cache or preflight race.
-    await env.FABLE_DB.prepare("INSERT INTO synthetic_operations(operation_id,case_id,state_id,expected_version,request_sha256,payload_json,payload_sha256,result_json) SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM synthetic_operations WHERE operation_id=?)")
-      .bind(operation,key,state,body.expected_version,fingerprint,payload,checksum,receipt,operation).run();
+    await env.FABLE_DB.prepare("INSERT INTO synthetic_operations(operation_id,case_id,state_id,expected_version,request_sha256,payload_json,payload_sha256,result_json,actor_sub) SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM synthetic_operations WHERE operation_id=?)")
+      .bind(operation,key,state,body.expected_version,fingerprint,payload,checksum,receipt,actor_sub,operation).run();
     const saved=await env.FABLE_DB.prepare("SELECT request_sha256,result_json FROM synthetic_operations WHERE operation_id=?").bind(operation).first<{request_sha256:string;result_json:string}>();
     if(!saved)return json({ok:false,error:"RECEIPT_MISSING"},503);
     if(saved.request_sha256!==fingerprint)return json({ok:false,error:"OPERATION_ID_REUSED"},409);
