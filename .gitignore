@@ -7,3 +7,8 @@ node_modules/
 .test-build/
 dist/
 *.log
+
+# Private staging rehearsal exports and evidence; publish only sanitized summaries.
+work/
+phase6-d1-*.json
+phase6-recovery-*/
