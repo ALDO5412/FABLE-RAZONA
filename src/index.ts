@@ -4,8 +4,9 @@ import { PROJECT_MEMORY, memoryStatus } from "./project-memory.js";
 import { handleGoogleDrive } from "./google-drive.js";
 import { d1Diagnostics } from "./d1-diagnostics.js";
 import { syntheticMemory } from "./synthetic-memory.js";
+import { mediate, type MediationEnv } from "./d06-mediation.js";
 
-export interface Env {
+export interface Env extends MediationEnv {
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
   DEEPSEEK_API_KEY?: string;
@@ -60,6 +61,8 @@ export default {
     if (url.pathname === "/healthz" && request.method === "GET") return json({ok:true});
     const principal=await authorizePrincipal(request,env);
     if (!principal) return json({ok:false,error:"UNAUTHORIZED"},401);
+    const mediationFailure = await mediate(request,env,principal.sub);
+    if (mediationFailure) return mediationFailure;
     if (url.pathname.startsWith("/oauth/google/") || url.pathname === "/api/drive" || url.pathname.startsWith("/api/drive/")) {
       return handleGoogleDrive(request, env);
     }

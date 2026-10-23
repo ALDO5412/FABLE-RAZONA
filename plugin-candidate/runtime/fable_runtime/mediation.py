@@ -1,0 +1,96 @@
+"""Trusted D06 adapter. No issuing endpoint; no Drive credentials or case writes.
+
+Run python -m fable_runtime.mediation for a single JSON stdin/stdout exchange.
+An internal service can call verify() and expose the /verify contract to the
+Worker binding. Signing and reviewer keys belong to the trusted host only.
+"""
+import hashlib
+import json
+import os
+import sys
+import time
+from pathlib import Path
+from .core import FableGuard, Policy, verify_hmac
+
+POLICY_PATH = Path(__file__).resolve().parents[1] / "policy.json"
+VERIFIER_VERSION = "d06-1"
+
+def verify(message, signing_key, reviewer_key=None, receipt_verifier=None):
+    try:
+        if not isinstance(signing_key, bytes) or len(signing_key) < 32:
+            raise ValueError("host signing key required")
+        policy_bytes = POLICY_PATH.read_bytes()
+        policy_hash = hashlib.sha256(policy_bytes).hexdigest()
+        policy = Policy.from_json(POLICY_PATH)
+        if (message["policy_version"] != policy.policy_version
+            or message["policy_sha256"] != policy_hash
+            or message["verifier_version"] != VERIFIER_VERSION):
+            raise ValueError("stale policy or verifier")
+        token = json.loads(message["token"])
+        payload = token["payload"]
+        if not verify_hmac(payload, token["signature"], signing_key):
+            raise ValueError("invalid attestation")
+        now = time.time()
+        if (type(payload["issued_at"]) not in (int, float)
+            or type(payload["expires_at"]) not in (int, float)
+            or not now - 60 <= payload["issued_at"] <= now
+            or not now < payload["expires_at"] <= payload["issued_at"] + 60):
+            raise ValueError("expired attestation")
+        for key in ("request_sha256", "principal_sub", "policy_version", "policy_sha256", "verifier_version"):
+            if not isinstance(message[key], str) or not message[key] or payload[key] != message[key]:
+                raise ValueError("attestation binding mismatch")
+        if not isinstance(message["nonce"], str) or not message["nonce"]:
+            raise ValueError("nonce required")
+        # Execute the existing verifier on every request; a signed PASS alone is insufficient.
+        result = FableGuard(policy, receipt_verifier).validate_output(payload["envelope"], reviewer_key)
+        if result["status"] != "PASS":
+            raise ValueError("verifier denied")
+        return {"status":"PASS", **{key:message[key] for key in (
+            "request_sha256", "principal_sub", "nonce", "policy_version", "policy_sha256", "verifier_version")}}
+    except Exception:
+        # Never disclose envelopes, signatures, provider errors or key material.
+        return {"status":"FAIL"}
+
+def main():
+    if sys.argv[1:] == ["--serve"]:
+        serve()
+        return
+    try:
+        raw = sys.stdin.buffer.read(1048577)
+        if len(raw) > 1048576:
+            raise ValueError("input too large")
+        result = verify(json.loads(raw), os.environ.get("D06_SIGNING_KEY", "").encode(),
+                        os.environ.get("D06_REVIEWER_KEY", "").encode() or None)
+    except Exception:
+        result = {"status":"FAIL"}
+    print(json.dumps(result))
+
+def serve():
+    """Loopback-only host adapter; provision its authenticated internal proxy separately."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            result = {"status":"FAIL"}
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                self.connection.settimeout(2)
+                if self.path != "/verify" or not 0 < length <= 1048576:
+                    raise ValueError("invalid request")
+                result = verify(json.loads(self.rfile.read(length)),
+                    os.environ.get("D06_SIGNING_KEY", "").encode(),
+                    os.environ.get("D06_REVIEWER_KEY", "").encode() or None)
+            except Exception:
+                pass
+            raw = json.dumps(result).encode()
+            self.send_response(200 if result["status"] == "PASS" else 403)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(raw)
+        def log_message(self, *_args):
+            pass  # No request/envelope/credential logging.
+    ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("D06_PORT", "8788"))), Handler).serve_forever()
+
+if __name__ == "__main__":
+    main()

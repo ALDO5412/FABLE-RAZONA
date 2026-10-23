@@ -1,5 +1,9 @@
 from __future__ import annotations
-import fcntl, hashlib, hmac, json, os, re, shutil, tempfile, uuid
+import hashlib, hmac, json, os, re, shutil, tempfile, uuid
+try:
+ import fcntl
+except ImportError:
+ fcntl = None  # Windows can validate; the POSIX reference store remains fail-closed.
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -53,7 +57,9 @@ class StateStore:
  def _path(self,case_id):
   if not CASE_RE.fullmatch(case_id): raise GateError("CASE_ID","identificador inválido")
   return self.root/case_id/"case_state.json"
- def _lock(self,p): p.parent.mkdir(parents=True,exist_ok=True); f=open(p.parent/".state.lock","a+b"); fcntl.flock(f.fileno(),fcntl.LOCK_EX); return f
+ def _lock(self,p):
+  if fcntl is None: raise GateError("CONCURRENCY","POSIX locking unavailable")
+  p.parent.mkdir(parents=True,exist_ok=True); f=open(p.parent/".state.lock","a+b"); fcntl.flock(f.fileno(),fcntl.LOCK_EX); return f
  def read(self,case_id):
   p=self._path(case_id)
   if not p.exists(): raise GateError("STATE_READ","estado inexistente")
