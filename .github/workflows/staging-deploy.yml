@@ -1,6 +1,9 @@
 name: Staging Deploy
 
 on:
+  push:
+    branches:
+      - integration/staging-deploy
   workflow_dispatch:
 
 jobs:
