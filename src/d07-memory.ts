@@ -2,6 +2,7 @@ import { GatewayMemoryStorage, MemoryError, boundedText, type MemoryStorage, typ
 
 export interface D07Env {
   D07_STORAGE?: Pick<Fetcher,"fetch">;
+  D07_STORAGE_TOKEN?:string;
   D07_CASE_ACL?: string;
   D07_RECEIPT_KEY?: string;
 }
@@ -74,7 +75,7 @@ async function verifiedReceipt(store:MemoryStorage, ref:Reference, current:Retur
   let valid=false;
   try {valid=await crypto.subtle.verify("HMAC",await key(secret),new Uint8Array(decode(receipt.signature)).buffer,encoder.encode(canonical(receipt.payload)));}catch{}
   const r=receipt.payload,e=current.record;
-  if(!valid || r.schema_version!==1 || r.storage_kind!=="LOCAL_SYNTHETIC" || r.status!=="PASS_READBACK"
+  if(!valid || r.schema_version!==1 || !store.kind || r.storage_kind!==store.kind || r.status!=="PASS_READBACK"
     || r.file_id!==ref.file_id || r.case_id!==ref.case_id || r.state_id!==ref.state_id
     || r.operation_id!==e.operation_id || r.actor_sub!==e.actor_sub || r.request_sha256!==e.request_sha256
     || r.revision_before!==e.revision_before || r.logical_revision_after!==e.logical_revision
@@ -104,7 +105,7 @@ export async function handleD07Memory(request:Request, env:D07Env, principalSub:
     const ref=permit(env,input.case_id,input.state_id,principalSub);
     if(!env.D07_STORAGE || typeof env.D07_RECEIPT_KEY!=="string" || encoder.encode(env.D07_RECEIPT_KEY).length<32)
       throw new MemoryError(503,"MEMORY_SETUP_REQUIRED");
-    const storage=new GatewayMemoryStorage(env.D07_STORAGE),secret=env.D07_RECEIPT_KEY;
+    const storage=new GatewayMemoryStorage(env.D07_STORAGE,env.D07_STORAGE_TOKEN),secret=env.D07_RECEIPT_KEY;
     if(request.method==="GET") {
       const pins=["operation_id","expected_revision","native_revision"];
       if(Object.keys(input).some(k=>!["case_id","state_id",...pins].includes(k))
@@ -163,7 +164,7 @@ export async function handleD07Memory(request:Request, env:D07Env, principalSub:
     if(!previous || previous.file_id!==ref.file_id || actual.stored.native_revision!==previous.native_revision || actual.stored.saved_at!==previous.saved_at
       || actual.record.logical_revision!==intended.logical_revision || actual.record.created_at!==intended.created_at
       || await sha256(actual.bytes)!==await sha256(encoder.encode(canonical(intended))))throw new MemoryError(409,"READBACK_MISMATCH");
-    const payload={schema_version:1,storage_kind:"LOCAL_SYNTHETIC",operation_id:intended.operation_id,
+    const payload={schema_version:1,storage_kind:storage.kind!,operation_id:intended.operation_id,
       file_id:ref.file_id,case_id:ref.case_id,state_id:ref.state_id,actor_sub:principalSub,
       revision_before:intended.revision_before,logical_revision_after:intended.logical_revision,
       native_revision_before:intended.native_revision_before,native_revision_after:actual.stored.native_revision,

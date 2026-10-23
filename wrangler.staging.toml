@@ -19,8 +19,7 @@ database_name = "fable-razona-staging-db"
 database_id = "879cea9f-e821-4128-a248-e40ca24512e6"
 migrations_dir = "migrations"
 
-# Required private dependencies; provision and validate both before a human deploy.
-# These names are intended staging services, not evidence that they exist.
+# Deploy private dependencies using the named configurations below, then the frontal Worker.
 [[services]]
 binding = "D06_VERIFIER"
 service = "fable-razona-d06-staging"
@@ -31,3 +30,32 @@ service = "fable-razona-d07-storage-staging"
 
 # D07_CASE_ACL and D07_RECEIPT_KEY must be configured for this Worker only.
 # Missing configuration keeps the adapter fail-closed. Never add test signing keys here.
+
+# The backend Workers are named environments in this file. Bindings are not inherited.
+[env.d06_bridge]
+name = "fable-razona-d06-staging"
+main = "d06-bridge-worker/src/index.ts"
+workers_dev = false
+preview_urls = false
+vars = {}
+kv_namespaces = []
+d1_databases = []
+services = []
+
+[env.d07_storage]
+name = "fable-razona-d07-storage-staging"
+main = "d07-storage-worker/src/index.ts"
+workers_dev = false
+preview_urls = false
+vars = {}
+kv_namespaces = []
+d1_databases = []
+services = []
+
+[[env.d07_storage.durable_objects.bindings]]
+name = "D07_OBJECTS"
+class_name = "D07StorageObject"
+
+[[env.d07_storage.migrations]]
+tag = "d07-sqlite-v1"
+new_sqlite_classes = ["D07StorageObject"]

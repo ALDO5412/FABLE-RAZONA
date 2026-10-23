@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "check": "tsc --noEmit",
+    "check": "tsc --noEmit && tsc --project d06-bridge-worker/tsconfig.json --noEmit && tsc --project d07-storage-worker/tsconfig.json --noEmit",
     "test": "tsc --noEmit false --outDir .test-build && node --test tests/*.test.mjs"
   },
   "dependencies": {

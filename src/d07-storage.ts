@@ -6,7 +6,9 @@ export interface StoredMemory {
   bytes_base64: string;
 }
 export interface SignedReceipt { payload: Record<string, unknown>; signature: string }
+export type StorageKind="LOCAL_SYNTHETIC"|"CLOUDFLARE_DURABLE_OBJECT";
 export interface MemoryStorage {
+  readonly kind?:StorageKind;
   read(fileId: string): Promise<StoredMemory | null>;
   write(fileId: string, expected: string | null, bytes: string): Promise<StoredMemory>;
   receipt(fileId: string, operationId: string): Promise<SignedReceipt | null>;
@@ -28,20 +30,23 @@ export async function boundedText(body: ReadableStream<Uint8Array> | null, limit
   return text+decoder.decode();
 }
 export class GatewayMemoryStorage implements MemoryStorage {
-  constructor(private readonly service: Pick<Fetcher,"fetch">) {}
+  kind?:StorageKind;
+  constructor(private readonly service: Pick<Fetcher,"fetch">,private readonly token?:string) {}
   private async call(method: string, fields: Record<string,unknown>): Promise<any> {
     const controller=new AbortController(); let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const execute=async()=>{
         const response=await this.service.fetch(new Request("https://d07-storage.internal/rpc",{
           method:"POST",redirect:"manual",signal:controller.signal,
-          headers:{"content-type":"application/json"},body:JSON.stringify({method,...fields})
+          headers:{"content-type":"application/json",...(this.token?{authorization:"Bearer "+this.token}:{})},body:JSON.stringify({method,...fields})
         }));
         if(response.status===409)throw new MemoryError(409,"REVISION_CONFLICT");
         if(response.status!==200)throw new MemoryError(503,"STORAGE_UNAVAILABLE");
         const reply=JSON.parse(await boundedText(response.body,524288));
-        if(reply.capabilities?.kind!=="LOCAL_SYNTHETIC" || reply.capabilities?.compareAndSwap!==true || reply.capabilities?.durableReceipts!==true)
+        if(!["LOCAL_SYNTHETIC","CLOUDFLARE_DURABLE_OBJECT"].includes(reply.capabilities?.kind)
+          || (this.kind && this.kind!==reply.capabilities.kind) || reply.capabilities?.compareAndSwap!==true || reply.capabilities?.durableReceipts!==true)
           throw new MemoryError(503,"FAIL_SAFE_CONCURRENCY");
+        this.kind=reply.capabilities.kind;
         return reply.data;
       };
       const timeout=new Promise<never>((_,reject)=>{timer=setTimeout(()=>{

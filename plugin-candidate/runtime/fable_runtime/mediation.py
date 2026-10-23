@@ -5,6 +5,7 @@ An internal service can call verify() and expose the /verify contract to the
 Worker binding. Signing and reviewer keys belong to the trusted host only.
 """
 import hashlib
+import hmac
 import json
 import os
 import sys
@@ -66,12 +67,20 @@ def main():
     print(json.dumps(result))
 
 def serve():
-    """Loopback-only host adapter; provision its authenticated internal proxy separately."""
+    """Authenticated host adapter; loopback by default, HTTPS proxy provisioned separately."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             result = {"status":"FAIL"}
             try:
+                transport_key = os.environ.get("D06_TRANSPORT_TOKEN", "")
+                if len(transport_key.encode()) < 32 or not hmac.compare_digest(
+                    self.headers.get("Authorization", ""), "Bearer " + transport_key
+                ):
+                    self.send_response(401)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 length = int(self.headers.get("Content-Length", "0"))
                 self.connection.settimeout(2)
                 if self.path != "/verify" or not 0 < length <= 1048576:
@@ -90,7 +99,9 @@ def serve():
             self.wfile.write(raw)
         def log_message(self, *_args):
             pass  # No request/envelope/credential logging.
-    ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("D06_PORT", "8788"))), Handler).serve_forever()
+    server = ThreadingHTTPServer((os.environ.get("D06_BIND_HOST", "127.0.0.1"), int(os.environ.get("D06_PORT", "8788"))), Handler)
+    print(json.dumps({"ready":True,"port":server.server_port}), flush=True)
+    server.serve_forever()
 
 if __name__ == "__main__":
     main()

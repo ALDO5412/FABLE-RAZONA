@@ -3,7 +3,7 @@ export const D06_POLICY_VERSION = "4.3.2-rc.1";
 export const D06_POLICY_SHA256 = "59e8c6ad3c771dcc3ee48737b78827435e300f3d752a0f8952d910f2a2dce647";
 export const D06_VERIFIER_VERSION = "d06-1";
 export const D06_TIMEOUT_MS = 2000;
-export interface MediationEnv { D06_VERIFIER?: Pick<Fetcher, "fetch"> }
+export interface MediationEnv { D06_VERIFIER?: Pick<Fetcher, "fetch">; D06_BRIDGE_TOKEN?:string }
 
 const encoder = new TextEncoder();
 async function digest(bytes: Uint8Array): Promise<string> {
@@ -40,7 +40,7 @@ export async function mediate(request: Request, env: MediationEnv, principalSub:
         policy_version:D06_POLICY_VERSION,policy_sha256:D06_POLICY_SHA256,verifier_version:D06_VERIFIER_VERSION};
       const response = await env.D06_VERIFIER!.fetch(new Request("https://d06.internal/verify", {
         method:"POST",redirect:"manual",signal:controller.signal,
-        headers:{"content-type":"application/json"},body:JSON.stringify({token,...context})
+        headers:{"content-type":"application/json",...(env.D06_BRIDGE_TOKEN?{authorization:"Bearer "+env.D06_BRIDGE_TOKEN}:{})},body:JSON.stringify({token,...context})
       }));
       if (response.status !== 200) return false;
       // Bound the entire response, including slow/malformed response bodies, by the deadline below.
