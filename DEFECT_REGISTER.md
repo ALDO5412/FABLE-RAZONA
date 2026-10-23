@@ -3,8 +3,8 @@ Fecha: 22-10-2026. Alcance: candidato sintético local. RELEASE_STATUS=VALIDATIO
 # Registro único de defectos
 | ID | Gravedad | Inicial | Reparación / evidencia | Final / riesgo residual |
 |---|---|---|---|---|
-| D01 | P1 | Sin idempotencia durable | 0005 + handler real; scripts/test-remote-d1.js: replay, operation_id y CAS | Implementado localmente / Pendiente validación remota |
-| D02 | P1 | INSERT fraccional y REPLACE | Guardas SQL; scripts/test-remote-d1.js: INSERT/revisión/REPLACE y rollback | Implementado localmente / Pendiente validación remota |
+| D01 | P1 | Sin idempotencia durable | 0005 + handler real; scripts/test-remote-d1.js: replay, operation_id y CAS; tres intentos de arranque exit 1 | Implementado localmente / Pendiente por error MISSING_CLOUDFLARE_API_TOKEN; remoto NOT_TESTED |
+| D02 | P1 | INSERT fraccional y REPLACE | Guardas SQL; scripts/test-remote-d1.js: INSERT/revisión/REPLACE y rollback; tres intentos de arranque exit 1 | Implementado localmente / Pendiente por error MISSING_CLOUDFLARE_API_TOKEN; remoto NOT_TESTED |
 | D03 | P1 | Auditoría modificable por DML | 0006 | [V] protegido por triggers; DDL privilegiado fuera de garantía |
 | D04 | P1 | JWT sin exp podía ser aceptado | requiredClaims exp | [V] prueba JWT firmada local; Access remoto [ND] |
 | D05 | P0 | Runtime remoto no acreditado | whoami: no autenticado | Pendiente intervención para sesión Cloudflare |
@@ -15,6 +15,8 @@ Fecha: 22-10-2026. Alcance: candidato sintético local. RELEASE_STATUS=VALIDATIO
 | D10 | P1 | Actor auditado SYSTEM_TRIGGER | sub del JWT propagado al ledger y trigger; prueba firmada local | [V] cerrado local; identidad Access remota pendiente |
 | D11 | P1 | Catálogos y aprobación no acreditados | sin promoción | Pendiente evidencia aprobatoria |
 | D12 | P1 | Falta revisión independiente | segunda pasada local del mismo agente | Pendiente auditor distinto |
-| D13 | P1 | Respaldo remoto no ensayado | scripts/backup-restore-remote.js; SQL completo en clon D1 y prefijo KV sintético; integridad/FK/readback local PASS | Implementado localmente / Pendiente validación remota |
+| D13 | P1 | Respaldo remoto no ensayado | scripts/backup-restore-remote.js; SQL completo en clon D1 y prefijo KV sintético; integridad/FK/readback local PASS; tres intentos de arranque exit 1 | Implementado localmente / Pendiente por MAINTENANCE_NOT_CONFIRMED y MISSING_CLOUDFLARE_API_TOKEN; remoto NOT_TESTED |
 
 Actualización FASE 6, 2026-10-23: los scripts remotos se implementaron y probaron localmente; no se ejecutaron contra Cloudflare. D13 restaura en recursos desechables, conserva intacto el origen y no acredita restauración integral de KV de autenticación ni del Durable Object D07. La rotación efectiva de claves sigue pendiente de carga y aplicación humana. Ver docs/FASE6_SECURITY_AND_REMOTE_TESTS.md.
+
+Actualización desatendida, 2026-10-23: Aldo informa que cargó las claves; no se revalidó su aplicación remota. Se intentó arrancar cada script tres veces, sin token API disponible. D13 además exige mantenimiento confirmado. No hubo llamadas a Cloudflare ni mutaciones. No es un fallo de los asserts remotos y no se declara Validado Remotamente. Errores literales y comandos en docs/REMOTE_EXECUTION_UNATTENDED.md. La corrección del workflow no implica que la credencial administrativa exista en este proceso.
