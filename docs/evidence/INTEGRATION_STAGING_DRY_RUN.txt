@@ -1,0 +1,20 @@
+
+ ⛅️ wrangler 4.151.3
+────────────────────
+Total Upload: 101.76 KiB / gzip: 24.45 KiB
+Your Worker has access to the following bindings:
+Binding                                                                      Resource                  
+env.FABLE_AUTH_KV (bb0e86b3f1044f049c3adf2bf158de5e)                         KV Namespace              
+env.FABLE_DB (fable-razona-staging-db)                                       D1 Database               
+env.D06_VERIFIER (fable-razona-d06-staging)                                  Worker                    
+env.D07_STORAGE (fable-razona-d07-storage-staging)                           Worker                    
+env.ENABLE_SYNTHETIC_TESTS ("false")                                         Environment Variable      
+env.ACCESS_TEAM_DOMAIN ("odd-hat-efa1.cloudflareaccess.com")                 Environment Variable      
+env.ACCESS_AUD ("2fa6ba23fcf7a22cede5d167e5b1f474c0ced...")                  Environment Variable      
+
+--dry-run: exiting now.
+npm notice
+npm notice New minor version of npm available! 11.9.0 -> 11.21.1
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v11.21.1
+npm notice To update run: npm install -g npm@11.21.1
+npm notice

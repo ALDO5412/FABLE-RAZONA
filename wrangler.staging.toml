@@ -1,6 +1,6 @@
 # STAGING ONLY — isolated resources. Do not use with real case data.
 name = "fable-razona-staging"
-main = "src/index.ts"
+main = "src/d07-worker.ts"
 compatibility_date = "2026-10-01"
 keep_vars = true
 
@@ -18,3 +18,16 @@ binding = "FABLE_DB"
 database_name = "fable-razona-staging-db"
 database_id = "879cea9f-e821-4128-a248-e40ca24512e6"
 migrations_dir = "migrations"
+
+# Required private dependencies; provision and validate both before a human deploy.
+# These names are intended staging services, not evidence that they exist.
+[[services]]
+binding = "D06_VERIFIER"
+service = "fable-razona-d06-staging"
+
+[[services]]
+binding = "D07_STORAGE"
+service = "fable-razona-d07-storage-staging"
+
+# D07_CASE_ACL and D07_RECEIPT_KEY must be configured for this Worker only.
+# Missing configuration keeps the adapter fail-closed. Never add test signing keys here.
