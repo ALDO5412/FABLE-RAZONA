@@ -1,0 +1,76 @@
+// Private in-process Drive gateway: only the authenticated frontal imports it.
+// No public storage RPC, client-selected destination, credential or principal.
+import {GoogleDriveMemoryStorage,GoogleDriveTransport,DriveStorageError} from "./d07-google-drive.mjs";
+import {getGoogleDriveAccessToken} from "./google-drive.js";
+import {boundedText,MemoryError} from "./d07-storage.js";
+export interface DriveEnv {
+ D07_STORAGE_KIND?:string; D07_CASE_ACL?:string; D07_RECEIPT_KEY?:string;
+ D07_DRIVE_POLICY?:string; D07_GOOGLE_ACCESS_SUB?:string;
+ GOOGLE_CLIENT_ID?:string; GOOGLE_CLIENT_SECRET?:string; GOOGLE_OAUTH_ORIGIN?:string;
+ FABLE_AUTH_KV?:KVNamespace;
+}
+const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{"cache-control":"no-store","x-content-type-options":"nosniff"}});
+const id=(v:unknown):v is string=>typeof v==="string" && /^[A-Za-z0-9_-]{1,200}$/.test(v);
+export async function handleD07Drive(request:Request,env:DriveEnv,principalSub:string):Promise<Response>{
+ try{
+  if(!["GET","POST"].includes(request.method))throw new MemoryError(405,"METHOD_NOT_ALLOWED");
+  const url=new URL(request.url);
+  if(env.D07_STORAGE_KIND!=="GOOGLE_DRIVE" || env.D07_DRIVE_POLICY!=="TEST_DRIVE_DOCS_V1" ||
+    env.GOOGLE_OAUTH_ORIGIN!=="https://fable-razona-staging.aldofloresp.workers.dev" ||
+    url.origin!==env.GOOGLE_OAUTH_ORIGIN || !env.D07_RECEIPT_KEY || new TextEncoder().encode(env.D07_RECEIPT_KEY).length<32 ||
+    !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || env.D07_GOOGLE_ACCESS_SUB!==principalSub ||
+    !env.FABLE_AUTH_KV?.get || !env.FABLE_AUTH_KV?.put || !env.FABLE_AUTH_KV?.delete)
+   throw new MemoryError(503,"DRIVE_SETUP_REQUIRED");
+  let input:any;
+  if(request.method==="POST"){
+   if(request.headers.get("content-type")?.split(";")[0]!=="application/json")throw new MemoryError(400,"JSON_REQUIRED");
+   try{input=JSON.parse(await boundedText(request.body,131072));}
+   catch(e){if(e instanceof MemoryError)throw e;throw new MemoryError(400,"INVALID_INPUT");}
+  }else{
+   input=Object.create(null);
+   url.searchParams.forEach((v,k)=>{if(Object.hasOwn(input,k))throw new MemoryError(400,"INVALID_INPUT");input[k]=v;});
+  }
+  const fields=request.method==="POST"?["case_id","state_id","operation_id","expected_revision","expected_native_revision","content","storage_kind"]:["case_id","state_id","storage_kind"];
+  if(!input || Array.isArray(input) || typeof input!=="object" || Object.keys(input).some(k=>!fields.includes(k)) ||
+     (Object.hasOwn(input,"storage_kind") && input.storage_kind!=="GOOGLE_DRIVE"))
+   throw new MemoryError(400,"INVALID_INPUT");
+  if(typeof input.case_id!=="string" || !/^TEST-[A-Za-z0-9_-]{1,150}$/.test(input.case_id) ||
+     typeof input.state_id!=="string" || !/^TEST-[A-Za-z0-9_-]{1,150}$/.test(input.state_id))
+   throw new MemoryError(403,"CASE_ACCESS_DENIED");
+  let acl:any;
+  try{acl=JSON.parse(env.D07_CASE_ACL||"");}catch{throw new MemoryError(403,"CASE_ACCESS_DENIED");}
+  if(!Array.isArray(acl))throw new MemoryError(403,"CASE_ACCESS_DENIED");
+  const matches=acl.filter((r:any)=>r?.case_id===input.case_id && r?.state_id===input.state_id);
+  const row=matches[0];
+  if(matches.length!==1 || row.storage_kind!=="GOOGLE_DRIVE" || !id(row.file_id) || !id(row.tab_id) ||
+     !Array.isArray(row.principals) || !row.principals.includes(principalSub) ||
+     acl.filter((r:any)=>r?.file_id===row.file_id).length!==1)
+   throw new MemoryError(403,"CASE_ACCESS_DENIED");
+  // Check the whole write before any Google request or credential decryption.
+  if(request.method==="POST" && (!id(input.operation_id) || !Number.isSafeInteger(input.expected_revision) ||
+     input.expected_revision<0 || input.expected_revision>=Number.MAX_SAFE_INTEGER ||
+     typeof input.expected_native_revision!=="string" || !input.expected_native_revision ||
+     !input.content || typeof input.content!=="object" || Array.isArray(input.content)))
+   throw new MemoryError(400,"INVALID_INPUT");
+  let token:Promise<string>|undefined;
+  const transport=new GoogleDriveTransport({accessToken:()=>token??=getGoogleDriveAccessToken(env,principalSub)});
+  const receiptKey=await crypto.subtle.importKey("raw",new TextEncoder().encode(env.D07_RECEIPT_KEY),
+   {name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
+  const provider=new GoogleDriveMemoryStorage({transport,receiptKey,binding:{
+   case_id:input.case_id,state_id:input.state_id,file_id:row.file_id,tab_id:row.tab_id,actor_sub:principalSub}});
+  if(request.method==="GET"){
+   const snapshot=await provider.read();
+   return json({ok:true,storage_kind:"GOOGLE_DRIVE",contract_version:2,content:snapshot.state.content,
+    readback:{file_id:snapshot.file_id,logical_revision:snapshot.state.logical_revision,native_revision:snapshot.native_revision,
+     snapshot_sha256:snapshot.snapshot_sha256,snapshot_representation:snapshot.snapshot_representation,
+     readback_at:snapshot.readback_at,status:"PASS_READBACK"},readyForCases:false});
+  }
+  const receipt=await provider.write({operation_id:input.operation_id,expected_native_revision:input.expected_native_revision,
+   expected_logical_revision:input.expected_revision,content:input.content});
+  return json({ok:true,storage_kind:"GOOGLE_DRIVE",contract_version:2,receipt,readyForCases:false});
+ }catch(e){
+  if(e instanceof MemoryError || e instanceof DriveStorageError)return json({ok:false,error:e.code},e.status);
+  // Provider/OAuth responses and exception text can contain secrets. Never reflect.
+  return json({ok:false,error:"DRIVE_OPERATION_UNAVAILABLE"},503);
+ }
+}

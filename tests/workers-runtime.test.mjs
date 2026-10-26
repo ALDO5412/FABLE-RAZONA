@@ -22,7 +22,7 @@ async function runtime(source,{redirect=false}={}) {
     throw new Error("Unexpected outbound destination in isolated runtime test");
   };
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:"2026-10-01",cf:false,resourcePersistencePath:root,
-    script:source+"\nexport default {fetch:handleGoogleDrive};",
+    script:source+"\nexport default {fetch:(request,env)=>handleGoogleDrive(request,env)};",
     bindings:{GOOGLE_CLIENT_ID:"synthetic-client",GOOGLE_CLIENT_SECRET:"synthetic-runtime-only-secret"},
     kvNamespaces:["FABLE_AUTH_KV"],outboundService}));
   return {mf,mock:{close:async()=>{await rm(root,{recursive:true,force:true});}}};

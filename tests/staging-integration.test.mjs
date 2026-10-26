@@ -19,6 +19,9 @@ test('staging configuration integrates D06/D07 and keeps production resources is
  assert.equal(field(config,'database_id'),'879cea9f-e821-4128-a248-e40ca24512e6');
  assert.equal(field(config,'id'),'bb0e86b3f1044f049c3adf2bf158de5e');
  assert.equal(field(config,'ENABLE_SYNTHETIC_TESTS'),'false');
+ assert.equal(field(config,'D07_STORAGE_KIND'),'GOOGLE_DRIVE');
+ assert.equal(field(config,'D07_DRIVE_POLICY'),'TEST_DRIVE_DOCS_V1');
+ assert.equal(field(config,'GOOGLE_OAUTH_ORIGIN'),'https://fable-razona-staging.aldofloresp.workers.dev');
  assert.equal(field(config,'ACCESS_AUD'),'2fa6ba23fcf7a22cede5d167e5b1f474c0ced3d9bee57589723da2b6b803a521');
  for(const production of ['c82cd05c-febf-4106-aace-aa5e82a65533','59bb1dfa554145a4b534d00517c57ae5','e82bd3b9c133aac421586cbdb14db55ab65fb3c7ce7429e7e8d5aa817a223749'])assert.ok(!config.includes(production));
  assert.ok(!/^DEEPSEEK_API_KEY\s*=/m.test(config));

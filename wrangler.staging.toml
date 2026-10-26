@@ -5,6 +5,9 @@ compatibility_date = "2026-10-01"
 keep_vars = true
 
 [vars]
+D07_STORAGE_KIND = "GOOGLE_DRIVE"
+D07_DRIVE_POLICY = "TEST_DRIVE_DOCS_V1"
+GOOGLE_OAUTH_ORIGIN = "https://fable-razona-staging.aldofloresp.workers.dev"
 ENABLE_SYNTHETIC_TESTS = "false"
 ACCESS_TEAM_DOMAIN = "odd-hat-efa1.cloudflareaccess.com"
 ACCESS_AUD = "2fa6ba23fcf7a22cede5d167e5b1f474c0ced3d9bee57589723da2b6b803a521"

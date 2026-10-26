@@ -64,7 +64,7 @@ export default {
     const mediationFailure = await mediate(request,env,principal.sub);
     if (mediationFailure) return mediationFailure;
     if (url.pathname.startsWith("/oauth/google/") || url.pathname === "/api/drive" || url.pathname.startsWith("/api/drive/")) {
-      return handleGoogleDrive(request, env);
+      return handleGoogleDrive(request, env, principal.sub);
     }
     if (url.pathname === "/api/tests/synthetic-memory") {
       return syntheticMemory(request, env, principal.sub);

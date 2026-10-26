@@ -16,7 +16,7 @@ const validId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(id
 export class GoogleDriveTransport {
   // accessToken must refresh/revoke through the private OAuth credential store.
   // No caller-selected hosts; redirects must never receive bearer credentials.
-  constructor({accessToken, fetcher = fetch, timeoutMs = 10000}) {
+  constructor({accessToken, fetcher = (url, options) => fetch(url, options), timeoutMs = 10000}) {
     this.accessToken = accessToken; this.fetcher = fetcher; this.timeoutMs = timeoutMs;
   }
   async request(api, path, {method = 'GET', body, missing = false} = {}) {
@@ -25,7 +25,7 @@ export class GoogleDriveTransport {
       const token = await this.accessToken();
       if (!token) fail('GOOGLE_AUTH_REQUIRED', 401);
       const response = await this.fetcher(origin + path, {
-        method, redirect: 'error', signal: AbortSignal.timeout(this.timeoutMs),
+        method, redirect: 'manual', signal: AbortSignal.timeout(this.timeoutMs),
         headers: {authorization: `Bearer ${token}`, 'content-type': 'application/json'},
         ...(body === undefined ? {} : {body: json(body)})
       });
@@ -60,7 +60,7 @@ export class GoogleDriveTransport {
       const token = await this.accessToken();
       if (!token) fail('GOOGLE_AUTH_REQUIRED', 401);
       const response = await this.fetcher('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
-        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(this.timeoutMs),
+        method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(this.timeoutMs),
         headers: {authorization: `Bearer ${token}`, 'content-type': `multipart/related; boundary=${boundary}`}, body
       });
       if (!response.ok) fail('RECEIPT_PENDING');
@@ -69,7 +69,7 @@ export class GoogleDriveTransport {
 }
 
 export class GoogleDriveMemoryStorage {
-  kind = 'GOOGLE_DRIVE_DOCS';
+  kind = 'GOOGLE_DRIVE';
   contractVersion = 2;
   constructor({transport, binding, receiptKey, now = () => new Date().toISOString()}) {
     // binding is resolved by trusted Access/D06/ACL code, never request JSON.
@@ -130,7 +130,7 @@ export class GoogleDriveMemoryStorage {
         p.case_id !== b.case_id || p.state_id !== b.state_id || p.file_id !== b.file_id ||
         p.receipt_file_id !== op.receipt_file_id || p.actor_sub !== op.actor_sub ||
         p.preserved_fields_sha256 !== op.preserved_fields_sha256 || p.logical_revision !== op.logical_revision || p.content_sha256 !== op.content_sha256 ||
-        p.tab_id !== b.tab_id || p.schema_version !== 2 || p.saved_at !== op.saved_at ||
+        p.tab_id !== b.tab_id || p.schema_version !== 2 || p.storage_kind !== 'GOOGLE_DRIVE' || p.saved_at !== op.saved_at ||
         p.snapshot_representation !== 'DOCS_SINGLE_TAB_TEXT_UTF8_V1' || !p.native_revision_after ||
         !/^[a-f0-9]{64}$/.test(p.snapshot_sha256 || '') || !p.readback_at || p.preserved_fields !== true ||
         p.native_revision_before !== op.native_revision_before || p.status !== 'PASS_READBACK') fail('RECEIPT_BINDING');
@@ -152,7 +152,7 @@ export class GoogleDriveMemoryStorage {
         snapshot.state.logical_revision !== op.logical_revision ||
         await digest(json(snapshot.state.content)) !== op.content_sha256 ||
         await digest(json(preserved(snapshot.state))) !== op.preserved_fields_sha256) fail('RECONCILIATION_REQUIRED');
-    const receipt = await this.sign({schema_version: 2, ...this.binding, ...op,
+    const receipt = await this.sign({schema_version: 2, storage_kind: 'GOOGLE_DRIVE', ...this.binding, ...op,
       native_revision_after: snapshot.native_revision, saved_at: op.saved_at,
       readback_at: snapshot.readback_at, snapshot_sha256: snapshot.snapshot_sha256,
       snapshot_representation: snapshot.snapshot_representation, preserved_fields: true, status: 'PASS_READBACK'});

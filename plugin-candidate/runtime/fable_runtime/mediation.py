@@ -14,7 +14,7 @@ from pathlib import Path
 from .core import FableGuard, Policy, verify_hmac
 
 POLICY_PATH = Path(__file__).resolve().parents[1] / "policy.json"
-VERIFIER_VERSION = "d06-1"
+VERIFIER_VERSION = "d06-2"
 
 def verify(message, signing_key, reviewer_key=None, receipt_verifier=None):
     try:
