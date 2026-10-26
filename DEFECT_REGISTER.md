@@ -23,3 +23,6 @@ Actualización desatendida, 2026-10-23: Aldo informa que cargó las claves; no s
 
 
 Actualización técnica 2026-10-26 (sin cierre remoto): D06 usa contexto compartido v2/d06-2 y emisor administrativo scripts/issue_d06.js; el hash excluye metadatos de Cloudflare/proxy sin excluir headers funcionales, y el host Python exige la misma versión. D07 Drive v2 está integrado al frontal por gateway privado en proceso, con selección GOOGLE_DRIVE en staging, OAuth ligado al sub Access, ACL Doc/tab, CAS y recibos en Drive. No se inyectaron secretos ni se desplegó. Ambos defectos siguen abiertos hasta acreditación remota; D07 conserva deudas de operación/recuperación, bootstrap TEST y límites indicados en docs/D06_D07_FRONTEND_INTEGRATION.md. Las filas originales se preservan como estado histórico.
+
+
+Actualización de preparación remota 2026-10-26: workflow manual con inyección de URL Render desde PYTHON_VERIFIER_URL, preflight firmado d06-2, inicialización de Doc TEST/vault cifrado, E2E frontal y lectura independiente Docs/recibo. Se preparan guías web Render/GitHub y scripts, sin ejecutar acciones remotas. D01/D02/D05/D06/D07/D13 no pasan a cerrado por la existencia del workflow. Host Render pendiente de creación por el titular. Ver docs/GITHUB_STAGING_RUNBOOK.md y docs/GUIA_DESPLIEGUE_PYTHON_RENDER.md.

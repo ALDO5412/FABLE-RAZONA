@@ -70,6 +70,14 @@ def serve():
     """Authenticated host adapter; loopback by default, HTTPS proxy provisioned separately."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            raw = b'{"ok":true}' if self.path == "/healthz" else b'{"ok":false}'
+            self.send_response(200 if self.path == "/healthz" else 404)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(raw)
         def do_POST(self):
             result = {"status":"FAIL"}
             try:
@@ -99,7 +107,7 @@ def serve():
             self.wfile.write(raw)
         def log_message(self, *_args):
             pass  # No request/envelope/credential logging.
-    server = ThreadingHTTPServer((os.environ.get("D06_BIND_HOST", "127.0.0.1"), int(os.environ.get("D06_PORT", "8788"))), Handler)
+    server = ThreadingHTTPServer((os.environ.get("D06_BIND_HOST", "127.0.0.1"), int(os.environ.get("PORT") or os.environ.get("D06_PORT", "8788"))), Handler)
     print(json.dumps({"ready":True,"port":server.server_port}), flush=True)
     server.serve_forever()
 

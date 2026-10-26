@@ -12,7 +12,7 @@ export async function issueD06(request,{principalSub,envelope,signingKey,now=Mat
   issued_at:now,expires_at:now+ttl,envelope};
  return {payload,signature:createHmac("sha256",signingKey).update(canonical(payload)).digest("hex")};
 }
-async function main(){
+export async function main(){
  let raw="";for await(const chunk of process.stdin){raw+=chunk;if(Buffer.byteLength(raw)>2097152)throw Error("INPUT_LIMIT");}
  const input=JSON.parse(raw),url=new URL(input.url);
  if(url.protocol!=="https:" || url.username || url.password || url.hash)throw Error("INVALID_URL");

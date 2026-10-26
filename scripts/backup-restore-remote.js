@@ -86,6 +86,9 @@ async function main(){
  if(!process.argv.includes('--execute')){console.log('PLAN ONLY: export staging D1, restore/test/delete/reimport only in new D1 clone; KV synthetic prefix only in new namespace. --execute --maintenance-confirmed required.');return;}
  ensure(process.argv.includes('--maintenance-confirmed'),'Pause staging writers and pass --maintenance-confirmed');
  const out=process.argv.find(a=>a.startsWith('--out='))?.slice(6)||'phase6-recovery-'+Date.now();
- await rehearse(new StagingClient(),out);console.log('PASS disposable remote recovery rehearsal; private evidence in '+out+'. Full auth KV and Durable Objects not accredited.');
+ const report=await rehearse(new StagingClient(),out);
+ const reportFile=process.argv.find(a=>a.startsWith('--report='))?.slice(9);
+ if(reportFile)await privateFile(reportFile,JSON.stringify(report,null,2));
+ console.log('PASS disposable remote recovery rehearsal; private evidence in '+out+'. Full auth KV and Durable Objects not accredited.');
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(()=>{console.error('FAIL remote recovery rehearsal; inspect private resources/checkpoint files. No deletion or schema weakening of source was requested. Clones retained for inspection.');process.exitCode=1;});

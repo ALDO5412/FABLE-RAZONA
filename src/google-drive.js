@@ -374,3 +374,6 @@ export async function getGoogleDriveAccessToken(env, principalSub) {
   throw Error("GOOGLE_CONSENT_REQUIRED");
  return gdRefresh(env,connection);
 }
+
+// Pure encryption helper for the authenticated administrative staging bootstrap.
+export {gdSeal as sealGoogleConnection};

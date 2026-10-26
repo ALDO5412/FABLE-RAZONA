@@ -55,6 +55,6 @@ export async function exerciseD1(client,id=STAGING_DB,handler){
 }
 async function main(){
  if(!process.argv.includes('--execute')){console.log('PLAN ONLY: pinned staging D1; unique TEST-PHASE6 fixture; no DELETE; --execute required. Needs CLOUDFLARE_API_TOKEN with D1 edit.');return;}
- const client=new StagingClient();await client.assertStaging();const report=await exerciseD1(client);const file='phase6-d1-'+Date.now()+'.json';await privateFile(file,JSON.stringify(report,null,2));console.log('PASS D01/D02 D1 storage checks; evidence '+file+'; fixtures retained for audit. Access/D06/KV not tested.');
+ const client=new StagingClient();await client.assertStaging();const report=await exerciseD1(client);const file=process.argv.find(a=>a.startsWith('--out='))?.slice(6)||'phase6-d1-'+Date.now()+'.json';await privateFile(file,JSON.stringify(report,null,2));console.log('PASS D01/D02 D1 storage checks; evidence '+file+'; fixtures retained for audit. Access/D06/KV not tested.');
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(()=>{console.error('FAIL D1 rehearsal; no PASS evidence issued. Inspect staging with the TEST-PHASE6 prefix; no automatic cleanup of immutable evidence.');process.exitCode=1;});

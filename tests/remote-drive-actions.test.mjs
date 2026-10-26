@@ -1,0 +1,149 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {mkdtemp,rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {generateKeyPair,SignJWT} from "jose";
+import {createHmac} from "node:crypto";
+import {config,human,google,preflightHost,workerSecrets,configureSecrets,prepare,exerciseDrive,verifyReceipt,
+ secretNames,ORIGIN,TEAM,AUD} from "../scripts/test-remote-e2e-drive.js";
+import {issueD06 as alias} from "../scripts/issue_d06_v2.js";
+import {issueD06,canonical} from "../scripts/issue_d06.js";
+import {requestDigest} from "../src/d06-context.mjs";
+import {MockGoogle} from "./fixtures/google-drive-api.mjs";
+import {GoogleDriveMemoryStorage,GoogleDriveTransport} from "../src/d07-google-drive.mjs";
+
+const values=Object.fromEntries(secretNames.map(n=>[n,"synthetic:"+n]));
+for(const [i,n]of ["D06_BRIDGE_TOKEN","D06_TRANSPORT_TOKEN","D06_SIGNING_KEY","D07_STORAGE_TOKEN","D07_RECEIPT_KEY"].entries())values[n]=String(i+1).repeat(64);
+values.PYTHON_VERIFIER_URL="https://synthetic-host.onrender.com/verify";
+const c=config(values),binding={case_id:"TEST-ACTIONS-1-1",state_id:"TEST-STATE",file_id:"doc1",tab_id:"t1",actor_sub:"owner"};
+const key=await crypto.subtle.importKey("raw",Buffer.from(c.D07_RECEIPT_KEY),{name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
+function googleStub(g=new MockGoogle()){
+ const calls=[];let empty=false,stored;
+ const fetcher=async(url,init={})=>{
+  url=String(url);calls.push({url,init});assert.equal(init.redirect,"manual");
+  if(url==="https://oauth2.googleapis.com/token")return Response.json({access_token:"synthetic-access",scope:"openid https://www.googleapis.com/auth/drive.file"});
+  if(url==="https://openidconnect.googleapis.com/v1/userinfo")return Response.json({email:"aldofloresp@gmail.com",email_verified:true,sub:"google-owner"});
+  if(url==="https://docs.googleapis.com/v1/documents"){empty=true;return Response.json({documentId:"doc1"});}
+  if(url.includes("api.cloudflare.com")){
+   if(init.method==="PUT"){stored=init.body;return Response.json({success:true});}
+   return new Response(stored);
+  }
+  if(empty&&url.includes("/documents/doc1?")){
+   return Response.json({documentId:"doc1",revisionId:"r1",tabs:[{tabProperties:{tabId:"t1"},documentTab:{body:{content:[
+    {startIndex:0,endIndex:1,sectionBreak:{}},{paragraph:{elements:[{startIndex:1,endIndex:2,textRun:{content:"\n"}}]}}]}}}]});
+  }
+  if(empty&&url.endsWith("/documents/doc1:batchUpdate")){
+   const b=JSON.parse(init.body);assert.equal(b.writeControl.requiredRevisionId,"r1");
+   g.state=JSON.parse(b.requests[0].insertText.text);g.revision=2;empty=false;return Response.json({});
+  }
+  return g.fetch(url,init);
+ };
+ return {fetcher,calls,g,vault:()=>stored};
+}
+test("remote deployment config requires every secret, distinct keys and exact HTTPS verifier path",()=>{
+ assert.equal(secretNames.length,11);
+ for(const name of secretNames)assert.throws(()=>config({...values,[name]:""}),new RegExp("MISSING_"+name));
+ for(const url of ["http://synthetic-host/verify","https://synthetic-host/other","https://synthetic-host/verify?leak=yes"])
+  assert.throws(()=>config({...values,PYTHON_VERIFIER_URL:url}));
+ assert.throws(()=>config({...values,D07_RECEIPT_KEY:c.D06_SIGNING_KEY}),/KEYS_MUST_DIFFER/);
+ assert.equal(alias,issueD06);
+});
+test("Access principal is derived from verified human JWT, never a machine label",async()=>{
+ const {privateKey,publicKey}=await generateKeyPair("RS256");
+ const token=async changes=>new SignJWT({sub:"owner",email:"aldofloresp@gmail.com",iss:"https://"+TEAM,aud:AUD,exp:Math.floor(Date.now()/1000)+3600,...changes})
+  .setProtectedHeader({alg:"RS256"}).sign(privateKey);
+ assert.equal(await human({...c,STAGING_ACCESS_JWT:await token({})},{key:publicKey}),"owner");
+ for(const change of [{email:"other@example.invalid"},{aud:"other"},{sub:undefined},{exp:Math.floor(Date.now()/1000)+60}])
+  await assert.rejects(human({...c,STAGING_ACCESS_JWT:await token(change)},{key:publicKey}));
+});
+test("remote Google consent requires the owner's verified identity and narrow scopes",async()=>{
+ assert.equal(await google(c,googleStub().fetcher),"synthetic-access");
+ for(const response of [{access_token:"token",scope:"https://www.googleapis.com/auth/drive"},{scope:"openid"}])
+  await assert.rejects(google(c,async()=>Response.json(response)),/GOOGLE_SCOPE_OR_TOKEN/);
+ await assert.rejects(google(c,async url=>String(url).includes("token")?
+  Response.json({access_token:"token",scope:"https://www.googleapis.com/auth/drive.file"}):Response.json({email:"other",email_verified:true,sub:"other"})),/GOOGLE_OWNER_MISMATCH/);
+});
+test("Render preflight verifies d06-2 signed context and does not accept health alone",async()=>{
+ const fake=async(url,init={})=>{
+  if(String(url).endsWith("/healthz"))return Response.json({ok:true});
+  assert.equal(init.headers.authorization,"Bearer "+c.D06_TRANSPORT_TOKEN);
+  const input=JSON.parse(init.body),token=JSON.parse(input.token);
+  assert.equal(token.payload.verifier_version,"d06-2");
+  assert.equal(token.signature,createHmac("sha256",c.D06_SIGNING_KEY).update(canonical(token.payload)).digest("hex"));
+  return Response.json({status:"PASS",...input});
+ };
+ assert.equal((await preflightHost(c,"owner",fake)).status,"PASS");
+ await assert.rejects(preflightHost(c,"owner",async url=>String(url).endsWith("/healthz")?Response.json({ok:true}):Response.json({status:"PASS"})),/PYTHON_CONTEXT_OR_LATENCY/);
+});
+test("Worker secret injection uses stdin and never deploys signing, refresh or human JWT secrets",()=>{
+ const groups=workerSecrets(c,binding,{rotateReceipt:true});
+ assert.equal(groups.d06_bridge.PYTHON_VERIFIER_URL,c.PYTHON_VERIFIER_URL);
+ assert.equal(groups.d06_bridge.PYTHON_VERIFIER_TOKEN,c.D06_TRANSPORT_TOKEN);
+ assert.equal(groups.frontal.D07_RECEIPT_KEY,c.D07_RECEIPT_KEY);
+ assert.equal(workerSecrets(c,binding).frontal.D07_RECEIPT_KEY,undefined);
+ for(const group of Object.values(groups))for(const n of ["GOOGLE_REFRESH_TOKEN","STAGING_ACCESS_JWT","D06_SIGNING_KEY"])
+  assert.equal(group[n],undefined);
+ let calls=0;
+ configureSecrets(c,binding,{rotateReceipt:true,run:(cmd,args,opts)=>{
+  calls++;assert.ok(!args.some(arg=>Object.values(c).includes(arg)));
+  for(const n of secretNames)if(n!=="CLOUDFLARE_API_TOKEN")assert.equal(opts.env[n],undefined);
+  assert.ok(JSON.parse(opts.input));return {status:0};
+ }});
+ assert.equal(calls,3);
+});
+test("TEST Doc bootstrap uses native CAS and encrypted vault; duplicate preparation refuses a new create",async()=>{
+ const dir=await mkdtemp(join(tmpdir(),"fable-prepare-")),mock=googleStub();
+ try{
+  const b=await prepare(c,{actor:"owner",runId:binding.case_id,privateDir:dir,bootstrap:true,fetcher:mock.fetcher});
+  assert.equal(b.case_id,binding.case_id);assert.equal(b.actor_sub,"owner");
+  assert.ok(!mock.vault().includes(c.GOOGLE_REFRESH_TOKEN));assert.ok(!mock.vault().includes("owner"));
+  const count=mock.calls.filter(x=>x.url==="https://docs.googleapis.com/v1/documents").length;
+  await assert.rejects(prepare(c,{actor:"owner",runId:binding.case_id,privateDir:dir,fetcher:mock.fetcher}),/FIXTURE_ALREADY_PREPARED/);
+  assert.equal(mock.calls.filter(x=>x.url==="https://docs.googleapis.com/v1/documents").length,count);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+function e2e(corrupt=false){
+ const mock=googleStub(),g=mock.g;g.state.case_id=binding.case_id;g.state.state_id=binding.state_id;
+ const provider=new GoogleDriveMemoryStorage({transport:new GoogleDriveTransport({accessToken:async()=>"synthetic-access",fetcher:mock.fetcher}),binding,receiptKey:key});
+ const fetcher=async(url,init={})=>{
+  if(!String(url).startsWith(ORIGIN))return mock.fetcher(url,init);
+  const request=new Request(url,init),identity=request.headers.get("cf-access-jwt-assertion"),raw=request.headers.get("x-fable-verification");
+  if(!identity)return new Response("",{status:302});
+  if(!raw)return Response.json({ok:false},{status:403});
+  const t=JSON.parse(raw);assert.equal(t.payload.request_sha256,await requestDigest(request));
+  assert.equal(t.signature,createHmac("sha256",c.D06_SIGNING_KEY).update(canonical(t.payload)).digest("hex"));
+  if(request.method==="GET"){
+   const s=await provider.read();
+   return Response.json({ok:true,storage_kind:"GOOGLE_DRIVE",content:s.state.content,readback:{
+    logical_revision:s.state.logical_revision,native_revision:s.native_revision,snapshot_sha256:s.snapshot_sha256}});
+  }
+  const body=JSON.parse(init.body);
+  const receipt=await provider.write({operation_id:body.operation_id,expected_native_revision:body.expected_native_revision,
+   expected_logical_revision:body.expected_revision,content:body.content});
+  if(corrupt)receipt.signature="0".repeat(64);
+  return Response.json({ok:true,storage_kind:"GOOGLE_DRIVE",receipt});
+ };
+ return {fetcher,g};
+}
+test("remote E2E signs each request, retrieves actual Docs/receipt and checks idempotent replay",async()=>{
+ const f=e2e();const result=await exerciseDrive(c,binding,{fetcher:f.fetcher});
+ assert.equal(result.status,"PASS");assert.equal(f.g.writes,1);
+ assert.equal(result.separate_human_logins,"NOT_TESTED");
+ assert.equal(result.readyForCases,false);
+ assert.ok(!JSON.stringify(result).includes(c.GOOGLE_REFRESH_TOKEN));
+});
+test("remote E2E refuses a forged receipt and emits no PASS",async()=>{
+ const f=e2e(true);await assert.rejects(exerciseDrive(c,binding,{fetcher:f.fetcher}),/RECEIPT_SIGNATURE/);
+ assert.throws(()=>verifyReceipt({signature:"0".repeat(64),payload:{}},c,binding));
+});
+
+test("Render Python health check is public/minimal while verify remains authenticated",async()=>{
+ const {pythonHost}=await import("./fixtures/d06-python-host.mjs");
+ const host=await pythonHost();
+ try{
+  const health=await fetch(new URL("/healthz",host.url));assert.equal(health.status,200);assert.deepEqual(await health.json(),{ok:true});
+  assert.equal((await fetch(host.url)).status,404);
+  assert.equal((await fetch(host.url,{method:"POST",body:"{}"})).status,401);
+ }finally{await host.close();}
+});
