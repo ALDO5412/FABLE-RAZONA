@@ -69,6 +69,12 @@ jobs:
         run: |
           set -euo pipefail
           test "$MAINTENANCE" = STAGING_ONLY
+          for name in PYTHON_VERIFIER_URL STAGING_ACCESS_JWT GOOGLE_REFRESH_TOKEN; do
+            if [ -z "${!name}" ]; then
+              printf 'Falta secreto requerido: %s\n' "$name"
+              exit 1
+            fi
+          done
           if [ "$ROTATE_RECEIPT" = true ]; then
             test "$RECEIPT_PLAN" = D07_RECEIPTS_PLAN_CONFIRMED
           fi
