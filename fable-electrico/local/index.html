@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>FABLE ELÉCTRICO — Local</title><link rel="stylesheet" href="./style.css"></head>
+<body><main><header><h1>FABLE ELÉCTRICO</h1><p>Estación jurídica local · Sin cuentas, servidores ni claves API</p></header>
+<section class="notice">Los datos permanecen en esta pestaña. No hay almacenamiento automático ni sincronización. Exporta el archivo si deseas conservarlo. No incorpora asesoramiento jurídico automático ni valida fuentes.</section>
+<form id="caseForm"><label>Identificador del asunto<input id="caseId" required maxlength="64" placeholder="SYN-001"></label>
+<label>Materia<select id="matter"><option>Empalme y medidor</option><option>Corte de suministro</option><option>Responsabilidad penal</option><option>Fiscalización SEC</option><option>Contratos y servidumbres</option><option>Otra</option></select></label>
+<label>Antecedentes<textarea id="facts" rows="6" maxlength="30000" placeholder="Describa los hechos y distinga los que están verificados..."></textarea></label>
+<label>Pregunta jurídica<textarea id="question" rows="3" maxlength="10000"></textarea></label>
+<button type="submit">Agregar ficha</button></form>
+<section><h2>Fichas de trabajo</h2><div id="cases"></div></section>
+<section class="actions"><button id="export" type="button">Exportar JSON</button><label class="file">Importar JSON<input id="import" type="file" accept=".json,application/json"></label><button id="clear" type="button">Borrar sesión</button></section>
+<p id="status" role="status"></p><footer>FABLE ELÉCTRICO · Modo local sin conexión · No conectado a FABLE RAZONA</footer></main><script src="./app.js"></script></body></html>
