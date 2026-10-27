@@ -1,0 +1,139 @@
+name: Staging Deploy
+on:
+  workflow_dispatch:
+    inputs:
+      maintenance:
+        description: 'Escribe STAGING_ONLY tras pausar clientes de staging'
+        required: true
+        type: string
+      rotate_receipt_key:
+        description: 'Aplicar D07_RECEIPT_KEY: solo con Doc TEST nuevo y plan de compatibilidad'
+        default: false
+        type: boolean
+      receipt_plan:
+        description: 'Para rotar escribe D07_RECEIPTS_PLAN_CONFIRMED'
+        default: ''
+        type: string
+      bootstrap_drive_vault:
+        description: 'Inicializar/reemplazar vault TEST con el consentimiento OAuth verificado'
+        default: false
+        type: boolean
+      run_d1:
+        description: 'Ejecutar D01/D02 administrativos sobre D1 staging'
+        default: true
+        type: boolean
+      run_recovery:
+        description: 'Ensayar D13 en clones; exige pausa efectiva de staging'
+        default: false
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: fable-staging-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/integration/staging-deploy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: '3543787b81dd7a1931a127706f3b1848'
+      D06_BRIDGE_TOKEN: ${{ secrets.D06_BRIDGE_TOKEN }}
+      D06_TRANSPORT_TOKEN: ${{ secrets.D06_TRANSPORT_TOKEN }}
+      D06_SIGNING_KEY: ${{ secrets.D06_SIGNING_KEY }}
+      D07_STORAGE_TOKEN: ${{ secrets.D07_STORAGE_TOKEN }}
+      D07_RECEIPT_KEY: ${{ secrets.D07_RECEIPT_KEY }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+      STAGING_ACCESS_JWT: ${{ secrets.STAGING_ACCESS_JWT }}
+      PYTHON_VERIFIER_URL: ${{ secrets.PYTHON_VERIFIER_URL }}
+      REMOTE_PRIVATE_DIR: /tmp/fable-private
+      REMOTE_PUBLIC_DIR: ${{ github.workspace }}/work/remote-public
+      RECEIPT_PLAN: ${{ inputs.receipt_plan }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate maintenance confirmation
+        env:
+          MAINTENANCE: ${{ inputs.maintenance }}
+          ROTATE_RECEIPT: ${{ inputs.rotate_receipt_key }}
+        run: |
+          set -euo pipefail
+          test "$MAINTENANCE" = STAGING_ONLY
+          for name in PYTHON_VERIFIER_URL STAGING_ACCESS_JWT GOOGLE_REFRESH_TOKEN; do
+            if [ -z "${!name}" ]; then
+              printf 'Falta secreto requerido: %s\n' "$name"
+              exit 1
+            fi
+          done
+          if [ "$ROTATE_RECEIPT" = true ]; then
+            test "$RECEIPT_PLAN" = D07_RECEIPTS_PLAN_CONFIRMED
+          fi
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - run: npm test
+      - name: Compile three staging Workers without deployment
+        run: |
+          npx wrangler deploy --dry-run --config wrangler.staging.toml
+          npx wrangler deploy --dry-run --config wrangler.staging.toml --env d06_bridge
+          npx wrangler deploy --dry-run --config wrangler.staging.toml --env d07_storage
+      - name: Verify human Access, Google grant and external Python d06-2
+        run: node scripts/test-remote-e2e-drive.js --preflight
+      - name: Prepare fresh TEST Doc and optional encrypted OAuth vault
+        env:
+          BOOTSTRAP_VAULT: ${{ inputs.bootstrap_drive_vault }}
+        run: |
+          set -euo pipefail
+          args=(--prepare --maintenance-confirmed)
+          if [ "$BOOTSTRAP_VAULT" = true ]; then args+=(--bootstrap-vault); fi
+          node scripts/test-remote-e2e-drive.js "${args[@]}"
+      - name: Deploy private D06-2 Bridge
+        run: npx wrangler deploy --config wrangler.staging.toml --env d06_bridge
+      - name: Deploy private D07 Storage
+        run: npx wrangler deploy --config wrangler.staging.toml --env d07_storage
+      - name: Deploy Drive v2 frontal
+        run: npx wrangler deploy --config wrangler.staging.toml --name fable-razona-staging
+      - name: Inject Worker secrets from stdin, excluding refresh and signing keys
+        env:
+          ROTATE_RECEIPT: ${{ inputs.rotate_receipt_key }}
+        run: |
+          set -euo pipefail
+          args=(--configure-secrets --maintenance-confirmed)
+          if [ "$ROTATE_RECEIPT" = true ]; then args+=(--rotate-receipt-key); fi
+          node scripts/test-remote-e2e-drive.js "${args[@]}"
+      - name: Remote Chat A POST, Chat B GET, direct Docs and receipt verification
+        run: node scripts/test-remote-e2e-drive.js --execute --maintenance-confirmed
+      - name: Remote D01 and D02 D1 rehearsal
+        if: inputs.run_d1
+        run: node scripts/test-remote-d1.js --execute --out=work/remote-public/d1.json
+      - name: Remote D13 rehearsal only in disposable clones
+        if: inputs.run_recovery
+        run: node scripts/backup-restore-remote.js --execute --maintenance-confirmed --out="${{ runner.temp }}/fable-recovery" --report=work/remote-public/recovery.json
+      - name: Upload only allowlisted sanitized TEST reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fable-staging-results-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            work/remote-public/drive-e2e.json
+            work/remote-public/d1.json
+            work/remote-public/recovery.json
+            work/remote-public/fixture.json
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Remove private runner files
+        if: always()
+        shell: bash
+        run: |
+          if [ "$REMOTE_PRIVATE_DIR" = "/tmp/fable-private" ]; then
+            rm -rf -- "$REMOTE_PRIVATE_DIR" "$RUNNER_TEMP/fable-recovery"
+          fi
