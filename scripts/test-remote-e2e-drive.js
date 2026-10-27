@@ -53,6 +53,16 @@ export async function google(c,fetcher=fetch){
  const r=await fetcher("https://oauth2.googleapis.com/token",{method:"POST",redirect:"manual",signal:AbortSignal.timeout(15000),
   headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({
    grant_type:"refresh_token",client_id:c.GOOGLE_CLIENT_ID,client_secret:c.GOOGLE_CLIENT_SECRET,refresh_token:c.GOOGLE_REFRESH_TOKEN})});
+ // Only emit fixed OAuth error identifiers, never provider descriptions or token bodies.
+ if(!r.ok){
+  let oauth;
+  try{
+   const body=await r.text();
+   if(Buffer.byteLength(body)<=16384)oauth=JSON.parse(body).error;
+  }catch{}
+  const safe=new Set(["invalid_client","invalid_grant","unauthorized_client","invalid_request","unsupported_grant_type","invalid_scope","access_denied"]);
+  throw new RemoteError("GOOGLE_REFRESH_HTTP_"+r.status+(safe.has(oauth)?"_"+oauth.toUpperCase():""));
+ }
  const token=await reply(r,"GOOGLE_REFRESH");
  const allowed=new Set(["openid","email","profile","https://www.googleapis.com/auth/userinfo.email","https://www.googleapis.com/auth/userinfo.profile","https://www.googleapis.com/auth/drive.file"]);
  const scopes=typeof token.scope==="string"?token.scope.split(" "):[];

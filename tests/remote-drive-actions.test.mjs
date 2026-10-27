@@ -147,3 +147,13 @@ test("Render Python health check is public/minimal while verify remains authenti
   assert.equal((await fetch(host.url,{method:"POST",body:"{}"})).status,401);
  }finally{await host.close();}
 });
+
+test("OAuth diagnostics expose only allowlisted codes and never provider secrets",async()=>{
+ for(const code of ["invalid_client","invalid_grant","invalid_scope"]){
+  await assert.rejects(google(c,async()=>Response.json({error:code,error_description:"synthetic-sensitive-value"},{status:400})),
+   {message:"GOOGLE_REFRESH_HTTP_400_"+code.toUpperCase()});
+ }
+ for(const body of [JSON.stringify({error:"synthetic-sensitive-value",error_description:"private"}),"not-json", "x".repeat(17000)]){
+  await assert.rejects(google(c,async()=>new Response(body,{status:400})),{message:"GOOGLE_REFRESH_HTTP_400"});
+ }
+});
