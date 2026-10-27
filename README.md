@@ -20,3 +20,4 @@ Migración en preparación desde Floot a Cloudflare. **No está desplegado ni au
 3. Probar aislamiento y seguridad con datos sintéticos.
 4. Aprobar la puesta en producción antes de migrar información reservada.
 
+
