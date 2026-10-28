@@ -129,3 +129,11 @@ Artefacto 12807636647 descargado y verificado, digest
 Recibo: access-python-diagnostics.json. El nuevo fallo es autenticación de transporte,
 sin inferir que se conoce el secreto desplegado o que su firma haya sido evaluada.
 Procedimiento de investigación: ACCESS_PYTHON_DIAGNOSTICS.md. Sin certificación FASE 4.
+
+CI de evidencia publicada: 40669601687 PASS sobre f384809. El PR tenía un
+conflicto add/add por la copia antigua del workflow añadida a main en 3871b42.
+Se resolvió exclusivamente en integración, commit 09c2436, preservando su contenido
+probado. Se comparó git write-tree con HEAD^{tree} antes de confirmar: ambos
+`c84dbe3b4e2e6f7d496b8e494cd4cc5f4384bedc`. No cambió ningún byte del árbol
+de trabajo por esa sincronización; no se repitieron pruebas locales idénticas.
+main y la condición de PR en borrador se mantienen; sin fusión del PR.

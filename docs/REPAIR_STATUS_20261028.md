@@ -100,3 +100,11 @@ deploy SKIPPED. El rechazo de transporte Python es un segundo bloqueo independie
 del grant Google. Recibo verificado y límites en ACCESS_PYTHON_DIAGNOSTICS.md.
 Render está disponible como plugin, pero no conectado; se ofreció conexión para
 inspeccionar el servicio sin pedir claves por chat. D06 integrado sigue abierto.
+
+Revisión del PR: se detectó conflicto add/add únicamente en staging-deploy.yml
+con el commit de main 3871b42, que había registrado una copia anterior del
+workflow. Se incorporó ese historial en integración mediante 09c2436,
+conservando el workflow reparado; los árboles antes/después son idénticos
+(`c84dbe3b4e2e6f7d496b8e494cd4cc5f4384bedc`). main no se modificó ni se
+fusionó el PR. Respaldo previo verificado: before-main-sync.bundle, junto al
+respaldo inicial. CI 40669601687 PASS sobre f384809, mismo árbol de código.
