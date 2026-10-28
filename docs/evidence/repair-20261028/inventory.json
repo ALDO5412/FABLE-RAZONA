@@ -6,7 +6,7 @@
     "Git-ignored/generated files",
     "Git history"
   ],
-  "file_count": 195,
+  "file_count": 196,
   "files": [
     {
       "path": ".env.example",
@@ -45,8 +45,8 @@
     },
     {
       "path": "DEFECT_REGISTER.md",
-      "bytes": 6038,
-      "sha256": "8499d490a6b1e3852a3988eacd2f738dd04aa681ccc52a7b7ebe4d19c18a9261"
+      "bytes": 6341,
+      "sha256": "e080f9287ae0be7c98379e58794b3ad09390b1ab1849457b86686dd6ae50e990"
     },
     {
       "path": "FINAL_ACCEPTANCE.md",
@@ -310,13 +310,13 @@
     },
     {
       "path": "docs/REPAIR_STATUS_20261028.md",
-      "bytes": 5649,
-      "sha256": "dcf97956535ee44b71bb63afd3f6dafd47f9c3e0ff5746d25f78deb69fddd8cb"
+      "bytes": 6026,
+      "sha256": "dec64568ddbd649a09cdfd89e63b4d6010f77e87d285c1599b0b22eb39322249"
     },
     {
       "path": "docs/REPAIR_TEST_REPORT_20261028.md",
-      "bytes": 5389,
-      "sha256": "d89d6747d626c84397ea589af0deee8effa50af8037ff805d09ab1fef3d5c866"
+      "bytes": 7123,
+      "sha256": "3554f1e4602d48165fc6020091b7ef60bcd689f51a74998ffd77afb55763c104"
     },
     {
       "path": "docs/ROADMAP_TO_COMPLETION.md",
@@ -552,6 +552,11 @@
       "path": "docs/evidence/repair-20261028/recovery.txt",
       "bytes": 86,
       "sha256": "04faf44dab6aa65413905051bf2222e68d5bdbd6fe51df6b7e1d21bc2d98f522"
+    },
+    {
+      "path": "docs/evidence/repair-20261028/remote-refresh-attempt3.json",
+      "bytes": 243,
+      "sha256": "5add3220f9d2a3a6c4e2563b7e1b3700109710b0ee84fc017a375ddccba00135"
     },
     {
       "path": "docs/evidence/repair-20261028/remote-step-preflight.json",

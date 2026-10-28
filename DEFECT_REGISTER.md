@@ -41,3 +41,8 @@ Actualización técnica 2026-10-26 (sin cierre remoto): D06 usa contexto compart
 
 
 Actualización de preparación remota 2026-10-26: workflow manual con inyección de URL Render desde PYTHON_VERIFIER_URL, preflight firmado d06-2, inicialización de Doc TEST/vault cifrado, E2E frontal y lectura independiente Docs/recibo. Se preparan guías web Render/GitHub y scripts, sin ejecutar acciones remotas. D01/D02/D05/D06/D07/D13 no pasan a cerrado por la existencia del workflow. Host Render pendiente de creación por el titular. Ver docs/GITHUB_STAGING_RUNBOOK.md y docs/GUIA_DESPLIEGUE_PYTHON_RENDER.md.
+
+2026-10-28, tercer intento expresamente ordenado por el titular: run 40667896348,
+job 122746982676, commit f411285, GOOGLE_REFRESH_HTTP_400_INVALID_GRANT.
+Artefacto 12807730006 descargado y validado; sin bootstrap ni despliegue.
+D05/D06/D07 y E2E siguen abiertos; no se emitió un refresh token nuevo.

@@ -86,3 +86,9 @@ https://github.com/ALDO5412/FABLE-RAZONA/pull/10 . No merge automático.
 
 No se alteraron FABLE ELÉCTRICO, expedientes, maestros Drive, plugin publicado ni producción.
 No se creó `FASE4_INTEGRATION_CERTIFIED.md` porque faltan las pruebas remotas obligatorias.
+
+Actualización tras nueva autorización expresa de refresh: tercer run 40667896348
+(commit f411285) vuelve a fallar GOOGLE_REFRESH_HTTP_400_INVALID_GRANT.
+Recibo del artefacto 12807730006 verificado y conservado como
+`docs/evidence/repair-20261028/remote-refresh-attempt3.json`. No hubo bootstrap
+ni despliegues. El consentimiento OAuth autenticado en Google sigue pendiente.

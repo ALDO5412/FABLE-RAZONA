@@ -1,6 +1,6 @@
 # Pruebas de reparación — 2026-10-28
 
-RELEASE_STATUS=VALIDATION_PENDING. Evidencia local sintética y dos preflights remotos fallidos.
+RELEASE_STATUS=VALIDATION_PENDING. Evidencia local sintética y tres preflights remotos fallidos.
 Base: `4b1df6686b28aa3509bfb7c040db3f9d23840244`; correcciones identificadas por
 los commits que incorporan este informe y por los runs posteriores registrados abajo.
 Entorno local: Linux, Node 24.19.0; CI usa Node 22. No se equiparan sus resultados.
@@ -82,5 +82,34 @@ como `remote-step-preflight.json`. Esto cierra D17, no el error OAuth.
 
 PR: https://github.com/ALDO5412/FABLE-RAZONA/pull/10 (borrador, VALIDATION_PENDING).
 No hay merge a main, despliegue de producción ni ejecución de D08/D11/D12.
-Se conserva abierto el bloqueo externo; no corresponde lanzar un tercer dispatch
-idéntico sin renovación segura del consentimiento.
+Se conserva abierto el bloqueo externo. El tercer dispatch se ejecutó después,
+por la nueva instrucción expresa del titular, como se registra a continuación.
+
+
+## Tercer intento de refresh solicitado expresamente
+
+Ante la orden «Refresca tú tienes autorización expresa», se ejecutó de nuevo el
+workflow con el secreto almacenado en Actions, sin leer ni exponer su valor.
+Run: https://github.com/ALDO5412/FABLE-RAZONA/actions/runs/40667896348
+Job: 122746982676; commit f41128582c700afd702fe0aad3cae2d547605f58.
+Inputs iguales: STAGING_ONLY, bootstrap_drive_vault=true, run_d1=true,
+run_recovery=false y rotate_receipt_key=false.
+
+Instalación, typecheck, coherencia de bundle, audit, suite y compilación completados.
+Preflight FAIL: GOOGLE_REFRESH_HTTP_400_INVALID_GRANT. Bootstrap, secretos Worker,
+despliegues y E2E SKIPPED. Google rechazó realmente el intercambio refresh; no se
+emitió un token nuevo ni se alteró el vault. Autorización del titular y validez del
+grant Google son controles distintos.
+
+Artefacto 12807730006, 354 bytes; digest ZIP verificado:
+`dcc96ce0392228575056b5ba5840818c84614fbb46b4c04f01c86f24d1f87ca6`.
+Única entrada step-preflight.json, identidad/run/commit comprobados; copia saneada
+remote-refresh-attempt3.json. El intento de consultar solo metadatos de GitHub
+Secrets devolvió HTTP 403 Resource not accessible by integration; no se obtuvo
+ningún secreto y ello no impidió que Actions usara su valor almacenado.
+
+La intervención pendiente sigue siendo el consentimiento OAuth autenticado ante
+Google y la actualización segura del refresh token. Las herramientas conectadas
+no proporcionan un flujo de consentimiento del cliente FABLE ni exportan refresh
+tokens del conector Drive. No se puede reemplazar el grant rechazado por una clave
+inventada o por credenciales del conector. No se certifica integración remota.
