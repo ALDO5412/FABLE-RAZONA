@@ -6,12 +6,12 @@
 ────────────────────
 Total Upload: 86.54 KiB / gzip: 21.54 KiB
 Your Worker has access to the following bindings:
-Binding                                                                  Resource                  
-env.FABLE_AUTH_KV (59bb1dfa554145a4b534d00517c57ae5)                     KV Namespace              
-env.FABLE_DB (fable-razona-db)                                           D1 Database               
-env.GOOGLE_CLIENT_ID ("1073326603990-itrng4guopqokt3o21vuhpd...")        Environment Variable      
-env.ACCESS_TEAM_DOMAIN ("odd-hat-efa1.cloudflareaccess.com")             Environment Variable      
-env.ACCESS_AUD ("e82bd3b9c133aac421586cbdb14db55ab65fb...")              Environment Variable      
+Binding                                                                  Resource
+env.FABLE_AUTH_KV (59bb1dfa554145a4b534d00517c57ae5)                     KV Namespace
+env.FABLE_DB (fable-razona-db)                                           D1 Database
+env.GOOGLE_CLIENT_ID ("1073326603990-itrng4guopqokt3o21vuhpd...")        Environment Variable
+env.ACCESS_TEAM_DOMAIN ("odd-hat-efa1.cloudflareaccess.com")             Environment Variable
+env.ACCESS_AUD ("e82bd3b9c133aac421586cbdb14db55ab65fb...")              Environment Variable
 
 --dry-run: exiting now.
 npm notice

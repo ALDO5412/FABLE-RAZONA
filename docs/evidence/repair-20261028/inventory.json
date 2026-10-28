@@ -315,8 +315,8 @@
     },
     {
       "path": "docs/REPAIR_TEST_REPORT_20261028.md",
-      "bytes": 4086,
-      "sha256": "febb7de7074436b13fbc954af7358f53fbebf3cca56e05cba8a689cea6eda20d"
+      "bytes": 4268,
+      "sha256": "ea2116153e90a2c7f6e0b295883af149628ca32332f3b08b3d3faf33d118cff6"
     },
     {
       "path": "docs/ROADMAP_TO_COMPLETION.md",
@@ -520,23 +520,23 @@
     },
     {
       "path": "docs/evidence/repair-20261028/dry-bridge.txt",
-      "bytes": 2238,
-      "sha256": "53b6a8ecf5ae7c2c82ec0eb9c28c520b1cd6be3a523dee638dce68feba905430"
+      "bytes": 2236,
+      "sha256": "323b90b65499caf3ee18682e91056a23459fbb26f30f7ff3976efe0d8ca08b8c"
     },
     {
       "path": "docs/evidence/repair-20261028/dry-default.txt",
-      "bytes": 1107,
-      "sha256": "a576109a7127702ae635c94c757ee466a570b7abe79805cd453e5b018f6d92e5"
+      "bytes": 1042,
+      "sha256": "c7166f8ee079f3718b0a811f637728de6bc2eb2808903abb592bc29cd876b587"
     },
     {
       "path": "docs/evidence/repair-20261028/dry-front.txt",
-      "bytes": 1652,
-      "sha256": "077e816fc64f9202831a52697df1e597278852005b4e5bc5c73b3e0aa37a6fbb"
+      "bytes": 1529,
+      "sha256": "43747765d8cee85d79de2498a6bfdd19644ee41ff419a11b838c00cd42d94866"
     },
     {
       "path": "docs/evidence/repair-20261028/dry-storage.txt",
-      "bytes": 2403,
-      "sha256": "1299a8c79f9a281f0bc9ddd4ae472abcb5849162ec2ac50d829dd24dfb5b2d07"
+      "bytes": 2383,
+      "sha256": "9aced114f347b98166dd55ff9d952122dcc0dbce0c99fc39346db76fda9cb02e"
     },
     {
       "path": "docs/evidence/repair-20261028/npm-ci.txt",

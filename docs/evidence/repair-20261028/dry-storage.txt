@@ -6,7 +6,7 @@
 ────────────────────
 ▲ [WARNING] Processing wrangler.staging.toml configuration:
 
-  
+
     - "env.d07_storage" environment configuration
       - The following vars exist at the top level, but not on "env.d07_storage.vars".
         This is probably not what you want, since "vars" configuration is not inherited by environments.
@@ -33,8 +33,8 @@
 
 Total Upload: 8.19 KiB / gzip: 2.65 KiB
 Your Worker has access to the following bindings:
-Binding                                 Resource            
-env.D07_OBJECTS (D07StorageObject)      Durable Object      
+Binding                                 Resource
+env.D07_OBJECTS (D07StorageObject)      Durable Object
 
 --dry-run: exiting now.
 npm notice

@@ -6,7 +6,7 @@
 ────────────────────
 ▲ [WARNING] Processing wrangler.staging.toml configuration:
 
-  
+
     - "env.d06_bridge" environment configuration
       - The following vars exist at the top level, but not on "env.d06_bridge.vars".
         This is probably not what you want, since "vars" configuration is not inherited by environments.

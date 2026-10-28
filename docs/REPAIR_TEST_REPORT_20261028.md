@@ -60,5 +60,7 @@ FASE4_INTEGRATION_CERTIFIED.md ni cerrar defectos remotos.
 
 ## Publicación y ejecuciones posteriores
 
-Los identificadores definitivos se añaden tras publicar las correcciones. No hay merge
+Correcciones publicadas en commit `658182f` (rama integration/staging-deploy).
+Los logs locales guardados normalizan escapes ANSI y espacios al final de línea;
+no se altera su resultado. Los identificadores de CI posteriores se añaden tras su ejecución. No hay merge
 a main, despliegue en producción ni ejecución de D08/D11/D12.
