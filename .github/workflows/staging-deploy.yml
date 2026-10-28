@@ -6,6 +6,10 @@ on:
         description: 'Solo Access/Python: sin Google, almacenamiento, secretos ni deploy; maintenance=DIAGNOSTICS_ONLY'
         default: false
         type: boolean
+      preflight_only:
+        description: 'Solo preflight Access/Python/Google; sin almacenamiento ni deploy; maintenance=PREFLIGHT_ONLY'
+        default: false
+        type: boolean
       maintenance:
         description: 'STAGING_ONLY tras pausar clientes; DIAGNOSTICS_ONLY para diagnóstico sin deploy'
         required: true
@@ -69,8 +73,44 @@ jobs:
           path: ${{ runner.temp }}/fable-diagnostics/access-python-diagnostics.json
           if-no-files-found: warn
           retention-days: 7
+  preflight:
+    if: github.ref == 'refs/heads/integration/staging-deploy' && inputs.preflight_only && !inputs.diagnostics_only
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Confirm read-only preflight mode
+        env:
+          MAINTENANCE: ${{ inputs.maintenance }}
+        run: test "$MAINTENANCE" = PREFLIGHT_ONLY
+      - run: npm ci --no-audit --no-fund
+      - name: Verify Access, signed Python and Google grant without storage or deployment
+        env:
+          STAGING_ACCESS_JWT: ${{ secrets.STAGING_ACCESS_JWT }}
+          D06_SIGNING_KEY: ${{ secrets.D06_SIGNING_KEY }}
+          D06_TRANSPORT_TOKEN: ${{ secrets.D06_TRANSPORT_TOKEN }}
+          PYTHON_VERIFIER_URL: ${{ secrets.PYTHON_VERIFIER_URL }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          REMOTE_PUBLIC_DIR: ${{ runner.temp }}/fable-preflight
+        run: node scripts/preflight-staging.js --execute
+      - name: Upload sanitized preflight only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fable-staging-preflight-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fable-preflight/staging-preflight.json
+          if-no-files-found: warn
+          retention-days: 7
   deploy:
-    if: github.ref == 'refs/heads/integration/staging-deploy' && !inputs.diagnostics_only
+    if: github.ref == 'refs/heads/integration/staging-deploy' && !inputs.diagnostics_only && !inputs.preflight_only
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
