@@ -8,6 +8,7 @@ integración remota bloqueada por OAuth Google. **No autorizado para datos reser
 No se acredita el estado remoto de un Worker por la presencia de archivos en Git.
 
 Estado técnico vigente: [reparación 2026-10-28](docs/REPAIR_STATUS_20261028.md).
+Punto de reanudación y condiciones de cierre: [RESUME_CHECKLIST.md](docs/RESUME_CHECKLIST.md).
 Operación de staging: [runbook único](docs/GITHUB_STAGING_RUNBOOK.md), con
 `wrangler.staging.toml` como configuración ejecutable. Los informes fechados anteriores
 y `docs/evidence/` conservan su valor histórico; no son certificaciones de esta revisión.

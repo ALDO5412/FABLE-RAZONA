@@ -6,7 +6,7 @@
     "Git-ignored/generated files",
     "Git history"
   ],
-  "file_count": 202,
+  "file_count": 203,
   "files": [
     {
       "path": ".env.example",
@@ -65,8 +65,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 2058,
-      "sha256": "6a049a758a818bc124a5f69c3115b1965b3f1cc1f74fb22dbf23a0bc40108c32"
+      "bytes": 2154,
+      "sha256": "0347fb5dcc6f24ea2c4b0a991e567cb2e0ac1889a6f7bd3ba000a28700d0f53f"
     },
     {
       "path": "RELEASE_COMPATIBILITY.md",
@@ -322,6 +322,11 @@
       "path": "docs/REPAIR_TEST_REPORT_20261028.md",
       "bytes": 8666,
       "sha256": "dcc3a64bb70f233f0afa453acdc33ad67657a516005a2cf094cbe0472e2a1ba1"
+    },
+    {
+      "path": "docs/RESUME_CHECKLIST.md",
+      "bytes": 4244,
+      "sha256": "842e5ce3f046d2f30ad10402806195ae8a60e43bb4d42ad1621cf7e232464367"
     },
     {
       "path": "docs/ROADMAP_TO_COMPLETION.md",
