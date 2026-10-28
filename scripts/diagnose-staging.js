@@ -18,8 +18,12 @@ export function diagnosticConfig(env=process.env){
   throw new RemoteError("INVALID_PYTHON_URL");
  return Object.fromEntries(diagnosticSecrets.map(name=>[name,env[name]]));
 }
+const configurationErrorCodes=new Set([
+ ...diagnosticSecrets.map(name=>"MISSING_"+name),
+ "INVALID_D06_SIGNING_KEY","INVALID_D06_TRANSPORT_TOKEN","INVALID_PYTHON_URL","KEYS_MUST_DIFFER"
+]);
 function safeError(error){
- return error instanceof RemoteError&&/^(?:MISSING_[A-Z_]+|INVALID_[A-Z_]+|KEYS_MUST_DIFFER|ACCESS_(?:JWT_INVALID|JWT_NEAR_EXPIRY|OWNER_MISMATCH)|PYTHON_(?:HEALTH|CONTEXT_OR_LATENCY|VERIFY_HTTP_[0-9]{3}|VERIFY_INVALID_JSON|VERIFY_TOO_LARGE))$/.test(error.code)
+ return error instanceof RemoteError&&(configurationErrorCodes.has(error.code)||/^(?:ACCESS_(?:JWT_INVALID|JWT_NEAR_EXPIRY|OWNER_MISMATCH)|PYTHON_(?:HEALTH|CONTEXT_OR_LATENCY|VERIFY_HTTP_[0-9]{3}|VERIFY_INVALID_JSON|VERIFY_TOO_LARGE))$/.test(error.code))
   ?error.code:"DIAGNOSTIC_OPERATION_FAILED";
 }
 export async function diagnose(env=process.env,{authorize=human,verify=preflightHost}={}){

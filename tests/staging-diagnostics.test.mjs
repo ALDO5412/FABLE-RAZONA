@@ -34,3 +34,31 @@ test("Python failures, mismatched context and private provider errors cannot bec
  assert.equal(report.status,"FAIL");assert.equal(report.checks.python.error,"DIAGNOSTIC_OPERATION_FAILED");
  assert.ok(!JSON.stringify(report).includes("private-provider-secret"));
 });
+
+test("configuration reports exact allowlisted D06 failures before Access or Python without secret values",async()=>{
+ const blocked=()=>assert.fail("configuration failures must not contact Access or Python");
+ for(const name of diagnosticSecrets){
+  const report=await diagnose({...env,[name]:""},{authorize:blocked,verify:blocked});
+  assert.equal(report.configuration.error,"MISSING_"+name);
+  assert.equal(report.checks.access.status,"NOT_TESTED");
+  assert.equal(report.checks.python.status,"NOT_TESTED");
+ }
+ for(const name of ["D06_SIGNING_KEY","D06_TRANSPORT_TOKEN"]){
+  for(const value of ["synthetic-private-invalid-value","A".repeat(64),"a".repeat(63),"a".repeat(65),"a".repeat(64)+"\n"]){
+   const report=await diagnose({...env,[name]:value},{authorize:blocked,verify:blocked});
+   assert.equal(report.configuration.error,"INVALID_"+name);
+   assert.equal(report.status,"FAIL");
+   assert.equal(report.checks.access.status,"NOT_TESTED");
+   assert.equal(report.checks.python.status,"NOT_TESTED");
+   assert.ok(!JSON.stringify(report).includes(value));
+  }
+ }
+});
+test("diagnostics reject arbitrary uppercase configuration-like errors and private suffixes",async()=>{
+ for(const code of ["MISSING_PRIVATE_PROVIDER_SECRET","INVALID_PRIVATE_PROVIDER_SECRET","INVALID_D06_SIGNING_KEY_private-value"]){
+  const report=await diagnose(env,{authorize:async()=>{throw new RemoteError(code);},
+   verify:()=>assert.fail("Python must not be contacted")});
+  assert.equal(report.checks.access.error,"DIAGNOSTIC_OPERATION_FAILED");
+  assert.ok(!JSON.stringify(report).includes(code));
+ }
+});
