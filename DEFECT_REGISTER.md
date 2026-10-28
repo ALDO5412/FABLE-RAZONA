@@ -13,7 +13,7 @@ sin ejecutar, sin promoción ni revisión independiente simulada.
 | D14 | Bundle Dashboard atrasado: sin requiredClaims exp ni mediación D06 actual | Resuelto en artefacto local versionado: regeneración, prueba JWT firmada y D06; CI comprueba sincronización. No afirma deploy remoto. |
 | D15 | undici transitivo vulnerable; npm audit 1 high y 2 moderate | Resuelto en lock: Wrangler 4.154.0 + tipos compatibles; audit 0 y 116 pruebas PASS. |
 | D16 | Bootstrap sustituía vault sin respaldo previo | Implementado y probado localmente: ciphertext preservado en KV y lectura obligatoria antes de sustituir. Remoto NOT_TESTED; no cerrado como operación remota. |
-| D17 | Fallo de preflight sin artefacto de error saneado | Implementado y probado: step reports con run/commit/código cerrado, allowlist de artefactos. Captura en Actions pendiente de ejecución del código actualizado. |
+| D17 | Fallo de preflight sin artefacto de error saneado | Resuelto: step reports probados localmente y capturados en run 40666578033; artefacto 12806267790 descargado, digest e identidad verificados. No equivale a resolver OAuth ni a certificar E2E. |
 
 # Registro único de defectos
 | ID | Gravedad | Inicial | Reparación / evidencia | Final / riesgo residual |

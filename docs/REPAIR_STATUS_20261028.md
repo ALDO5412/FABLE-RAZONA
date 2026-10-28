@@ -51,6 +51,14 @@ Nunca enviarlo por chat. Conservar D06, Access y la clave del vault; no rotarlos
 resolver este rechazo. Tras ello, repetir el workflow y evaluar cada gate nuevo: no se
 garantiza ausencia de bloqueos posteriores al punto que no pudo ejecutarse.
 
+Segunda ejecución sobre correcciones publicadas: run 40666578033, commit
+`c905a9d9610c81ca631c0b3eefb42adc542f2479`, mismo rechazo OAuth. Los controles
+previos (incluidos bundle/audit y 116 pruebas) pasaron; bootstrap y deploy SKIPPED.
+Artefacto de fallo descargado, digest verificado y JSON conservado en
+`docs/evidence/repair-20261028/remote-step-preflight.json`. CI técnica independiente
+40665326301 PASS en el mismo commit. PR de revisión en borrador:
+https://github.com/ALDO5412/FABLE-RAZONA/pull/10 . No merge automático.
+
 ## Pendientes
 
 | Control | Estado de esta revisión |

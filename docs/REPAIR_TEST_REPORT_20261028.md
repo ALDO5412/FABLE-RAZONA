@@ -1,6 +1,6 @@
 # Pruebas de reparación — 2026-10-28
 
-RELEASE_STATUS=VALIDATION_PENDING. Evidencia local sintética y un preflight remoto fallido.
+RELEASE_STATUS=VALIDATION_PENDING. Evidencia local sintética y dos preflights remotos fallidos.
 Base: `4b1df6686b28aa3509bfb7c040db3f9d23840244`; correcciones identificadas por
 los commits que incorporan este informe y por los runs posteriores registrados abajo.
 Entorno local: Linux, Node 24.19.0; CI usa Node 22. No se equiparan sus resultados.
@@ -62,5 +62,25 @@ FASE4_INTEGRATION_CERTIFIED.md ni cerrar defectos remotos.
 
 Correcciones publicadas en commit `658182f` (rama integration/staging-deploy).
 Los logs locales guardados normalizan escapes ANSI y espacios al final de línea;
-no se altera su resultado. Los identificadores de CI posteriores se añaden tras su ejecución. No hay merge
-a main, despliegue en producción ni ejecución de D08/D11/D12.
+no se altera su resultado.
+
+Commit validado posterior: `c905a9d9610c81ca631c0b3eefb42adc542f2479`.
+CI Node 22: https://github.com/ALDO5412/FABLE-RAZONA/actions/runs/40665326301 — PASS,
+incluidas pruebas, auditoría, bundle, recuperación, plugin y Chromium.
+
+Segundo dispatch manual: https://github.com/ALDO5412/FABLE-RAZONA/actions/runs/40666578033
+— FAIL, job 122742491165. Mismos inputs autorizados; verifica el workflow corregido y
+su captura de errores, sin presumir renovado el grant. npm ci/check, bundle coherente,
+audit, 116 pruebas y tres dry-runs PASS. Preflight vuelve a emitir
+`GOOGLE_REFRESH_HTTP_400_INVALID_GRANT`; fases mutantes y E2E SKIPPED.
+
+Artefacto 12806267790, `fable-staging-results-40666578033-1`, 354 bytes;
+SHA-256 del ZIP descargado:
+`88299377bcab9c64c4141de04dc27d827bf91dbdaab773894101d562a1bc5303`.
+Se comprobó digest, única entrada step-preflight.json, run y commit; JSON conservado
+como `remote-step-preflight.json`. Esto cierra D17, no el error OAuth.
+
+PR: https://github.com/ALDO5412/FABLE-RAZONA/pull/10 (borrador, VALIDATION_PENDING).
+No hay merge a main, despliegue de producción ni ejecución de D08/D11/D12.
+Se conserva abierto el bloqueo externo; no corresponde lanzar un tercer dispatch
+idéntico sin renovación segura del consentimiento.
