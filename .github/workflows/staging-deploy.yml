@@ -89,6 +89,13 @@ jobs:
         env:
           MAINTENANCE: ${{ inputs.maintenance }}
         run: test "$MAINTENANCE" = PREFLIGHT_ONLY
+      - uses: actions/setup-python@v5
+        if: vars.GOOGLE_AUTH_MODE == 'service_account'
+        with:
+          python-version: '3.12'
+      - name: Install locked Service Account dependencies
+        if: vars.GOOGLE_AUTH_MODE == 'service_account'
+        run: python3 -m pip install --require-hashes -r scripts/requirements-service-account.txt
       - run: npm ci --no-audit --no-fund
       - name: Verify Access, signed Python and Google grant without storage or deployment
         env:
@@ -99,6 +106,11 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          GOOGLE_AUTH_MODE: ${{ vars.GOOGLE_AUTH_MODE || 'oauth_user' }}
+          GOOGLE_SERVICE_ACCOUNT_KEY: ${{ vars.GOOGLE_AUTH_MODE == 'service_account' && secrets.GOOGLE_SERVICE_ACCOUNT_KEY || '' }}
+          GOOGLE_SERVICE_ACCOUNT_EMAIL: ${{ vars.GOOGLE_SERVICE_ACCOUNT_EMAIL }}
+          GOOGLE_SERVICE_ACCOUNT_TEST_FILE_ID: ${{ vars.GOOGLE_SERVICE_ACCOUNT_TEST_FILE_ID }}
+          GOOGLE_SERVICE_ACCOUNT_TEST_FOLDER_ID: ${{ vars.GOOGLE_SERVICE_ACCOUNT_TEST_FOLDER_ID }}
           REMOTE_PUBLIC_DIR: ${{ runner.temp }}/fable-preflight
         run: node scripts/preflight-staging.js --execute
       - name: Upload sanitized preflight only

@@ -6,7 +6,7 @@
     "Git-ignored/generated files",
     "Git history"
   ],
-  "file_count": 209,
+  "file_count": 219,
   "files": [
     {
       "path": ".env.example",
@@ -25,13 +25,13 @@
     },
     {
       "path": ".github/workflows/staging-deploy.yml",
-      "bytes": 8049,
-      "sha256": "6ae75689ea4c4a0a361c815ff3107357b74cc7d27f17831a0188b2b9681804c2"
+      "bytes": 10682,
+      "sha256": "e3e7905b04144719f5e896abdaa8b79ff324c7825f30f8f96705058cb74265b5"
     },
     {
       "path": ".github/workflows/validate.yml",
-      "bytes": 1523,
-      "sha256": "9d613a62b0ba92b1ed54c3f4ec3fb65485250edf795ec80fe4b97946276164a2"
+      "bytes": 1920,
+      "sha256": "0c32f1f1a17ab7cafc10f05eaba9c4f8029489337bc2960250dd669c9953d3b7"
     },
     {
       "path": ".gitignore",
@@ -165,8 +165,8 @@
     },
     {
       "path": "docs/COMPONENT_INVENTORY.md",
-      "bytes": 3142,
-      "sha256": "80b8a73d7dc75cab40128498bfa8b7720d2bac6c523795e89bd906a62aef3f98"
+      "bytes": 3450,
+      "sha256": "38d7c600c8e222bfc556fbbbec66d8a6705c951e4e7247cb5c4baa9c395be08e"
     },
     {
       "path": "docs/D05_DEPLOYMENT_GUIDE.md",
@@ -339,6 +339,16 @@
       "sha256": "cb550c85d942379ce58346d34966951f85e07a6a1f76e7282bd280ab5319f8b1"
     },
     {
+      "path": "docs/STAGING_PREFLIGHT_ONLY.md",
+      "bytes": 1979,
+      "sha256": "8858c70b438a910cca9bee75a6c1e3a6c0d09a6262c0427525750bc82eecb261"
+    },
+    {
+      "path": "docs/STAGING_SERVICE_ACCOUNT_MIGRATION.md",
+      "bytes": 8406,
+      "sha256": "0df284cd9178024d887248f0b5b926d62492df28d87b25c336745e2cd2d5b71a"
+    },
+    {
       "path": "docs/STAGING_SETUP.md",
       "bytes": 2492,
       "sha256": "84f3c2e8f931f0e10084a7fea9af5668d316901c2914b50a86332002b31d2f8f"
@@ -432,6 +442,11 @@
       "path": "docs/evidence/INTEGRATION_TYPECHECK.txt",
       "bytes": 60,
       "sha256": "b4a65548052c75aa4317483ed0c4f1debcd88167ab9c85e976a619d48db31fb6"
+    },
+    {
+      "path": "docs/evidence/STAGING_SERVICE_ACCOUNT_PREPARATION.json",
+      "bytes": 1585,
+      "sha256": "163378bc0e816408170956402fca24e1f4b10de3480f32ff94c56fb0c937d691"
     },
     {
       "path": "docs/evidence/TEMPLATE.md",
@@ -815,8 +830,8 @@
     },
     {
       "path": "scripts/diagnose-staging.js",
-      "bytes": 3539,
-      "sha256": "651f69c31601b668bcb2a86ed6a659eb2b8d987d877ee8201c8239eb08b087c7"
+      "bytes": 3724,
+      "sha256": "412e5ff3c04ba3181ae5c85f3d71d0ed3b3174f9a7b9f16a22b75f44d600a148"
     },
     {
       "path": "scripts/issue_d06.js",
@@ -829,9 +844,29 @@
       "sha256": "813e3c32e79063370fc30f2dcaf34493d55662587234bcc31d5408e2fba6d96b"
     },
     {
+      "path": "scripts/preflight-staging.js",
+      "bytes": 2568,
+      "sha256": "552ddc142d6bf814c2521f7dc3b2944edc6abab8c6ab04fde6eca2e225710fbc"
+    },
+    {
       "path": "scripts/repository-inventory.py",
       "bytes": 1819,
       "sha256": "89be345174d0b06cf75b3b5964d5ab6f07fa114e5c2ce541c841fa98077bb456"
+    },
+    {
+      "path": "scripts/requirements-service-account.txt",
+      "bytes": 1214,
+      "sha256": "ae5870cede0ba53fd1a8e7a72a786ab35bd2fc540ca160741ab5dacb1f8fc2ba"
+    },
+    {
+      "path": "scripts/staging-google-auth.js",
+      "bytes": 4575,
+      "sha256": "751ed95cca7666ac3651a8bafcc55618cb6660123aa15cbff9903f2c10857090"
+    },
+    {
+      "path": "scripts/staging-service-account.py",
+      "bytes": 7227,
+      "sha256": "eee0058a1abc5445c17c4f32c0c5498c3b1b506b793b0a040c976e0228b319c9"
     },
     {
       "path": "scripts/test-remote-d1.js",
@@ -999,6 +1034,11 @@
       "sha256": "69aaf3b556d937771c05898ebe55d64d0bf01cce2bd6ad947bde7a7b32e47da7"
     },
     {
+      "path": "tests/python/test_staging_service_account.py",
+      "bytes": 8063,
+      "sha256": "72c2a1652a325bedf1d6503176f15bd951cde70ea3a65ed064ababd96155699b"
+    },
+    {
       "path": "tests/real-services.test.mjs",
       "bytes": 5350,
       "sha256": "4e9b44013d88ffbe5543d25202dfaf75afe49fa4f1cbb9349d32f178b3bb44a8"
@@ -1010,13 +1050,23 @@
     },
     {
       "path": "tests/staging-diagnostics.test.mjs",
-      "bytes": 2999,
-      "sha256": "b4268d007cc256e72756af1dd87fd343b80d1ef07cfbb9f9e308e38154f233cb"
+      "bytes": 4590,
+      "sha256": "e60a17369cea67d413eaff7fa6e75467909f62f61eee7ee43c39f6a5fba600fe"
+    },
+    {
+      "path": "tests/staging-google-auth.test.mjs",
+      "bytes": 5901,
+      "sha256": "c0b737f63c82274a7e75b995347aaf83096e2a711447a02a7e6df2e10de16779"
     },
     {
       "path": "tests/staging-integration.test.mjs",
       "bytes": 5528,
       "sha256": "46849f366bf87a63995853df8f3690ba2cd11cb98c2a8f38b3f45b6b013df66c"
+    },
+    {
+      "path": "tests/staging-preflight.test.mjs",
+      "bytes": 3075,
+      "sha256": "8e22f5dcffaaa3c5de91608fe48191e7046f1e8c26dd010ef4d0f70eef3db81b"
     },
     {
       "path": "tests/synthetic-d1-runtime.test.mjs",

@@ -4,27 +4,29 @@ import {resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import {diagnose} from "./diagnose-staging.js";
 import {human,google,RemoteError} from "./test-remote-e2e-drive.js";
+import {checkStagingGoogle,googleAuthMode,googleSecrets,googleServiceAccount,serviceAccountErrorCodes} from "./staging-google-auth.js";
 
-export const googleSecrets=["GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","GOOGLE_REFRESH_TOKEN"];
+export {googleSecrets};
 function googleError(error){
- const fixed=new Set([...googleSecrets.map(name=>"MISSING_"+name),"GOOGLE_SCOPE_OR_TOKEN","GOOGLE_OWNER_MISMATCH"]);
+ const fixed=new Set([...googleSecrets.map(name=>"MISSING_"+name),"GOOGLE_SCOPE_OR_TOKEN","GOOGLE_OWNER_MISMATCH",
+  "GOOGLE_AUTH_MODE_INVALID",...serviceAccountErrorCodes]);
  return error instanceof RemoteError&&(fixed.has(error.code)||
   /^GOOGLE_(?:REFRESH|IDENTITY)_(?:HTTP_[0-9]{3}|INVALID_JSON|TOO_LARGE)$/.test(error.code)||
   /^GOOGLE_REFRESH_HTTP_[0-9]{3}_(?:INVALID_CLIENT|INVALID_GRANT|UNAUTHORIZED_CLIENT|INVALID_REQUEST|UNSUPPORTED_GRANT_TYPE|INVALID_SCOPE|ACCESS_DENIED)$/.test(error.code))
   ?error.code:"PREFLIGHT_OPERATION_FAILED";
 }
-export async function preflightStaging(env=process.env,{probe=diagnose,authorize=human,grant=google}={}){
+export async function preflightStaging(env=process.env,{probe=diagnose,authorize=human,grant=google,serviceAccount=googleServiceAccount}={}){
  const report=await probe(env,{authorize:c=>authorize(c,{minTTL:1200})});
  report.scope="READ_ONLY_ACCESS_PYTHON_GOOGLE_PREFLIGHT";
+ report.PROMOTE=false;
+ report.release_status="VALIDATION_PENDING";
  report.checks.google={status:"NOT_TESTED"};
  if(report.status!=="PASS")return report;
  report.status="FAIL";
  try{
-  for(const name of googleSecrets)
-   if(typeof env[name]!=="string"||!env[name].trim())throw new RemoteError("MISSING_"+name);
-  // The Google helper receives only its own credentials, never D06 or Cloudflare keys.
-  const config=Object.fromEntries(googleSecrets.map(name=>[name,env[name]]));
-  await grant(config);
+  report.google_auth_mode=googleAuthMode(env);
+  const checked=await checkStagingGoogle(env,{grant,serviceAccount});
+  report.google_auth_mode=checked.mode;
   report.checks.google={status:"PASS"};
   report.google="PASS";report.status="PASS";
  }catch(error){

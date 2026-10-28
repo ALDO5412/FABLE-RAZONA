@@ -1,5 +1,11 @@
 # Read-only staging preflight
 
+Two staging authentication modes are now supported: GOOGLE_AUTH_MODE=oauth_user
+(default, unchanged) or service_account (explicit). Service Account configuration,
+fixture sharing, exact secret/variable names, and remaining setup are documented
+in STAGING_SERVICE_ACCOUNT_MIGRATION.md. Access and signed Python gates remain
+mandatory. This changes only PREFLIGHT_ONLY, not Worker storage or deployment.
+
 The Access/Python incident is resolved for the standalone probe: run 40738402875,
 attempt 7, commit 55741a701fd35df4b5ec2666d1a2bf8b25fbb4a5, observed
 2026-10-28T19:06:52.004Z reports Access PASS and signed Python d06-2 PASS.
