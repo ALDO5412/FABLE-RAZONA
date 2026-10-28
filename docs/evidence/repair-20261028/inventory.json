@@ -6,7 +6,7 @@
     "Git-ignored/generated files",
     "Git history"
   ],
-  "file_count": 201,
+  "file_count": 202,
   "files": [
     {
       "path": ".env.example",
@@ -45,8 +45,8 @@
     },
     {
       "path": "DEFECT_REGISTER.md",
-      "bytes": 6341,
-      "sha256": "e080f9287ae0be7c98379e58794b3ad09390b1ab1849457b86686dd6ae50e990"
+      "bytes": 6900,
+      "sha256": "3dc3e09050c1afcbe26f9e8abc4d9a1b0659fac2e5d02972a93b84125ecbaebb"
     },
     {
       "path": "FINAL_ACCEPTANCE.md",
@@ -140,8 +140,8 @@
     },
     {
       "path": "docs/ACCESS_PYTHON_DIAGNOSTICS.md",
-      "bytes": 2202,
-      "sha256": "66d8b98c47ec3601d2e11df4ba3e19e488888782d099eab47dae8c31da34c3b8"
+      "bytes": 3846,
+      "sha256": "0339edfb13ac80e76f61c6c6a5cb09872292d3aa38e4e67cba803fc37fab9fd1"
     },
     {
       "path": "docs/ACCREDITATION_20261022.md",
@@ -315,13 +315,13 @@
     },
     {
       "path": "docs/REPAIR_STATUS_20261028.md",
-      "bytes": 6026,
-      "sha256": "dec64568ddbd649a09cdfd89e63b4d6010f77e87d285c1599b0b22eb39322249"
+      "bytes": 6602,
+      "sha256": "bdd7054831d9bd8989ad28903c04cb64905e85bda730f5230522b7219e47c768"
     },
     {
       "path": "docs/REPAIR_TEST_REPORT_20261028.md",
-      "bytes": 7123,
-      "sha256": "3554f1e4602d48165fc6020091b7ef60bcd689f51a74998ffd77afb55763c104"
+      "bytes": 8113,
+      "sha256": "427b2db03b8f49bdbf3ad5a31bc7f3bafcfa49dadce14d4d2bf68e57a785cbd9"
     },
     {
       "path": "docs/ROADMAP_TO_COMPLETION.md",
@@ -507,6 +507,11 @@
       "path": "docs/evidence/integral-20261022/worker-tests.txt",
       "bytes": 4976,
       "sha256": "29f53592c39757e2be3972df4aa860740facb8a9e3c0c42cedae97562e49bf81"
+    },
+    {
+      "path": "docs/evidence/repair-20261028/access-python-diagnostics.json",
+      "bytes": 534,
+      "sha256": "515dd4f041aafeb9337a6abfd8023e6aafc831f9b8dfe1f25daa95dbb48987d0"
     },
     {
       "path": "docs/evidence/repair-20261028/audit-after.json",

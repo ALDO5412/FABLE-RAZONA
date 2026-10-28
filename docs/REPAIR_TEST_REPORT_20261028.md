@@ -113,3 +113,19 @@ Google y la actualización segura del refresh token. Las herramientas conectadas
 no proporcionan un flujo de consentimiento del cliente FABLE ni exportan refresh
 tokens del conector Drive. No se puede reemplazar el grant rechazado por una clave
 inventada o por credenciales del conector. No se certifica integración remota.
+
+## Continuación sin dependencia de Google
+
+Commit 72fef9967b2691738d5ee49e2eda29f3b4643df5: modo diagnostics_only del workflow,
+job separado sin token Cloudflare ni credenciales Google. Instalación con lock,
+typecheck y suite local 119/119 PASS (diagnostics-tests.txt y diagnostics-typecheck.txt).
+Dry-run frontal staging PASS, sin deploy. CI Node 22 40668946888 PASS.
+Se reutiliza el helper firmado; no se sustituye por una comprobación de salud.
+
+Run remoto 40668968744, job 122750602020: Access PASS, Python FAIL con
+PYTHON_VERIFY_HTTP_401; job deploy SKIPPED. Google/Drive/service binding NOT_TESTED.
+Artefacto 12807636647 descargado y verificado, digest
+9e705819e23de4cf2769ae5fdcf1e606073cce1ce993bee1f3976d06b8acb5eb.
+Recibo: access-python-diagnostics.json. El nuevo fallo es autenticación de transporte,
+sin inferir que se conoce el secreto desplegado o que su firma haya sido evaluada.
+Procedimiento de investigación: ACCESS_PYTHON_DIAGNOSTICS.md. Sin certificación FASE 4.

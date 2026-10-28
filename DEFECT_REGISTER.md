@@ -46,3 +46,11 @@ Actualización de preparación remota 2026-10-26: workflow manual con inyección
 job 122746982676, commit f411285, GOOGLE_REFRESH_HTTP_400_INVALID_GRANT.
 Artefacto 12807730006 descargado y validado; sin bootstrap ni despliegue.
 D05/D06/D07 y E2E siguen abiertos; no se emitió un refresh token nuevo.
+
+Continuación 2026-10-28: diagnóstico independiente 40668968744, commit 72fef99,
+Access PASS; Python FAIL `PYTHON_VERIFY_HTTP_401`, después de health HTTP 200.
+Artefacto 12807636647 verificado. El 401 acredita rechazo de transporte, no su causa
+configuracional concreta. D06 sigue abierto y la firma remota NOT_TESTED.
+Google no fue invocado, deploy SKIPPED. CI 40668946888 PASS y suite local 119 PASS.
+No hay acceso administrativo Render conectado; conexión ofrecida mediante el
+directorio. Ver docs/ACCESS_PYTHON_DIAGNOSTICS.md antes de cambiar claves.

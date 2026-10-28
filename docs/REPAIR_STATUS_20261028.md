@@ -92,3 +92,11 @@ Actualización tras nueva autorización expresa de refresh: tercer run 406678963
 Recibo del artefacto 12807730006 verificado y conservado como
 `docs/evidence/repair-20261028/remote-refresh-attempt3.json`. No hubo bootstrap
 ni despliegues. El consentimiento OAuth autenticado en Google sigue pendiente.
+
+Continuación técnica: commit 72fef99 añade diagnóstico Access/Python sin Google
+ni despliegue. Suite local ampliada: 119 PASS. CI Node 22 40668946888: PASS.
+Diagnóstico remoto 40668968744: Access PASS, Python FAIL por PYTHON_VERIFY_HTTP_401;
+deploy SKIPPED. El rechazo de transporte Python es un segundo bloqueo independiente
+del grant Google. Recibo verificado y límites en ACCESS_PYTHON_DIAGNOSTICS.md.
+Render está disponible como plugin, pero no conectado; se ofreció conexión para
+inspeccionar el servicio sin pedir claves por chat. D06 integrado sigue abierto.

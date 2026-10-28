@@ -34,5 +34,33 @@ saneado durante siete días. No habilita expedientes ni cierra D06 integrado.
 Pruebas locales: configuración sin credenciales Google/Cloudflare; corte antes
 de Python si falla Access; rechazo de contexto/version/policy incorrectos;
 omisión de mensajes sensibles. El resto de la suite comprueba la firma real y
-el protocolo del mismo helper de preflight. Evidencia de la ejecución remota se
-añadirá solamente después de consultar su resultado y recibo.
+el protocolo del mismo helper de preflight.
+
+## Ejecución remota verificada — 2026-10-28
+
+Run: https://github.com/ALDO5412/FABLE-RAZONA/actions/runs/40668968744
+Commit: 72fef9967b2691738d5ee49e2eda29f3b4643df5. Job diagnose: 122750602020.
+Job deploy: SKIPPED. Access: PASS. Python: FAIL, `PYTHON_VERIFY_HTTP_401`.
+La sonda de salud devolvió HTTP 200 antes de la petición autenticada; la salud
+no acredita firma ni versión del servicio. Google/Drive/service binding: NOT_TESTED.
+
+Artefacto 12807636647 (544 bytes), digest ZIP comprobado:
+`9e705819e23de4cf2769ae5fdcf1e606073cce1ce993bee1f3976d06b8acb5eb`.
+Se verificaron la única entrada, identidad del run y SHA del commit. Copia saneada:
+`docs/evidence/repair-20261028/access-python-diagnostics.json`.
+
+El 401 identifica un rechazo de autenticación de transporte. En el servidor de
+este repositorio, ese estado corresponde a D06_TRANSPORT_TOKEN ausente/corto o
+distinto del Bearer recibido; no prueba por sí solo qué configuración o versión
+está ejecutando el host remoto, ni descarta una respuesta de un intermediario.
+No se ha alcanzado el control de firma D06; su resultado sigue NOT_TESTED.
+
+Siguiente comprobación: inspeccionar en Render el servicio y endpoint configurados,
+la revisión desplegada y la vinculación segura de D06_TRANSPORT_TOKEN con GitHub;
+mantener D06_SIGNING_KEY, políticas y autenticación. Corregir únicamente una
+discrepancia acreditada y repetir este diagnóstico antes del E2E. No rotar claves
+a ciegas ni insertar un token conocido públicamente.
+
+Se encontró Render en el directorio de plugins, pero no está instalado/conectado
+en esta sesión. Se ofreció su conexión para inspección administrativa; ello no
+equivale a tener acceso a la cuenta. OAuth Google sigue siendo otro bloqueo.
