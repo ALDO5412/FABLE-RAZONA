@@ -6,7 +6,7 @@
     "Git-ignored/generated files",
     "Git history"
   ],
-  "file_count": 203,
+  "file_count": 209,
   "files": [
     {
       "path": ".env.example",
@@ -45,8 +45,8 @@
     },
     {
       "path": "DEFECT_REGISTER.md",
-      "bytes": 6900,
-      "sha256": "3dc3e09050c1afcbe26f9e8abc4d9a1b0659fac2e5d02972a93b84125ecbaebb"
+      "bytes": 7317,
+      "sha256": "39f2ea692dc3e197c2cad3875a74c1b557fa984a3a9ee8587c8cdf6e0f60cf72"
     },
     {
       "path": "FINAL_ACCEPTANCE.md",
@@ -189,6 +189,11 @@
       "sha256": "e55831e8000bc7a1fc77219b6324e18e953cbd3dcca1812b71e20ffe2ec90c2e"
     },
     {
+      "path": "docs/D07_WRITE_INTENT_HARDENING.md",
+      "bytes": 3921,
+      "sha256": "55e56485811a65bbd21093aecaa0eae6a6c861ff7b645bdc99bc0a3d69b9743b"
+    },
+    {
       "path": "docs/D08_VERSION_MATRIX.md",
       "bytes": 20932,
       "sha256": "8140e463a591ed48bbe0485eb8db5960f272f59b16483719b5e86dbbe9e43c50"
@@ -315,18 +320,18 @@
     },
     {
       "path": "docs/REPAIR_STATUS_20261028.md",
-      "bytes": 7139,
-      "sha256": "d624e74b7cb8d154f61b391f50c4ab1fdc60353669491750db1f54001b764a36"
+      "bytes": 7684,
+      "sha256": "1650e56577795267fe2506a528f48924d2d966f0bf3a5a6e36ce2dbd20e0f409"
     },
     {
       "path": "docs/REPAIR_TEST_REPORT_20261028.md",
-      "bytes": 8666,
-      "sha256": "dcc3a64bb70f233f0afa453acdc33ad67657a516005a2cf094cbe0472e2a1ba1"
+      "bytes": 9480,
+      "sha256": "56b79ef5fe4cc4fbc30d7f4d1b85dc93fc76774c5abfbea2d6e99ce6b9e4df59"
     },
     {
       "path": "docs/RESUME_CHECKLIST.md",
-      "bytes": 4244,
-      "sha256": "842e5ce3f046d2f30ad10402806195ae8a60e43bb4d42ad1621cf7e232464367"
+      "bytes": 4415,
+      "sha256": "151c3af9bdc72ea549487afb4b8ec660e9f6139cb32611570debe808dc60a6a0"
     },
     {
       "path": "docs/ROADMAP_TO_COMPLETION.md",
@@ -599,6 +604,31 @@
       "sha256": "e7f3a997e2df4f8086df58063801ff29cc3654703c2418c187721aeedc054a71"
     },
     {
+      "path": "docs/evidence/repair-20261028/write-intent-before.txt",
+      "bytes": 3093,
+      "sha256": "a46fc6a5606f0ac06fe21ef72cd98bc6546b96f2331fd6b9bf837898e8e21af5"
+    },
+    {
+      "path": "docs/evidence/repair-20261028/write-intent-dryrun.txt",
+      "bytes": 1529,
+      "sha256": "52db77ba25bcc4b400c819d81a384fe1579afbdcd1fa583887b2ea640604e924"
+    },
+    {
+      "path": "docs/evidence/repair-20261028/write-intent-npm-ci.txt",
+      "bytes": 25,
+      "sha256": "ae259122688c6b0d5cdda1ab1e413c12deda2a0464692fddcedf827e5f8da9dc"
+    },
+    {
+      "path": "docs/evidence/repair-20261028/write-intent-tests.txt",
+      "bytes": 12197,
+      "sha256": "80f149af70a6b58f2be61dcbf48583751f20f7b663307bb0164cb701a51abf16"
+    },
+    {
+      "path": "docs/evidence/repair-20261028/write-intent-typecheck.txt",
+      "bytes": 381,
+      "sha256": "44bfba78b1e9194fb8e5d5072a55fddb8373da4a8e8e389d18925af3cee6f963"
+    },
+    {
       "path": "docs/evidence/repair-compile.txt",
       "bytes": 1231,
       "sha256": "d2bc605799b1ece06892609248a6488c543d30ae115a8b55d313e478736c187e"
@@ -840,8 +870,8 @@
     },
     {
       "path": "src/d07-google-drive.mjs",
-      "bytes": 13520,
-      "sha256": "518e71a7dc0a143942aa0a3fe892495ca47679c49f37d9255887cb990f293ee5"
+      "bytes": 14550,
+      "sha256": "f78b70d7d77f9ac3479236e99952578e2b433f55c3e6f5f71c80884fb0d292ac"
     },
     {
       "path": "src/d07-memory.ts",
@@ -935,8 +965,8 @@
     },
     {
       "path": "tests/d07-google-drive.test.mjs",
-      "bytes": 5257,
-      "sha256": "062c0c0bd015efe3101ac44f9b967e7d471e43715070a25672ec32e4cc73315e"
+      "bytes": 9008,
+      "sha256": "07940e85d60ce34d4f62df8cbb676734f733b9f5b973f82fa6f11adc5270cd1c"
     },
     {
       "path": "tests/fixtures/d06-python-host.mjs",
@@ -1707,7 +1737,12 @@
     ],
     [
       "docs/evidence/repair-20261028/diagnostics-typecheck.txt",
-      "docs/evidence/repair-20261028/typecheck.txt"
+      "docs/evidence/repair-20261028/typecheck.txt",
+      "docs/evidence/repair-20261028/write-intent-typecheck.txt"
+    ],
+    [
+      "docs/evidence/repair-20261028/npm-ci.txt",
+      "docs/evidence/repair-20261028/write-intent-npm-ci.txt"
     ]
   ]
 }

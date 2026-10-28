@@ -108,3 +108,11 @@ conservando el workflow reparado; los árboles antes/después son idénticos
 (`c84dbe3b4e2e6f7d496b8e494cd4cc5f4384bedc`). main no se modificó ni se
 fusionó el PR. Respaldo previo verificado: before-main-sync.bundle, junto al
 respaldo inicial. CI 40669601687 PASS sobre f384809, mismo árbol de código.
+
+Revisión adicional de recuperación: defecto D18 reproducido y corregido. El estado
+previsto completo se autentica antes de CAS con intención HMAC separada del recibo;
+la conciliación rechaza contenido y hashes manipulados conjuntamente. Operaciones
+antiguas completas siguen siendo compatibles; pendientes sin intención autenticada
+requieren conciliación externa. npm ci, typecheck y suite ampliada 124 PASS;
+dry-run frontal staging PASS. Sin deploy ni validación remota de D18.
+Detalles y compatibilidad: D07_WRITE_INTENT_HARDENING.md.

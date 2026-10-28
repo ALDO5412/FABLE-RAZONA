@@ -87,6 +87,16 @@ export class GoogleDriveMemoryStorage {
     const signature = Uint8Array.from(receipt.signature.match(/../g), n => parseInt(n, 16));
     if (!await crypto.subtle.verify('HMAC', this.receiptKey, signature, utf8(json(receipt.payload)))) fail('INVALID_RECEIPT');
   }
+  intentPayload(state) {
+    // Authenticate the complete intended state before CAS. A mutable Doc ledger
+    // must never supply its own integrity evidence during missing-receipt recovery.
+    const last = state.operations.at(-1);
+    const {intent_signature, ...unsignedOperation} = last;
+    const {case_id, state_id, file_id, tab_id} = this.binding;
+    return {purpose: 'FABLE_D07_WRITE_INTENT_V1', case_id, state_id, file_id, tab_id,
+      actor_sub: last.actor_sub,
+      state: {...state, operations: [...state.operations.slice(0, -1), unsignedOperation]}};
+  }
   async snapshot() {
     const b = this.binding;
     const meta = await this.transport.metadata(b.file_id);
@@ -152,6 +162,11 @@ export class GoogleDriveMemoryStorage {
         snapshot.state.logical_revision !== op.logical_revision ||
         await digest(json(snapshot.state.content)) !== op.content_sha256 ||
         await digest(json(preserved(snapshot.state))) !== op.preserved_fields_sha256) fail('RECONCILIATION_REQUIRED');
+    // Legacy completed operations remain readable through their signed receipts.
+    // A legacy pending operation lacks a trusted write intent: quarantine it.
+    if (!op.intent_signature) fail('RECONCILIATION_REQUIRED');
+    try { await this.verify({payload: this.intentPayload(snapshot.state), signature: op.intent_signature}); }
+    catch { fail('INVALID_WRITE_INTENT'); }
     const receipt = await this.sign({schema_version: 2, storage_kind: 'GOOGLE_DRIVE', ...this.binding, ...op,
       native_revision_after: snapshot.native_revision, saved_at: op.saved_at,
       readback_at: snapshot.readback_at, snapshot_sha256: snapshot.snapshot_sha256,
@@ -186,6 +201,7 @@ export class GoogleDriveMemoryStorage {
       native_revision_before: before.native_revision, content_sha256: await digest(contentText), saved_at: this.now()};
     const next = {...before.state, content: JSON.parse(contentText), logical_revision: op.logical_revision,
       updated_at: op.saved_at, operations: [...before.state.operations, op]};
+    op.intent_signature = (await this.sign(this.intentPayload(next))).signature;
     const text = json(next);
     if (utf8(text).length > 262144) fail('LEDGER_FULL', 413);
     // Docs offsets count UTF-16 code units; preserve the document's final newline.

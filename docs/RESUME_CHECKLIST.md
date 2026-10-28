@@ -55,6 +55,8 @@ gh workflow run staging-deploy.yml --repo ALDO5412/FABLE-RAZONA \
 El ensayo D13 usa clones desechables; revisar sus límites antes de ejecutarlo
 (FASE6_SECURITY_AND_REMOTE_TESTS.md). No equivale a restaurar el vault OAuth,
 DO o Drive completos. No rotar D07_RECEIPT_KEY sin plan de compatibilidad.
+Los pendientes antiguos sin intent_signature requieren conciliación con evidencia
+externa; nunca emitirles un recibo automáticamente. Ver D07_WRITE_INTENT_HARDENING.md.
 Ante fallo de código/configuración, corregir y probar antes de reintentar, máximo
 tres intentos; no repetir creación ambigua de Doc ni cambiar operation_id para
 ocultar incertidumbre. Conservar recibos y errores exactos saneados.

@@ -14,6 +14,7 @@ sin ejecutar, sin promoción ni revisión independiente simulada.
 | D15 | undici transitivo vulnerable; npm audit 1 high y 2 moderate | Resuelto en lock: Wrangler 4.154.0 + tipos compatibles; audit 0 y 116 pruebas PASS. |
 | D16 | Bootstrap sustituía vault sin respaldo previo | Implementado y probado localmente: ciphertext preservado en KV y lectura obligatoria antes de sustituir. Remoto NOT_TESTED; no cerrado como operación remota. |
 | D17 | Fallo de preflight sin artefacto de error saneado | Resuelto: step reports probados localmente y capturados en run 40666578033; artefacto 12806267790 descargado, digest e identidad verificados. No equivale a resolver OAuth ni a certificar E2E. |
+| D18 | Recuperación de recibo pendiente podía certificar contenido/ledger manipulados conjuntamente tras CAS | Reproducido con fixture TEST; intención HMAC del estado completo antes de CAS y verificación previa a emitir recibo. Recibos antiguos completos compatibles; pendientes sin firma requieren conciliación. Suite local 124 PASS, remoto NOT_TESTED; no cierra D07. Ver docs/D07_WRITE_INTENT_HARDENING.md. |
 
 # Registro único de defectos
 | ID | Gravedad | Inicial | Reparación / evidencia | Final / riesgo residual |

@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {GoogleDriveMemoryStorage, GoogleDriveTransport, DriveStorageError} from '../src/d07-google-drive.mjs';
 
 import {MockGoogle,binding} from './fixtures/google-drive-api.mjs';
@@ -73,4 +74,68 @@ test('partial native content and changed preserved fields on recovery are reject
   g.state.preserve='external edit';
   await assert.rejects(g.provider().write(request()),code('RECONCILIATION_REQUIRED'));
   assert.equal(g.receipts.size,0);assert.equal(g.writes,1);
+});
+
+test('pending receipt cannot attest content and ledger hashes edited together after a lost CAS reply',async()=>{
+  const g=new MockGoogle();g.afterCasTimeout=true;
+  await assert.rejects(g.provider().write(request()),code('GOOGLE_RESULT_UNKNOWN'));
+  g.state.content={value:'synthetic: tampered after commit'};
+  g.state.operations[0].content_sha256=createHash('sha256').update(JSON.stringify(g.state.content)).digest('hex');
+  await assert.rejects(g.provider().write(request()),code('INVALID_WRITE_INTENT'));
+  assert.equal(g.receipts.size,0);assert.equal(g.writes,1);
+});
+
+test('pending receipt authenticates preserved fields, actor, timestamps and the full ledger',async()=>{
+  const sha=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const edits=[
+    state=>{state.preserve='synthetic: changed';
+      const {content,operations,logical_revision,updated_at,...fields}=state;
+      state.operations[0].preserved_fields_sha256=sha(fields);},
+    state=>{state.operations[0].actor_sub='synthetic: forged actor';},
+    state=>{state.updated_at='synthetic: forged time';},
+    state=>{state.operations[0].saved_at='synthetic: forged time';},
+    state=>{state.operations[0].extra='synthetic: untrusted ledger field';},
+  ];
+  for(const edit of edits){
+    const g=new MockGoogle();g.afterCasTimeout=true;
+    await assert.rejects(g.provider().write(request()),code('GOOGLE_RESULT_UNKNOWN'));
+    edit(g.state);
+    await assert.rejects(g.provider().write(request()),code('INVALID_WRITE_INTENT'));
+    assert.equal(g.receipts.size,0);assert.equal(g.writes,1);
+  }
+});
+
+test('unsigned legacy pending writes are quarantined instead of silently certified',async()=>{
+  const g=new MockGoogle();g.afterCasTimeout=true;
+  await assert.rejects(g.provider().write(request()),code('GOOGLE_RESULT_UNKNOWN'));
+  delete g.state.operations[0].intent_signature;
+  await assert.rejects(g.provider().write(request()),code('RECONCILIATION_REQUIRED'));
+  assert.equal(g.receipts.size,0);assert.equal(g.writes,1);
+});
+
+test('legacy completed operations keep their trusted receipts and accept subsequent signed writes',async()=>{
+  const g=new MockGoogle(),provider=g.provider();
+  const first=await provider.write(request());
+  // Simulate a legacy writer with the same trusted test key, before intent signatures existed.
+  delete g.state.operations[0].intent_signature;
+  const {intent_signature,...payload}=first.payload;
+  payload.snapshot_sha256=(await provider.snapshot()).snapshot_sha256;
+  const legacyReceipt=await provider.sign(payload);
+  g.receipts.set(first.payload.receipt_file_id,legacyReceipt);
+  assert.equal((await g.provider().read()).state.content.value,'🦊');
+  assert.deepEqual(await g.provider().write(request()),legacyReceipt);
+  await g.provider().write(request('op2',1,{value:2}));
+  assert.equal((await g.provider().read()).state.content.value,2);
+  assert.equal(g.writes,2);
+});
+
+test('write intent uses a separate signature domain and is bound to its Drive file',async()=>{
+  const g=new MockGoogle();g.afterCasTimeout=true;
+  await assert.rejects(g.provider().write(request()),code('GOOGLE_RESULT_UNKNOWN'));
+  const provider=g.provider();
+  const snapshot=await provider.snapshot(),signature=g.state.operations[0].intent_signature;
+  await provider.verify({payload:provider.intentPayload(snapshot.state),signature});
+  const foreign=g.provider({binding:{...binding,file_id:'other-doc'}});
+  await assert.rejects(foreign.verify({payload:foreign.intentPayload(snapshot.state),signature}),code('INVALID_RECEIPT'));
+  await assert.rejects(provider.verify({payload:{...provider.intentPayload(snapshot.state),purpose:'PASS_READBACK'},signature}),code('INVALID_RECEIPT'));
 });

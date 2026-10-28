@@ -137,3 +137,17 @@ probado. Se comparó git write-tree con HEAD^{tree} antes de confirmar: ambos
 `c84dbe3b4e2e6f7d496b8e494cd4cc5f4384bedc`. No cambió ningún byte del árbol
 de trabajo por esa sincronización; no se repitieron pruebas locales idénticas.
 main y la condición de PR en borrador se mantienen; sin fusión del PR.
+
+## Reparación adicional D18: intención autenticada antes de CAS
+
+Regresión reproducida antes del cambio: edición conjunta de contenido y su hash
+después de CAS con respuesta perdida podía recibir PASS_READBACK al reintentar.
+La prueba falló con Missing expected rejection (write-intent-before.txt).
+Ahora la intención HMAC autentica el estado completo antes de CAS y se verifica
+antes de crear un recibo pendiente. Incluye pruebas adversarias, compatibilidad
+de recibos completos anteriores y cuarentena de pendientes sin firma.
+
+npm ci y typecheck PASS. Suite total 124/124 PASS, sin skips
+(write-intent-tests.txt). Dry-run frontal staging PASS; no hubo deploy
+(write-intent-dryrun.txt). Detalles en D07_WRITE_INTENT_HARDENING.md.
+Se conservan los bloqueos remotos y D07 sigue abierto como integración.
