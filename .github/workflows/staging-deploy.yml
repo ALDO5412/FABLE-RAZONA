@@ -2,8 +2,12 @@ name: Staging Deploy
 on:
   workflow_dispatch:
     inputs:
+      diagnostics_only:
+        description: 'Solo Access/Python: sin Google, almacenamiento, secretos ni deploy; maintenance=DIAGNOSTICS_ONLY'
+        default: false
+        type: boolean
       maintenance:
-        description: 'Escribe STAGING_ONLY tras pausar clientes de staging'
+        description: 'STAGING_ONLY tras pausar clientes; DIAGNOSTICS_ONLY para diagnóstico sin deploy'
         required: true
         type: string
       rotate_receipt_key:
@@ -32,8 +36,41 @@ concurrency:
   group: fable-staging-deploy
   cancel-in-progress: false
 jobs:
+  diagnose:
+    if: github.ref == 'refs/heads/integration/staging-deploy' && inputs.diagnostics_only
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Confirm read-only diagnostic mode
+        env:
+          MAINTENANCE: ${{ inputs.maintenance }}
+        run: test "$MAINTENANCE" = DIAGNOSTICS_ONLY
+      - run: npm ci --no-audit --no-fund
+      - name: Verify Access and signed Python context without Google or deployment
+        env:
+          STAGING_ACCESS_JWT: ${{ secrets.STAGING_ACCESS_JWT }}
+          D06_SIGNING_KEY: ${{ secrets.D06_SIGNING_KEY }}
+          D06_TRANSPORT_TOKEN: ${{ secrets.D06_TRANSPORT_TOKEN }}
+          PYTHON_VERIFIER_URL: ${{ secrets.PYTHON_VERIFIER_URL }}
+          REMOTE_PUBLIC_DIR: ${{ runner.temp }}/fable-diagnostics
+        run: node scripts/diagnose-staging.js --execute
+      - name: Upload sanitized diagnostic only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fable-staging-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fable-diagnostics/access-python-diagnostics.json
+          if-no-files-found: warn
+          retention-days: 7
   deploy:
-    if: github.ref == 'refs/heads/integration/staging-deploy'
+    if: github.ref == 'refs/heads/integration/staging-deploy' && !inputs.diagnostics_only
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:

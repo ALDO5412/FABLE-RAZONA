@@ -107,6 +107,12 @@ El workflow no relaja Access ni el timeout del Bridge. Render debe estar Live; u
 
 ### Respaldo de vault y evidencia de fallos
 
+Para comprobar Access y Python sin repetir OAuth ni ejecutar deploy, usar
+`diagnostics_only=true` y `maintenance=DIAGNOSTICS_ONLY`.
+Procedimiento y límites: [ACCESS_PYTHON_DIAGNOSTICS.md](ACCESS_PYTHON_DIAGNOSTICS.md).
+Este modo no crea Docs, no modifica vault ni inyecta secretos. El modo de
+despliegue permanece por defecto con diagnostics_only=false y todos sus gates.
+
 Antes de reemplazar una conexión existente, el bootstrap conserva su ciphertext en
 el mismo KV privado de staging bajo `google-connection-backup-TEST-ACTIONS-<run_id>-<attempt>`
 y verifica la lectura. Si el respaldo falla o ya existe, no sustituye la conexión activa.

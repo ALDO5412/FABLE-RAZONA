@@ -18,6 +18,7 @@ para evitar un hash circular. Describe el árbol final de trabajo; no certifica 
 | Memoria de proyecto | src/project-memory.ts | Reglas versionadas de solo lectura; memoria real de expedientes deshabilitada. |
 | Bundle Dashboard | scripts/dashboard-entry.ts → deploy/worker.js | Generación por npm run build:dashboard; deriva del Worker base, no del frontal Drive v2. |
 | Administración TEST | scripts/test-remote-*.js; backup-restore-remote.js | Configuraciones fijadas a staging; flags y autorización antes de mutar. |
+| Diagnóstico remoto sin deploy | scripts/diagnose-staging.js; job diagnose | Access + Python firmado; sin Google, token Cloudflare, almacenamiento ni deploy. No acredita service binding del Worker. |
 | Pruebas | tests/; plugin-candidate/tests/ | Fixtures sintéticos separados del runtime; navegador local con TLS de prueba. |
 | CI | .github/workflows/ | Validación, evidencia y dispatch manual staging; sin producción automática. |
 | Historial / jurídico | docs/; docs/evidence/; plugin-candidate/history/ | Preservados; índice vigente en README y REPAIR_STATUS. |

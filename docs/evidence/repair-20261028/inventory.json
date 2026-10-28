@@ -6,7 +6,7 @@
     "Git-ignored/generated files",
     "Git history"
   ],
-  "file_count": 196,
+  "file_count": 201,
   "files": [
     {
       "path": ".env.example",
@@ -25,8 +25,8 @@
     },
     {
       "path": ".github/workflows/staging-deploy.yml",
-      "bytes": 6424,
-      "sha256": "84d714427d7e44a00275c87e941d9424933e4cdd00c846b1c387cfaefb6a973b"
+      "bytes": 8049,
+      "sha256": "6ae75689ea4c4a0a361c815ff3107357b74cc7d27f17831a0188b2b9681804c2"
     },
     {
       "path": ".github/workflows/validate.yml",
@@ -139,6 +139,11 @@
       "sha256": "038e0b027d975a11bd8f73912f29167aaf1040d97acc6b45e4c41b3a98ce52e3"
     },
     {
+      "path": "docs/ACCESS_PYTHON_DIAGNOSTICS.md",
+      "bytes": 2202,
+      "sha256": "66d8b98c47ec3601d2e11df4ba3e19e488888782d099eab47dae8c31da34c3b8"
+    },
+    {
       "path": "docs/ACCREDITATION_20261022.md",
       "bytes": 3497,
       "sha256": "bba9fd5792c94aaeac1d193c7403067769647008903f504fdf5e5043b46f58c7"
@@ -160,8 +165,8 @@
     },
     {
       "path": "docs/COMPONENT_INVENTORY.md",
-      "bytes": 2940,
-      "sha256": "c7a9bb46484b96f464f0df330a1e095261c0423a62986ac94e0721baff6f12ec"
+      "bytes": 3142,
+      "sha256": "80b8a73d7dc75cab40128498bfa8b7720d2bac6c523795e89bd906a62aef3f98"
     },
     {
       "path": "docs/D05_DEPLOYMENT_GUIDE.md",
@@ -250,8 +255,8 @@
     },
     {
       "path": "docs/GITHUB_STAGING_RUNBOOK.md",
-      "bytes": 13124,
-      "sha256": "b844d875dd87e56ea3e5dc1db6ad4e21286a0c9223d326b4e74486f6a594a15a"
+      "bytes": 13498,
+      "sha256": "912fa079da98ca2f4da431ee24cf6092a5b0d075377212a0362d4ec7223d00db"
     },
     {
       "path": "docs/GOOGLE_DRIVE_SETUP.md",
@@ -519,6 +524,16 @@
       "sha256": "3c6410704c70762fdcb4382596013f74af756f3ffc345e0ff8a09860f40d5fa2"
     },
     {
+      "path": "docs/evidence/repair-20261028/diagnostics-tests.txt",
+      "bytes": 11685,
+      "sha256": "740571d07d5e75f359ef50dd093254589b0f6c86d7f123f102c789572d1f62cc"
+    },
+    {
+      "path": "docs/evidence/repair-20261028/diagnostics-typecheck.txt",
+      "bytes": 381,
+      "sha256": "44bfba78b1e9194fb8e5d5072a55fddb8373da4a8e8e389d18925af3cee6f963"
+    },
+    {
       "path": "docs/evidence/repair-20261028/dry-bridge.txt",
       "bytes": 2236,
       "sha256": "323b90b65499caf3ee18682e91056a23459fbb26f30f7ff3976efe0d8ca08b8c"
@@ -759,6 +774,11 @@
       "sha256": "e25b507eac0d0b4cbd6c9df5122cacc776d986993809184716314cbc5bb09fc9"
     },
     {
+      "path": "scripts/diagnose-staging.js",
+      "bytes": 3539,
+      "sha256": "651f69c31601b668bcb2a86ed6a659eb2b8d987d877ee8201c8239eb08b087c7"
+    },
+    {
       "path": "scripts/issue_d06.js",
       "bytes": 2119,
       "sha256": "2dd66a49f0afd9a24ac5b65a4452a7daf8b78ee3c59d1cf62105f10376664ec6"
@@ -947,6 +967,11 @@
       "path": "tests/remote-drive-actions.test.mjs",
       "bytes": 13068,
       "sha256": "48ee1029a83748df4d08c8d43f453c16d4180a41bf4e033a4406c2dd81cf7ecc"
+    },
+    {
+      "path": "tests/staging-diagnostics.test.mjs",
+      "bytes": 2999,
+      "sha256": "b4268d007cc256e72756af1dd87fd343b80d1ef07cfbb9f9e308e38154f233cb"
     },
     {
       "path": "tests/staging-integration.test.mjs",
@@ -1669,6 +1694,10 @@
     [
       "docs/evidence/integral-20261022/recovery.txt",
       "docs/evidence/repair-20261028/recovery.txt"
+    ],
+    [
+      "docs/evidence/repair-20261028/diagnostics-typecheck.txt",
+      "docs/evidence/repair-20261028/typecheck.txt"
     ]
   ]
 }
