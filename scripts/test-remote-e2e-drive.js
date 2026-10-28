@@ -112,10 +112,11 @@ export function docSnapshot(doc,binding){
  }
  check(text.endsWith("\n"),"DOC_INCOMPLETE");return {text,revision:doc.revisionId};
 }
-async function cf(c,path,init={},fetcher=fetch){
+async function cf(c,path,init={},fetcher=fetch,{missing=false}={}){
  check(path.startsWith("/storage/kv/namespaces/"+STAGING_KV+"/values/"),"KV_TARGET");
  const r=await fetcher("https://api.cloudflare.com/client/v4/accounts/"+ACCOUNT+path,{...init,redirect:"manual",
   signal:AbortSignal.timeout(30000),headers:{authorization:"Bearer "+c.CLOUDFLARE_API_TOKEN,...init.headers}});
+ if(missing&&r.status===404)return null;
  check(r.ok,"KV_HTTP_"+r.status);return r;
 }
 export async function prepare(c,{actor,runId,privateDir,publicDir,bootstrap=false,fetcher=fetch}){
@@ -146,6 +147,17 @@ export async function prepare(c,{actor,runId,privateDir,publicDir,bootstrap=fals
   const sealed=await sealGoogleConnection({refresh_token:c.GOOGLE_REFRESH_TOKEN,email:"aldofloresp@gmail.com",
    access_sub:actor,connectedAt:new Date().toISOString()},c.GOOGLE_CLIENT_SECRET);
   const path="/storage/kv/namespaces/"+STAGING_KV+"/values/google-connection";
+  // Preserve the previous encrypted connection before replacing a valid vault.
+  // The backup stays in the same private staging namespace, never in artifacts.
+  const previous=await cf(c,path,{},fetcher,{missing:true});
+  if(previous){
+   const encrypted=await previous.text();
+   check(encrypted.length>0&&Buffer.byteLength(encrypted)<=65536,"VAULT_BACKUP_INVALID");
+   const backup=path+"-backup-"+runId;
+   check(await cf(c,backup,{},fetcher,{missing:true})===null,"VAULT_BACKUP_ALREADY_EXISTS");
+   await cf(c,backup,{method:"PUT",headers:{"content-type":"text/plain"},body:encrypted},fetcher);
+   check(await (await cf(c,backup,{},fetcher)).text()===encrypted,"VAULT_BACKUP_READBACK");
+  }
   await cf(c,path,{method:"PUT",headers:{"content-type":"text/plain"},body:sealed},fetcher);
   const readback=await (await cf(c,path,{},fetcher)).text();check(readback===sealed,"VAULT_READBACK");
  }
@@ -232,6 +244,17 @@ export async function exerciseDrive(c,binding,{fetcher=fetch,waiter=wait}={}){
   separate_human_logins:"NOT_TESTED",other_identity:"NOT_TESTED",recovery:"NOT_TESTED",readyForCases:false,
   commit:process.env.GITHUB_SHA||null,observed_at:new Date().toISOString()};
 }
+export async function stepReport({mode,error,env=process.env}={}){
+ if(!env.REMOTE_PUBLIC_DIR)return;
+ check(["--preflight","--prepare","--configure-secrets","--execute"].includes(mode),"INVALID_STEP");
+ const codes=/^(?:MISSING_[A-Z_]+|INVALID_[A-Z_]+|ACCESS_[A-Z_]+|GOOGLE_[A-Z_0-9]+|PYTHON_[A-Z_0-9]+|VAULT_[A-Z_0-9]+|MAINTENANCE_NOT_CONFIRMED|REMOTE_STEP_FAILED_NO_PASS)$/;
+ const code=error instanceof RemoteError&&codes.test(error.code)?error.code:"REMOTE_STEP_FAILED_NO_PASS";
+ const report={status:error?"FAIL":"PASS",step:mode,run_id:env.GITHUB_RUN_ID||null,
+  run_attempt:env.GITHUB_RUN_ATTEMPT||null,commit:env.GITHUB_SHA||null,observed_at:new Date().toISOString(),
+  ...(error?{error:code}:{}),readyForCases:false};
+ await mkdir(env.REMOTE_PUBLIC_DIR,{recursive:true});
+ await writeFile(resolve(env.REMOTE_PUBLIC_DIR,"step-"+mode.slice(2)+".json"),json(report),{mode:0o600,flag:"wx"});
+}
 async function main(){
  const args=new Set(process.argv.slice(2)),mode=["--preflight","--prepare","--configure-secrets","--execute"].find(a=>args.has(a));
  if(!mode){console.log("PLAN ONLY: TEST staging; use documented GitHub Actions inputs. No network or mutation.");return;}
@@ -259,6 +282,11 @@ async function main(){
  await writeFile(resolve(process.env.REMOTE_PUBLIC_DIR,"drive-e2e.json"),json(report),{mode:0o600,flag:"wx"});
  console.log("PASS: remote TEST Drive E2E and independent receipt/snapshot verification.");
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{
- console.error(e instanceof RemoteError?e.code:"REMOTE_STEP_FAILED_NO_PASS");process.exitCode=1;
-});
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ const mode=["--preflight","--prepare","--configure-secrets","--execute"].find(a=>process.argv.includes(a));
+ try{await main();if(mode)await stepReport({mode});}
+ catch(e){
+  console.error(e instanceof RemoteError?e.code:"REMOTE_STEP_FAILED_NO_PASS");process.exitCode=1;
+  try{if(mode)await stepReport({mode,error:e});}catch{console.error("STEP_REPORT_UNAVAILABLE");}
+ }
+}

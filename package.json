@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build:dashboard": "esbuild scripts/dashboard-entry.ts --bundle --format=esm --platform=browser --target=es2022 --outfile=deploy/worker.js",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "check": "tsc --noEmit && tsc --project d06-bridge-worker/tsconfig.json --noEmit && tsc --project d07-storage-worker/tsconfig.json --noEmit",
@@ -13,9 +14,9 @@
     "jose": "^5.10.0"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261019.1",
+    "@cloudflare/workers-types": "5.20261028.1",
     "esbuild": "0.28.2",
     "typescript": "^5.8.3",
-    "wrangler": "4.151.3"
+    "wrangler": "4.154.0"
   }
 }

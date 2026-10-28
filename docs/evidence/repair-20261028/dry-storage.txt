@@ -1,0 +1,44 @@
+▲ [WARNING] Proxy environment variables detected. We'll use your proxy for fetch requests.
+
+
+
+ ⛅️ wrangler 4.154.0
+────────────────────
+▲ [WARNING] Processing wrangler.staging.toml configuration:
+
+  
+    - "env.d07_storage" environment configuration
+      - The following vars exist at the top level, but not on "env.d07_storage.vars".
+        This is probably not what you want, since "vars" configuration is not inherited by environments.
+        Please add these vars to "env.d07_storage.vars":
+        - D07_STORAGE_KIND
+        - D07_DRIVE_POLICY
+        - GOOGLE_OAUTH_ORIGIN
+        - ENABLE_SYNTHETIC_TESTS
+        - ACCESS_TEAM_DOMAIN
+        - ACCESS_AUD
+      - There is a kv_namespaces binding with name "FABLE_AUTH_KV" at the top level, but not on "env.d07_storage".
+        This is not what you probably want, since "kv_namespaces" configuration is not inherited by environments.
+        Please add a binding for "FABLE_AUTH_KV" to "env.d07_storage.kv_namespaces.bindings".
+      - There is a d1_databases binding with name "FABLE_DB" at the top level, but not on "env.d07_storage".
+        This is not what you probably want, since "d1_databases" configuration is not inherited by environments.
+        Please add a binding for "FABLE_DB" to "env.d07_storage.d1_databases.bindings".
+      - There is a services binding with name "D06_VERIFIER" at the top level, but not on "env.d07_storage".
+        This is not what you probably want, since "services" configuration is not inherited by environments.
+        Please add a binding for "D06_VERIFIER" to "env.d07_storage.services.bindings".
+      - There is a services binding with name "D07_STORAGE" at the top level, but not on "env.d07_storage".
+        This is not what you probably want, since "services" configuration is not inherited by environments.
+        Please add a binding for "D07_STORAGE" to "env.d07_storage.services.bindings".
+
+
+Total Upload: 8.19 KiB / gzip: 2.65 KiB
+Your Worker has access to the following bindings:
+Binding                                 Resource            
+env.D07_OBJECTS (D07StorageObject)      Durable Object      
+
+--dry-run: exiting now.
+npm notice
+npm notice New major version of npm available! 11.9.0 -> 12.2.1
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.1
+npm notice To update run: npm install -g npm@12.2.1
+npm notice

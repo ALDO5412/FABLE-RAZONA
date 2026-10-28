@@ -7,6 +7,8 @@ node_modules/
 .test-build/
 dist/
 *.log
+__pycache__/
+*.py[cod]
 
 # Private staging rehearsal exports and evidence; publish only sanitized summaries.
 work/

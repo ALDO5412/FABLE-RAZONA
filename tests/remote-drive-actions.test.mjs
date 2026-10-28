@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtemp,rm} from "node:fs/promises";
+import {mkdtemp,rm,readFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {generateKeyPair,SignJWT} from "jose";
 import {createHmac} from "node:crypto";
 import {config,human,google,preflightHost,workerSecrets,configureSecrets,prepare,exerciseDrive,verifyReceipt,
- secretNames,ORIGIN,TEAM,AUD} from "../scripts/test-remote-e2e-drive.js";
+ secretNames,ORIGIN,TEAM,AUD,stepReport,RemoteError} from "../scripts/test-remote-e2e-drive.js";
 import {issueD06 as alias} from "../scripts/issue_d06_v2.js";
 import {issueD06,canonical} from "../scripts/issue_d06.js";
 import {requestDigest} from "../src/d06-context.mjs";
@@ -19,15 +19,15 @@ values.PYTHON_VERIFIER_URL="https://synthetic-host.onrender.com/verify";
 const c=config(values),binding={case_id:"TEST-ACTIONS-1-1",state_id:"TEST-STATE",file_id:"doc1",tab_id:"t1",actor_sub:"owner"};
 const key=await crypto.subtle.importKey("raw",Buffer.from(c.D07_RECEIPT_KEY),{name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
 function googleStub(g=new MockGoogle()){
- const calls=[];let empty=false,stored;
+ const calls=[],vaults=new Map();let empty=false,stored;
  const fetcher=async(url,init={})=>{
   url=String(url);calls.push({url,init});assert.equal(init.redirect,"manual");
   if(url==="https://oauth2.googleapis.com/token")return Response.json({access_token:"synthetic-access",scope:"openid https://www.googleapis.com/auth/drive.file"});
   if(url==="https://openidconnect.googleapis.com/v1/userinfo")return Response.json({email:"aldofloresp@gmail.com",email_verified:true,sub:"google-owner"});
   if(url==="https://docs.googleapis.com/v1/documents"){empty=true;return Response.json({documentId:"doc1"});}
   if(url.includes("api.cloudflare.com")){
-   if(init.method==="PUT"){stored=init.body;return Response.json({success:true});}
-   return new Response(stored);
+   if(init.method==="PUT"){vaults.set(url,init.body);stored=init.body;return Response.json({success:true});}
+   return vaults.has(url)?new Response(vaults.get(url)):new Response("",{status:404});
   }
   if(empty&&url.includes("/documents/doc1?")){
    return Response.json({documentId:"doc1",revisionId:"r1",tabs:[{tabProperties:{tabId:"t1"},documentTab:{body:{content:[
@@ -101,6 +101,38 @@ test("TEST Doc bootstrap uses native CAS and encrypted vault; duplicate preparat
   const count=mock.calls.filter(x=>x.url==="https://docs.googleapis.com/v1/documents").length;
   await assert.rejects(prepare(c,{actor:"owner",runId:binding.case_id,privateDir:dir,fetcher:mock.fetcher}),/FIXTURE_ALREADY_PREPARED/);
   assert.equal(mock.calls.filter(x=>x.url==="https://docs.googleapis.com/v1/documents").length,count);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+test("vault replacement preserves and verifies the old ciphertext before changing the active connection",async()=>{
+ for(const brokenBackup of [false,true]){
+  const dir=await mkdtemp(join(tmpdir(),"fable-vault-backup-")),mock=googleStub(),events=[];
+  const original="synthetic-encrypted-old-vault";let active=original,backup;
+  const fetcher=async(url,init={})=>{
+   if(!String(url).includes("api.cloudflare.com"))return mock.fetcher(url,init);
+   const isBackup=String(url).includes("google-connection-backup-");
+   events.push([isBackup?"backup":"active",init.method||"GET"]);
+   if(init.method==="PUT"){if(isBackup)backup=init.body;else active=init.body;return Response.json({success:true});}
+   if(isBackup)return backup===undefined?new Response("",{status:404}):new Response(brokenBackup?"corrupted":backup);
+   return new Response(active);
+  };
+  try{
+   const work=prepare(c,{actor:"owner",runId:binding.case_id,privateDir:dir,bootstrap:true,fetcher});
+   if(brokenBackup){await assert.rejects(work,/VAULT_BACKUP_READBACK/);assert.equal(active,original);}
+   else{await work;assert.equal(backup,original);assert.notEqual(active,original);
+    assert.ok(events.findIndex(x=>x[0]==="backup"&&x[1]==="PUT")<events.findIndex(x=>x[0]==="active"&&x[1]==="PUT"));}
+  }finally{await rm(dir,{recursive:true,force:true});}
+ }
+});
+test("step evidence records safe failure, run and commit without serializing provider messages",async()=>{
+ const dir=await mkdtemp(join(tmpdir(),"fable-step-report-"));
+ const env={REMOTE_PUBLIC_DIR:dir,GITHUB_RUN_ID:"123",GITHUB_RUN_ATTEMPT:"1",GITHUB_SHA:"synthetic-sha"};
+ try{
+  await stepReport({mode:"--preflight",env,error:new RemoteError("GOOGLE_REFRESH_HTTP_400_INVALID_GRANT")});
+  const report=JSON.parse(await readFile(join(dir,"step-preflight.json"),"utf8"));
+  assert.equal(report.status,"FAIL");assert.equal(report.error,"GOOGLE_REFRESH_HTTP_400_INVALID_GRANT");assert.equal(report.run_id,"123");
+  await stepReport({mode:"--prepare",env,error:new Error("private-provider-token")});
+  assert.ok(!(await readFile(join(dir,"step-prepare.json"),"utf8")).includes("private-provider-token"));
+  await assert.rejects(stepReport({mode:"../../escape",env}),/INVALID_STEP/);
  }finally{await rm(dir,{recursive:true,force:true});}
 });
 function e2e(corrupt=false){

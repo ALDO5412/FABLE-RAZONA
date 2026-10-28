@@ -1343,7 +1343,11 @@ function memoryStatus() {
 // src/google-drive.js
 var GD_RELEASE = "2026-10-20.6";
 var GD_ORIGIN = "https://fable-razona.aldofloresp.workers.dev";
-var GD_CALLBACK = GD_ORIGIN + "/oauth/google/callback";
+function gdOrigin(env) {
+  const origin = env.GOOGLE_OAUTH_ORIGIN || GD_ORIGIN;
+  if (![GD_ORIGIN, "https://fable-razona-staging.aldofloresp.workers.dev"].includes(origin)) throw Error("INVALID_OAUTH_ORIGIN");
+  return origin;
+}
 var GD_SCOPE = "https://www.googleapis.com/auth/drive.file";
 var GD_OWNER = "aldofloresp@gmail.com";
 var GD_COOKIE = "__Host-fable_google_oauth";
@@ -1380,7 +1384,7 @@ async function gdForm(action, label, notice, env, fields = "") {
 }
 async function gdValidateForm(request, env, action) {
   const origin = request.headers.get("origin");
-  if (origin && origin !== "null" && origin !== GD_ORIGIN || request.headers.get("sec-fetch-site") === "cross-site")
+  if (origin && origin !== "null" && origin !== gdOrigin(env) || request.headers.get("sec-fetch-site") === "cross-site")
     return { status: 403, error: "ORIGIN_MISMATCH" };
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/x-www-form-urlencoded"))
     return { status: 400, error: "FORM_REQUIRED" };
@@ -1562,11 +1566,12 @@ function inspectCaseState(document, expected) {
     evidenceValidation: "NOT_EXECUTED"
   };
 }
-async function handleGoogleDrive(request, env) {
+async function handleGoogleDrive(request, env, principalSub = void 0) {
+  const GD_ORIGIN2 = gdOrigin(env), GD_CALLBACK = GD_ORIGIN2 + "/oauth/google/callback";
   let stage = "REQUEST";
   const url = new URL(request.url);
   let reviewFields;
-  if (url.origin !== GD_ORIGIN) return gdJson({ ok: false, error: "WRONG_ORIGIN" }, 400);
+  if (url.origin !== GD_ORIGIN2) return gdJson({ ok: false, error: "WRONG_ORIGIN" }, 400);
   if (url.pathname === "/api/drive/diagnostics" && request.method === "GET") {
     return gdJson({ ok: true, configuration: {
       clientIdPresent: Boolean(env.GOOGLE_CLIENT_ID),
@@ -1580,7 +1585,7 @@ async function handleGoogleDrive(request, env) {
       stage = "FORM_VALIDATION";
       const failure = await gdValidateForm(request, env, url.pathname);
       if (failure?.fields) reviewFields = failure.fields;
-      if (failure?.error) return gdJson({ ok: false, error: failure.error, notice: "Abre de nuevo la pantalla de conexi\xF3n y pulsa su bot\xF3n.", retry: GD_ORIGIN + (url.pathname === "/api/drive/test" ? "/api/drive/test" : "/oauth/google/start") }, failure.status);
+      if (failure?.error) return gdJson({ ok: false, error: failure.error, notice: "Abre de nuevo la pantalla de conexi\xF3n y pulsa su bot\xF3n.", retry: GD_ORIGIN2 + (url.pathname === "/api/drive/test" ? "/api/drive/test" : "/oauth/google/start") }, failure.status);
     }
     if (url.pathname === "/oauth/google/start" && request.method === "GET") {
       stage = "FORM_RENDER";
@@ -1594,7 +1599,7 @@ async function handleGoogleDrive(request, env) {
     if (url.pathname === "/oauth/google/start" && request.method === "POST") {
       const state = gdRandom(), verifier = gdRandom();
       stage = "OAUTH_STATE_SAVE";
-      await gdPut(env, "oauth-state:" + state, { verifier, createdAt: Date.now() }, { expirationTtl: 600 });
+      await gdPut(env, "oauth-state:" + state, { verifier, access_sub: principalSub, createdAt: Date.now() }, { expirationTtl: 600 });
       const challenge = gdB64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
       const destination = new URL("https://accounts.google.com/o/oauth2/v2/auth");
       destination.search = new URLSearchParams({
@@ -1621,7 +1626,7 @@ async function handleGoogleDrive(request, env) {
       if (!state || !/^[A-Za-z0-9_-]{43}$/.test(state) || cookie !== state) return gdJson({ ok: false, error: "INVALID_OAUTH_STATE" }, 400, gdClear);
       stage = "OAUTH_STATE_READ";
       const pending = await gdGet(env, "oauth-state:" + state);
-      if (!pending || Date.now() - pending.createdAt > 6e5 || Date.now() < pending.createdAt) return gdJson({ ok: false, error: "EXPIRED_OAUTH_STATE" }, 400, gdClear);
+      if (!pending || pending.access_sub !== principalSub || Date.now() - pending.createdAt > 6e5 || Date.now() < pending.createdAt) return gdJson({ ok: false, error: "EXPIRED_OAUTH_STATE" }, 400, gdClear);
       stage = "OAUTH_STATE_CONSUME";
       await env.FABLE_AUTH_KV.delete("oauth-state:" + state);
       if (url.searchParams.has("error")) return gdJson({ ok: false, error: "CONSENT_NOT_GRANTED" }, 400, gdClear);
@@ -1635,13 +1640,13 @@ async function handleGoogleDrive(request, env) {
         return gdJson({ ok: false, error: "UNEXPECTED_DRIVE_SCOPE" }, 400, gdClear);
       if (typeof token.refresh_token !== "string" || !token.refresh_token) return gdJson({ ok: false, error: "OFFLINE_CONSENT_REQUIRED" }, 400, gdClear);
       stage = "VAULT_SAVE";
-      await gdPut(env, "google-connection", { refresh_token: token.refresh_token, email, connectedAt: (/* @__PURE__ */ new Date()).toISOString() });
-      return new Response(null, { status: 303, headers: { ...gdHeaders, ...gdClear, location: GD_ORIGIN + "/api/drive" } });
+      await gdPut(env, "google-connection", { refresh_token: token.refresh_token, email, access_sub: principalSub, connectedAt: (/* @__PURE__ */ new Date()).toISOString() });
+      return new Response(null, { status: 303, headers: { ...gdHeaders, ...gdClear, location: GD_ORIGIN2 + "/api/drive" } });
     }
     if (url.pathname === "/api/drive" && request.method === "GET") {
       stage = "VAULT_READ";
       const connection = await gdGet(env, "google-connection");
-      if (!connection) return gdJson({ ok: true, connected: false, status: "CONSENT_REQUIRED", start: GD_ORIGIN + "/oauth/google/start", readyForCases: false });
+      if (!connection) return gdJson({ ok: true, connected: false, status: "CONSENT_REQUIRED", start: GD_ORIGIN2 + "/oauth/google/start", readyForCases: false });
       stage = "TOKEN_REFRESH";
       await gdRefresh(env, connection);
       return gdJson({
@@ -1652,7 +1657,7 @@ async function handleGoogleDrive(request, env) {
         scope: GD_SCOPE,
         connectedAt: connection.connectedAt,
         storageTest: "NOT_EXECUTED_BY_STATUS",
-        test: GD_ORIGIN + "/api/drive/test",
+        test: GD_ORIGIN2 + "/api/drive/test",
         readyForCases: false,
         caseMemoryEnabled: false,
         conversationHistoryEnabled: false
@@ -1792,7 +1797,7 @@ async function handleGoogleDrive(request, env) {
       reason,
       ...Number.isInteger(error?.googleHttpStatus) ? { googleHttpStatus: error.googleHttpStatus } : {},
       notice: messages[reason] || "Fall\xF3 el paso indicado. No se mostraron credenciales ni se reintentaron escrituras.",
-      retry: GD_ORIGIN + "/oauth/google/start",
+      retry: GD_ORIGIN2 + "/oauth/google/start",
       readyForCases: false
     }, 502, gdClear);
   }
@@ -1822,7 +1827,7 @@ async function sha256(payload) {
   const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload)));
   return Array.from(bytes).map((x) => x.toString(16).padStart(2, "0")).join("");
 }
-async function syntheticMemory(request, env) {
+async function syntheticMemory(request, env, actor_sub = "SYSTEM_TEST") {
   if (env.ENABLE_SYNTHETIC_TESTS !== "true") return json({ ok: false, error: "DISABLED" }, 503);
   if (!env.FABLE_DB) return json({ ok: false, error: "D1_BINDING_MISSING" }, 503);
   const url = new URL(request.url);
@@ -1860,11 +1865,148 @@ async function syntheticMemory(request, env) {
   const checksum = await sha256(payload);
   const existing = await env.FABLE_DB.prepare("SELECT case_id FROM cases WHERE case_id=? AND status='synthetic'").bind(key).first();
   if (!existing) return json({ ok: false, error: "CASE_NOT_FOUND" }, 404);
-  let result;
-  if (body.expected_version === 0) result = await env.FABLE_DB.prepare("INSERT OR IGNORE INTO case_states(case_id,state_id,version,payload_json,payload_sha256) VALUES(?,?,1,?,?)").bind(key, state, payload, checksum).run();
-  else result = await env.FABLE_DB.prepare("UPDATE case_states SET version=?,payload_json=?,payload_sha256=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE case_id=? AND state_id=? AND version=?").bind(next, payload, checksum, key, state, body.expected_version).run();
-  if (!result.meta.changes) return json({ ok: false, error: "VERSION_CONFLICT" }, 409);
-  return json({ ok: true, case_id: key, state_id: state, version: next });
+  if (typeof body.operation_id !== "string" || !/^TEST-[A-Za-z0-9_-]{8,100}$/.test(body.operation_id)) return json({ ok: false, error: "OPERATION_ID_REQUIRED" }, 400);
+  const operation = body.operation_id;
+  const fingerprint = await sha256(JSON.stringify([actor_sub, key, state, body.expected_version, payload]));
+  const receipt = JSON.stringify({ ok: true, operation_id: operation, actor_sub, case_id: key, state_id: state, version: next, payload_sha256: checksum });
+  try {
+    await env.FABLE_DB.prepare("INSERT INTO synthetic_operations(operation_id,case_id,state_id,expected_version,request_sha256,payload_json,payload_sha256,result_json,actor_sub) SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM synthetic_operations WHERE operation_id=?)").bind(operation, key, state, body.expected_version, fingerprint, payload, checksum, receipt, actor_sub, operation).run();
+    const saved = await env.FABLE_DB.prepare("SELECT request_sha256,result_json FROM synthetic_operations WHERE operation_id=?").bind(operation).first();
+    if (!saved) return json({ ok: false, error: "RECEIPT_MISSING" }, 503);
+    if (saved.request_sha256 !== fingerprint) return json({ ok: false, error: "OPERATION_ID_REUSED" }, 409);
+    return new Response(saved.result_json, { status: 200, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  } catch (error) {
+    const message2 = String(error);
+    if (message2.includes("VERSION_CONFLICT")) return json({ ok: false, error: "VERSION_CONFLICT" }, 409);
+    if (message2.includes("CASE_NOT_FOUND")) return json({ ok: false, error: "CASE_NOT_FOUND" }, 404);
+    return json({ ok: false, error: "STORAGE_FAILURE" }, 503);
+  }
+}
+
+// src/d06-context.mjs
+var D06_POLICY_VERSION = "4.3.2-rc.1";
+var D06_POLICY_SHA256 = "59e8c6ad3c771dcc3ee48737b78827435e300f3d752a0f8952d910f2a2dce647";
+var D06_VERIFIER_VERSION = "d06-2";
+var D06_CONTEXT_VERSION = "D06_REQUEST_CONTEXT_V2";
+var D06_EXCLUDED_HEADERS = Object.freeze([
+  "x-fable-verification",
+  "forwarded",
+  "via",
+  "host",
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+  "content-length",
+  "accept",
+  "accept-language",
+  "accept-encoding",
+  "user-agent",
+  "sec-fetch-mode",
+  "cdn-loop",
+  "true-client-ip",
+  "x-real-ip",
+  "x-request-id",
+  "traceparent",
+  "tracestate"
+]);
+function excludedHeader(name) {
+  const n = name.toLowerCase();
+  return n.startsWith("cf-") || n.startsWith("x-forwarded-") || D06_EXCLUDED_HEADERS.includes(n);
+}
+var encoder2 = new TextEncoder();
+async function digest(bytes) {
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function requestDigest(request) {
+  const entries = [];
+  request.headers.forEach((value, name) => {
+    if (!excludedHeader(name)) entries.push([name.toLowerCase(), value]);
+  });
+  entries.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  const reader = request.clone().body?.getReader(), chunks = [];
+  let length = 0;
+  if (reader) for (; ; ) {
+    const part = await reader.read();
+    if (part.done) break;
+    length += part.value.length;
+    if (length > 1048576) {
+      void reader.cancel();
+      throw Error("BODY_LIMIT");
+    }
+    chunks.push(part.value);
+  }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return digest(encoder2.encode(JSON.stringify([D06_CONTEXT_VERSION, request.method, request.url, entries, await digest(bytes)])));
+}
+
+// src/d06-mediation.ts
+var D06_TIMEOUT_MS = 2e3;
+async function mediate(request, env, principalSub) {
+  const deny = () => Response.json({ ok: false, error: "D06_VERIFICATION_DENIED" }, { status: 403, headers: { "cache-control": "no-store" } });
+  const token = request.headers.get("x-fable-verification");
+  if (!token || token.length > 262144 || !env.D06_VERIFIER) return deny();
+  const controller = new AbortController();
+  let timer;
+  try {
+    const check = async () => {
+      const request_sha256 = await requestDigest(request);
+      const nonce = crypto.randomUUID();
+      const context = {
+        request_sha256,
+        principal_sub: principalSub,
+        nonce,
+        policy_version: D06_POLICY_VERSION,
+        policy_sha256: D06_POLICY_SHA256,
+        verifier_version: D06_VERIFIER_VERSION
+      };
+      const response = await env.D06_VERIFIER.fetch(new Request("https://d06.internal/verify", {
+        method: "POST",
+        redirect: "manual",
+        signal: controller.signal,
+        headers: { "content-type": "application/json", ...env.D06_BRIDGE_TOKEN ? { authorization: "Bearer " + env.D06_BRIDGE_TOKEN } : {} },
+        body: JSON.stringify({ token, ...context })
+      }));
+      if (response.status !== 200) return false;
+      const reader = response.body?.getReader();
+      if (!reader) return false;
+      let text = "", size = 0;
+      const decoder2 = new TextDecoder();
+      for (; ; ) {
+        const p = await reader.read();
+        if (p.done) break;
+        size += p.value.length;
+        if (size > 8192) {
+          await reader.cancel();
+          return false;
+        }
+        text += decoder2.decode(p.value, { stream: true });
+      }
+      text += decoder2.decode();
+      const result = JSON.parse(text);
+      return result?.status === "PASS" && Object.entries(context).every(([key, value]) => result[key] === value);
+    };
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        resolve(false);
+      }, D06_TIMEOUT_MS);
+    });
+    return await Promise.race([check(), timeout]) ? null : deny();
+  } catch {
+    return deny();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // src/index.ts
@@ -1884,30 +2026,34 @@ function config(env) {
   if (!domain || !audience || !/^[a-zA-Z0-9.-]+\.cloudflareaccess\.com$/.test(domain)) return null;
   return { domain, audience };
 }
-async function authorize(request, env) {
+async function authorizePrincipal(request, env) {
   const c = config(env);
-  if (!c) return false;
+  if (!c) return null;
   const token = request.headers.get("cf-access-jwt-assertion");
-  if (!token) return false;
+  if (!token) return null;
   try {
     const issuer = `https://${c.domain}`;
     const keys = createRemoteJWKSet(new URL(`${issuer}/cdn-cgi/access/certs`));
-    const verified = await jwtVerify(token, keys, { issuer, audience: c.audience, algorithms: ["RS256"] });
-    return typeof verified.payload.sub === "string" && verified.payload.sub.length > 0 && typeof verified.payload.email === "string" && verified.payload.email.trim().toLowerCase() === "aldofloresp@gmail.com";
+    const verified = await jwtVerify(token, keys, { issuer, audience: c.audience, algorithms: ["RS256"], requiredClaims: ["sub", "email", "exp"] });
+    const allowed = typeof verified.payload.sub === "string" && verified.payload.sub.length > 0 && typeof verified.payload.email === "string" && verified.payload.email.trim().toLowerCase() === "aldofloresp@gmail.com";
+    return allowed ? { sub: verified.payload.sub, email: verified.payload.email } : null;
   } catch {
-    return false;
+    return null;
   }
 }
 var src_default = {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/healthz" && request.method === "GET") return json2({ ok: true });
-    if (!await authorize(request, env)) return json2({ ok: false, error: "UNAUTHORIZED" }, 401);
+    const principal = await authorizePrincipal(request, env);
+    if (!principal) return json2({ ok: false, error: "UNAUTHORIZED" }, 401);
+    const mediationFailure = await mediate(request, env, principal.sub);
+    if (mediationFailure) return mediationFailure;
     if (url.pathname.startsWith("/oauth/google/") || url.pathname === "/api/drive" || url.pathname.startsWith("/api/drive/")) {
-      return handleGoogleDrive(request, env);
+      return handleGoogleDrive(request, env, principal.sub);
     }
     if (url.pathname === "/api/tests/synthetic-memory") {
-      return syntheticMemory(request, env);
+      return syntheticMemory(request, env, principal.sub);
     }
     if (url.pathname === "/api/diagnostics/d1" && request.method === "GET") {
       const diagnosis = await d1Diagnostics(env);

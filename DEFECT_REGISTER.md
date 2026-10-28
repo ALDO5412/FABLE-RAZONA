@@ -1,5 +1,20 @@
 Fecha: 22-10-2026. Alcance: candidato sintético local. RELEASE_STATUS=VALIDATION_PENDING. Sin modificación de producción, maestros Drive ni plugin publicado.
 
+Actualización vigente 2026-10-28: [estado y pendientes](docs/REPAIR_STATUS_20261028.md),
+[pruebas](docs/REPAIR_TEST_REPORT_20261028.md), [limpieza](docs/CLEANUP_REPORT_20261028.md).
+Las filas D01–D13 siguientes conservan su estado histórico y no acreditan cierre remoto.
+Run 40663935244 (base 4b1df6686b28aa3509bfb7c040db3f9d23840244): preflight FAIL
+`GOOGLE_REFRESH_HTTP_400_INVALID_GRANT`; despliegues, bootstrap y E2E SKIPPED.
+D01/D02/D05/D06/D07/D13 permanecen abiertos en remoto. D08/D11/D12: estrategia preparada,
+sin ejecutar, sin promoción ni revisión independiente simulada.
+
+| ID nuevo | Defecto observado | Resultado de reparación |
+|---|---|---|
+| D14 | Bundle Dashboard atrasado: sin requiredClaims exp ni mediación D06 actual | Resuelto en artefacto local versionado: regeneración, prueba JWT firmada y D06; CI comprueba sincronización. No afirma deploy remoto. |
+| D15 | undici transitivo vulnerable; npm audit 1 high y 2 moderate | Resuelto en lock: Wrangler 4.154.0 + tipos compatibles; audit 0 y 116 pruebas PASS. |
+| D16 | Bootstrap sustituía vault sin respaldo previo | Implementado y probado localmente: ciphertext preservado en KV y lectura obligatoria antes de sustituir. Remoto NOT_TESTED; no cerrado como operación remota. |
+| D17 | Fallo de preflight sin artefacto de error saneado | Implementado y probado: step reports con run/commit/código cerrado, allowlist de artefactos. Captura en Actions pendiente de ejecución del código actualizado. |
+
 # Registro único de defectos
 | ID | Gravedad | Inicial | Reparación / evidencia | Final / riesgo residual |
 |---|---|---|---|---|

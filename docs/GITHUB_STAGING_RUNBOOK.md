@@ -105,6 +105,21 @@ La continuidad ensayada son peticiones HTTP separadas bajo la misma sesión huma
 
 El workflow no relaja Access ni el timeout del Bridge. Render debe estar Live; un fallo en preflight detiene el despliegue. No reintentes automáticamente un POST ambiguo cambiando operation_id ni repitas a ciegas una creación de Doc fallida.
 
+### Respaldo de vault y evidencia de fallos
+
+Antes de reemplazar una conexión existente, el bootstrap conserva su ciphertext en
+el mismo KV privado de staging bajo `google-connection-backup-TEST-ACTIONS-<run_id>-<attempt>`
+y verifica la lectura. Si el respaldo falla o ya existe, no sustituye la conexión activa.
+El respaldo no expira ni se publica como artefacto. Su restauración requiere acceso
+administrativo autorizado, clientes pausados, copia del ciphertext sobre `google-connection`
+y lectura posterior; nunca pegar ni descifrar valores en logs. Conservar también la
+versión de `GOOGLE_CLIENT_SECRET` necesaria para descifrarlo; no rotarla durante esta operación.
+
+Los archivos `step-*.json` registran resultado, commit, run/attempt y códigos de error
+de lista cerrada, sin mensajes del proveedor ni credenciales. Un preflight PASS no
+certifica el E2E. La ausencia de reporte significa NOT_TESTED o fallo de captura;
+consultar el estado de cada step de Actions.
+
 ## 7. Leer los resultados
 
 En la ejecución → **Summary → Artifacts**, descarga **fable-staging-results-...**:

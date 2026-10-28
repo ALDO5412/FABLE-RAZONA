@@ -1,5 +1,10 @@
-# Preparación de entorno aislado — NO desplegado
-Fecha: 2026-10-21. Rama de trabajo: fix/auditoria-p0.
+# Preparación de entorno aislado
+Actualizado: 2026-10-28. Rama: integration/staging-deploy.
+
+Configuración ejecutable única: `wrangler.staging.toml`. Procedimiento vigente:
+`docs/GITHUB_STAGING_RUNBOOK.md`. La plantilla anterior de `config/` se retiró
+por divergencia de entrypoint y ausencia de bindings D06/D07; sigue recuperable
+en el commit `4b1df6686b28aa3509bfb7c040db3f9d23840244`.
 
 Objetivo: probar infraestructura de FABLE RAZONA con fixtures sintéticos, antes de cualquier tratamiento de expedientes administrativos reales.
 
@@ -9,14 +14,12 @@ Objetivo: probar infraestructura de FABLE RAZONA con fixtures sintéticos, antes
 - KV independiente: `fable-razona-staging-auth` (no reutilizar namespace de producción).
 - Cloudflare Access: aplicación y política independientes y cerradas; validar identidad firmado, cuenta permitida y denegación cruzada.
 - Google Drive: usar sólo fixtures de prueba; no conectar al Drive canónico ni subir antecedentes reales.
-- Secretos en Cloudflare Secrets, jamás GitHub; DeepSeek desactivado.
+- Secretos exclusivamente en almacenes cifrados GitHub Actions / Cloudflare; nunca en archivos versionados. DeepSeek desactivado.
 - Variable ENABLE_SYNTHETIC_TESTS = false por defecto; sólo activar temporalmente en staging para pruebas autorizadas, desactivar al terminar.
 
-La plantilla `config/wrangler.staging.example.toml` no contiene IDs, políticas ni secretos reales y NO debe ejecutarse sin completar comprobaciones.
-
 ## Estado real
-[V] Diseño y plantilla documentados en GitHub.
-[ND] Recursos staging aún no creados; esta conexión de GitHub no administra la cuenta Cloudflare.
+[V] Configuración staging separada en Git; esto no prueba el estado actual de los recursos remotos.
+[V] Run 40663935244 detenido por `GOOGLE_REFRESH_HTTP_400_INVALID_GRANT`, antes de mutaciones y despliegues.
 [ND] No se han corrido ensayos D1/KV end-to-end en staging ni test de restauración.
 [ND] No existe autorización formal para expedientes reales.
 NO APTO para expedientes reales hasta cerrar docs/evidence/GO_LIVE_GATES.md y firmar docs/ACCEPTANCE.md.

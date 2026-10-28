@@ -80,6 +80,12 @@ jobs:
           fi
       - run: npm ci --no-audit --no-fund
       - run: npm run check
+      - name: Check dashboard bundle matches current source
+        run: |
+          npm run build:dashboard
+          git diff --exit-code -- deploy/worker.js
+      - name: Audit locked dependencies
+        run: npm audit --audit-level=high
       - run: npm test
       - name: Compile three staging Workers without deployment
         run: |
@@ -128,6 +134,10 @@ jobs:
             work/remote-public/d1.json
             work/remote-public/recovery.json
             work/remote-public/fixture.json
+            work/remote-public/step-preflight.json
+            work/remote-public/step-prepare.json
+            work/remote-public/step-configure-secrets.json
+            work/remote-public/step-execute.json
           if-no-files-found: ignore
           retention-days: 7
       - name: Remove private runner files

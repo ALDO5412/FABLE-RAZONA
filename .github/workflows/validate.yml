@@ -1,7 +1,7 @@
 name: Validación técnica FABLE RAZONA
 on:
   push:
-    branches: [main]
+    branches: [main, integration/staging-deploy]
   pull_request:
 permissions:
   contents: read
@@ -16,6 +16,12 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run check
+      - name: Check dashboard bundle matches current source
+        run: |
+          npm run build:dashboard
+          git diff --exit-code -- deploy/worker.js
+      - name: Audit locked dependencies
+        run: npm audit --audit-level=high
       - run: npm test
       - name: Validate offline recovery and migration rollback
         run: python3 scripts/verify-recovery.py
