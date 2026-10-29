@@ -2,6 +2,10 @@ name: Staging Deploy
 on:
   workflow_dispatch:
     inputs:
+      d1_schema_only:
+        description: 'Solo lectura del esquema D1 staging; sin fixtures ni deploy; maintenance=D1_SCHEMA_ONLY'
+        default: false
+        type: boolean
       diagnostics_only:
         description: 'Solo Access/Python: sin Google, almacenamiento, secretos ni deploy; maintenance=DIAGNOSTICS_ONLY'
         default: false
@@ -40,8 +44,29 @@ concurrency:
   group: fable-staging-deploy
   cancel-in-progress: false
 jobs:
+  d1_schema:
+    if: github.ref == 'refs/heads/integration/staging-deploy' && inputs.d1_schema_only
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Confirm read-only D1 schema mode
+        env:
+          MAINTENANCE: ${{ inputs.maintenance }}
+        run: test "$MAINTENANCE" = D1_SCHEMA_ONLY
+      - run: npm ci --no-audit --no-fund
+      - name: Inspect only pinned staging D1 schema
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/diagnose-staging-d1.js --execute
   diagnose:
-    if: github.ref == 'refs/heads/integration/staging-deploy' && inputs.diagnostics_only
+    if: github.ref == 'refs/heads/integration/staging-deploy' && inputs.diagnostics_only && !inputs.d1_schema_only
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -74,7 +99,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
   preflight:
-    if: github.ref == 'refs/heads/integration/staging-deploy' && inputs.preflight_only && !inputs.diagnostics_only
+    if: github.ref == 'refs/heads/integration/staging-deploy' && inputs.preflight_only && !inputs.diagnostics_only && !inputs.d1_schema_only
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -122,7 +147,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
   deploy:
-    if: github.ref == 'refs/heads/integration/staging-deploy' && !inputs.diagnostics_only && !inputs.preflight_only
+    if: github.ref == 'refs/heads/integration/staging-deploy' && !inputs.diagnostics_only && !inputs.preflight_only && !inputs.d1_schema_only
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
