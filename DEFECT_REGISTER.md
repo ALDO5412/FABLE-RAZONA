@@ -1,11 +1,11 @@
-Fecha: 22-10-2026. Alcance: candidato sintético local. RELEASE_STATUS=VALIDATION_PENDING. Sin modificación de producción, maestros Drive ni plugin publicado.
+Actualización vigente: 29-10-2026. Alcance: integración remota de staging TEST; D01/D02/D07/D13 Validado Remotamente con límites en [certificación FASE 4](docs/FASE4_INTEGRATION_CERTIFIED.md). RELEASE_STATUS=VALIDATION_PENDING. Sin modificación de producción, maestros Drive ni plugin publicado.
 
-Actualización vigente 2026-10-28: [estado y pendientes](docs/REPAIR_STATUS_20261028.md),
+Antecedentes de reparación 2026-10-28: [estado y pendientes](docs/REPAIR_STATUS_20261028.md),
 [pruebas](docs/REPAIR_TEST_REPORT_20261028.md), [limpieza](docs/CLEANUP_REPORT_20261028.md).
-Las filas D01–D13 siguientes conservan su estado histórico y no acreditan cierre remoto.
+Las actualizaciones históricas siguientes se conservan para trazabilidad. El cierre remoto vigente de D01, D02, D07 y D13 se documenta en la certificación FASE 4 de 2026-10-29; los demás defectos no cambian de estado.
 Run 40663935244 (base 4b1df6686b28aa3509bfb7c040db3f9d23840244): preflight FAIL
 `GOOGLE_REFRESH_HTTP_400_INVALID_GRANT`; despliegues, bootstrap y E2E SKIPPED.
-D01/D02/D05/D06/D07/D13 permanecen abiertos en remoto. D08/D11/D12: estrategia preparada,
+En aquella ejecución D01/D02/D05/D06/D07/D13 permanecían abiertos en remoto. D08/D11/D12: estrategia preparada,
 sin ejecutar, sin promoción ni revisión independiente simulada.
 
 | ID nuevo | Defecto observado | Resultado de reparación |
@@ -19,19 +19,19 @@ sin ejecutar, sin promoción ni revisión independiente simulada.
 # Registro único de defectos
 | ID | Gravedad | Inicial | Reparación / evidencia | Final / riesgo residual |
 |---|---|---|---|---|
-| D01 | P1 | Sin idempotencia durable | 0005 + handler real; scripts/test-remote-d1.js: replay, operation_id y CAS; tres intentos de arranque exit 1 | Implementado localmente / Pendiente por error MISSING_CLOUDFLARE_API_TOKEN; remoto NOT_TESTED |
-| D02 | P1 | INSERT fraccional y REPLACE | Guardas SQL; scripts/test-remote-d1.js: INSERT/revisión/REPLACE y rollback; tres intentos de arranque exit 1 | Implementado localmente / Pendiente por error MISSING_CLOUDFLARE_API_TOKEN; remoto NOT_TESTED |
+| D01 | P1 | Sin idempotencia durable | Migración 0005 + handler syntheticMemory sobre D1 staging por REST; replay durable, operation_id y CAS. Run 40963883359/1; docs/evidence/fase4-40963883359/d1.json | Validado Remotamente — almacenamiento D1 sintético. HTTP Access/D06/KV no acreditados por este harness; ver certificación FASE 4 |
+| D02 | P1 | INSERT fraccional y REPLACE | Guardas SQL verificadas remotamente: INSERT duplicado/fraccional, REPLACE, revisión repetida y rollback. Run 40963883359/1; docs/evidence/fase4-40963883359/d1.json | Validado Remotamente — D1 staging sintético, sin cambio de estado ni auditoría ante escrituras rechazadas |
 | D03 | P1 | Auditoría modificable por DML | 0006 | [V] protegido por triggers; DDL privilegiado fuera de garantía |
 | D04 | P1 | JWT sin exp podía ser aceptado | requiredClaims exp | [V] prueba JWT firmada local; Access remoto [ND] |
 | D05 | P0 | Runtime remoto no acreditado | whoami: no autenticado | Pendiente intervención para sesión Cloudflare |
 | D06 | P0 | Verificador host no exigible | diseño de mediación SECURITY_VALIDATION | Pendiente servicio ejecutable integrado al host |
-| D07 | P0 | Memoria Worker/Drive incompleta | se mantiene deshabilitada | Pendiente adaptador y E2E remoto |
+| D07 | P0 | Memoria Worker/Drive incompleta | Frontal staging desplegado; D06 firmado, Drive Docs CAS/readback, recibo firmado, Chat A POST / Chat B GET y replay. Run 40963883359/1; docs/evidence/fase4-40963883359/drive-e2e.json | Validado Remotamente — HTTP TEST y lectura independiente Docs/recibo. Sesiones humanas separadas, otras identidades y recuperación D07 no probadas; readyForCases=false |
 | D08 | P1 | Canon/release desalineados | propuesta documental | Pendiente aprobación; originales preservados |
 | D09 | P1 | 119 archivos históricos | inventario actual y archivo: 115/115 | Discrepancia explicitada; no se afirma que falten cuatro |
 | D10 | P1 | Actor auditado SYSTEM_TRIGGER | sub del JWT propagado al ledger y trigger; prueba firmada local | [V] cerrado local; identidad Access remota pendiente |
 | D11 | P1 | Catálogos y aprobación no acreditados | sin promoción | Pendiente evidencia aprobatoria |
 | D12 | P1 | Falta revisión independiente | segunda pasada local del mismo agente | Pendiente auditor distinto |
-| D13 | P1 | Respaldo remoto no ensayado | scripts/backup-restore-remote.js; SQL completo en clon D1 y prefijo KV sintético; integridad/FK/readback local PASS; tres intentos de arranque exit 1 | Implementado localmente / Pendiente por MAINTENANCE_NOT_CONFIRMED y MISSING_CLOUDFLARE_API_TOKEN; remoto NOT_TESTED |
+| D13 | P1 | Respaldo remoto no ensayado | Exportación/restauración D1 en clon y fixture KV sintética con bytes/metadata/TTL; origen sin cambios observados. Run 40963883359/1; docs/evidence/fase4-40963883359/recovery.json | Validado Remotamente — alcance de clon D1 y prefijo KV sintético. Restauración integral OAuth/KV autenticación/Durable Object D07 NOT_TESTED |
 
 Actualización FASE 6, 2026-10-23: los scripts remotos se implementaron y probaron localmente; no se ejecutaron contra Cloudflare. D13 restaura en recursos desechables, conserva intacto el origen y no acredita restauración integral de KV de autenticación ni del Durable Object D07. La rotación efectiva de claves sigue pendiente de carga y aplicación humana. Ver docs/FASE6_SECURITY_AND_REMOTE_TESTS.md.
 
@@ -58,3 +58,18 @@ directorio. Ver docs/ACCESS_PYTHON_DIAGNOSTICS.md antes de cambiar claves.
 
 
 Actualización verificada 2026-10-29: preflight 40923031817 intento 2 PASS para Access, Python d06-2 y Google OAuth. Docs API habilitada por el titular. PR #15 integrada con CI técnica y P0 PASS corrige tab IDs reales de Docs y default inicial cero. E2E 40928339919 (7a03b8e) falla al acceder al vault KV: KV_HTTP_401; despliegues, E2E frontal, D01/D02 y D13 SKIPPED. D01/D02/D07/D13 permanecen abiertos en remoto; no se certifica integración ni se habilitan expedientes. Evidencia y límites: docs/FASE4_INTEGRATION_DIAGNOSTIC_20261029.md.
+
+## Cierre remoto FASE 4 — 2026-10-29
+
+Ejecución [40963883359, intento 1](https://github.com/ALDO5412/FABLE-RAZONA/actions/runs/40963883359),
+job deploy 123763310978, commit 1000e21674a57ec2cc83f4089e9aa8e948d400ad:
+SUCCESS. Access, Python d06-2, Google OAuth, tres despliegues staging, E2E Drive,
+D01/D02 y D13 PASS. Artefacto 12936089951 descargado y digest SHA-256 verificado;
+los informes saneados se conservan en docs/evidence/fase4-40963883359/.
+
+[Certificación y límites exactos](docs/FASE4_INTEGRATION_CERTIFIED.md).
+Esta actualización sustituye los estados históricos pendientes únicamente para
+D01, D02, D07 y D13 dentro del alcance TEST descrito. No cierra automáticamente
+D05/D06 ni los demás defectos. D13 no acredita recuperación integral de OAuth,
+KV de autenticación ni Durable Object D07. Producción no fue modificada.
+RELEASE_STATUS=VALIDATION_PENDING; PROMOTE=false; readyForCases=false.
