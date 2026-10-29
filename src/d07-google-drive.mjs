@@ -12,6 +12,8 @@ async function digest(text) {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', utf8(text))), n => n.toString(16).padStart(2, '0')).join('');
 }
 const validId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(id);
+// Docs tab IDs include dotted identifiers such as t.0; file/operation IDs remain strict.
+export const validDocsTabId = id => typeof id === 'string' && id.length <= 200 && /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(id);
 
 export class GoogleDriveTransport {
   // accessToken must refresh/revoke through the private OAuth credential store.
@@ -74,7 +76,7 @@ export class GoogleDriveMemoryStorage {
   constructor({transport, binding, receiptKey, now = () => new Date().toISOString()}) {
     // binding is resolved by trusted Access/D06/ACL code, never request JSON.
     if (!binding?.case_id?.startsWith('TEST-') || !binding?.state_id?.startsWith('TEST-') ||
-        !validId(binding.file_id) || !validId(binding.tab_id) || !binding.actor_sub || !receiptKey) fail('INVALID_TEST_BINDING', 403);
+        !validId(binding.file_id) || !validDocsTabId(binding.tab_id) || !binding.actor_sub || !receiptKey) fail('INVALID_TEST_BINDING', 403);
     this.transport = transport; this.binding = Object.freeze(Object.fromEntries(['case_id','state_id','file_id','tab_id','actor_sub'].map(field => [field,binding[field]])));
     this.receiptKey = receiptKey; this.now = now;
   }
