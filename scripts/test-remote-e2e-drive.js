@@ -166,7 +166,7 @@ export async function prepare(c,{actor,runId,privateDir,publicDir,bootstrap=fals
  return binding;
 }
 export function workerSecrets(c,binding,{rotateReceipt=false}={}){
- check(binding.case_id?.startsWith("TEST-ACTIONS-")&&validId(binding.file_id)&&validId(binding.tab_id)&&binding.actor_sub,"BINDING");
+ check(binding.case_id?.startsWith("TEST-ACTIONS-")&&validId(binding.file_id)&&validDocsTabId(binding.tab_id)&&binding.actor_sub,"BINDING");
  return {
   d06_bridge:{D06_BRIDGE_TOKEN:c.D06_BRIDGE_TOKEN,PYTHON_VERIFIER_TOKEN:c.D06_TRANSPORT_TOKEN,PYTHON_VERIFIER_URL:c.PYTHON_VERIFIER_URL},
   d07_storage:{D07_STORAGE_TOKEN:c.D07_STORAGE_TOKEN},
