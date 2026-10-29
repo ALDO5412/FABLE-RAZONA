@@ -42,8 +42,8 @@ export async function handleD07Drive(request:Request,env:DriveEnv,principalSub:s
      typeof input.state_id!=="string" || !/^TEST-[A-Za-z0-9_-]{1,150}$/.test(input.state_id))
    throw new CaseAclError("TEST_REFERENCE");
   let acl:any;
-  try{acl=JSON.parse(env.D07_CASE_ACL||"");}catch{throw new MemoryError(403,"CASE_ACCESS_DENIED");}
-  if(!Array.isArray(acl))throw new MemoryError(403,"CASE_ACCESS_DENIED");
+  try{acl=JSON.parse(env.D07_CASE_ACL||"");}catch{throw new CaseAclError("ACL_PARSE");}
+  if(!Array.isArray(acl))throw new CaseAclError("ACL_SHAPE");
   const matches=acl.filter((r:any)=>r?.case_id===input.case_id && r?.state_id===input.state_id);
   const row=matches[0];
   if(matches.length!==1)throw new CaseAclError("ACL_MATCH");
