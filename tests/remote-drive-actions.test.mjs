@@ -11,7 +11,7 @@ import {issueD06 as alias} from "../scripts/issue_d06_v2.js";
 import {issueD06,canonical} from "../scripts/issue_d06.js";
 import {requestDigest} from "../src/d06-context.mjs";
 import {MockGoogle} from "./fixtures/google-drive-api.mjs";
-import {GoogleDriveMemoryStorage,GoogleDriveTransport} from "../src/d07-google-drive.mjs";
+import {GoogleDriveMemoryStorage,GoogleDriveTransport,validDocsTabId} from "../src/d07-google-drive.mjs";
 
 const values=Object.fromEntries(secretNames.map(n=>[n,"synthetic:"+n]));
 for(const [i,n]of ["D06_BRIDGE_TOKEN","D06_TRANSPORT_TOKEN","D06_SIGNING_KEY","D07_STORAGE_TOKEN","D07_RECEIPT_KEY"].entries())values[n]=String(i+1).repeat(64);
@@ -202,4 +202,10 @@ test("real Docs dotted tab ID survives TEST bootstrap, secret binding and provid
   const receipt=await provider.write({operation_id:"TEST-DOTTED",expected_native_revision:before.native_revision,expected_logical_revision:0,content:{synthetic:true}});
   assert.equal(receipt.payload.tab_id,"t.0");assert.equal(g.writes,1);
  }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test("dotted Docs tab validation remains bounded and rejects path/query injection",()=>{
+ for(const id of ["t.0","t.synthetic_1","legacy_tab"])assert.equal(validDocsTabId(id),true);
+ for(const id of ["","t..0",".t","t.","t/0","t?x=1","t#0","t%2E0","x".repeat(201),null])assert.equal(validDocsTabId(id),false);
+ assert.throws(()=>workerSecrets(c,{...binding,file_id:"doc.1"}),/BINDING/);
 });
