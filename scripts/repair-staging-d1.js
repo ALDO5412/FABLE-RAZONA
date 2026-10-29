@@ -54,6 +54,15 @@ async function counts(client,id){
  for(const {name}of tables)result[name]=(await client.rows(id,`SELECT COUNT(*) AS n FROM ${name}`))[0].n;
  return result;
 }
+async function verifiedSnapshot(client,id){
+ return d1Snapshot({async rows(target,sql){
+  const label=sql=== 'PRAGMA foreign_key_check'?'FOREIGN_KEY_CHECK':
+   sql==='PRAGMA integrity_check'?'INTEGRITY_CHECK':sql==='PRAGMA foreign_keys'?'FOREIGN_KEY_MODE':
+   sql.includes('sqlite_master')?'SCHEMA':sql.includes('COUNT(*)')?'COUNTS':'ROWS';
+  try{return await client.rows(target,sql);}
+  catch{throw Error('D1_SNAPSHOT_QUERY_'+label+'_FAILED');}
+ }},id);
+}
 function migrationBatch(before,catalog){
  const pending=catalog.migrations.slice(before.index);
  // A schema lease is checked inside the same D1 transaction as the DDL. A changed
@@ -74,21 +83,23 @@ export async function repairStagingD1(client,{apply=false,catalog}={}){
   report.effective_migrations=catalog.migrations.slice(0,before.index).map(m=>m.name);
   report.pending_migrations=catalog.migrations.slice(before.index).map(m=>m.name);
   report.migration_history_verified=before.hasTracker;
-  if(!apply){report.status='PASS';return report;}
   // No real-case material may enter the backup/rehearsal path.
   phase='SYNTHETIC_GUARD';
   const unsafe=await client.rows(STAGING_DB,"SELECT COUNT(*) AS n FROM cases WHERE status != 'synthetic' OR case_id NOT GLOB 'TEST-*'");
   requireSafe(unsafe[0]?.n===0,'D1_NON_SYNTHETIC_DATA_REFUSED');
   const initialCounts=await counts(client,STAGING_DB);
+  phase='BACKUP_SNAPSHOT';
+  const snapshot=await verifiedSnapshot(client,STAGING_DB);
+  report.snapshot_verified=true;
+  if(!apply){report.status='PASS';return report;}
   if(before.index===catalog.migrations.length){await checkSchema(client,STAGING_DB);report.status='PASS';report.already_current=true;return report;}
   phase='BACKUP_SNAPSHOT';
   // Keep bytes in memory; retain a durable private D1 clone for recovery, not a
   // public artifact. No tokens, credentials or database dumps are written to disk.
-  const snapshot=await d1Snapshot(client,STAGING_DB);
   phase='BACKUP_EXPORT';
   const bytes=await client.exportSQL(STAGING_DB);report.backup_sha256=sha(bytes);
   phase='BACKUP_SOURCE_READBACK';
-  assert.deepEqual(await d1Snapshot(client,STAGING_DB),snapshot);
+  assert.deepEqual(await verifiedSnapshot(client,STAGING_DB),snapshot);
   phase='BACKUP_CREATE';
   const backup=await client.createClone('fable-phase6-recovery-'+randomBytes(6).toString('hex'));
   phase='BACKUP_IMPORT';
@@ -96,7 +107,7 @@ export async function repairStagingD1(client,{apply=false,catalog}={}){
   phase='BACKUP_VERIFY';
   const restored=await inspect(client,backup,catalog);assert.deepEqual(await counts(client,backup),initialCounts);
   requireSafe(restored.index===before.index,'D1_BACKUP_SCHEMA_MISMATCH');
-  assert.deepEqual(await d1Snapshot(client,backup),snapshot);
+  assert.deepEqual(await verifiedSnapshot(client,backup),snapshot);
   report.backup_verified=true;
   phase='REHEARSAL';
   const rehearsal=await client.createClone('fable-phase6-recovery-'+randomBytes(6).toString('hex'));
@@ -133,6 +144,7 @@ export async function repairStagingD1(client,{apply=false,catalog}={}){
    'D1_NON_SYNTHETIC_DATA_REFUSED','D1_BACKUP_SCHEMA_MISMATCH','D1_REHEARSAL_SCHEMA_MISMATCH',
    'D1_SOURCE_SCHEMA_CHANGED','D1_REPAIR_READBACK_FAILED']);
   report.error=fixed.has(error?.message)?error.message:'D1_'+phase+'_FAILED';
+  if(/^D1_SNAPSHOT_QUERY_(?:FOREIGN_KEY_CHECK|INTEGRITY_CHECK|FOREIGN_KEY_MODE|SCHEMA|COUNTS|ROWS)_FAILED$/.test(error?.message||''))report.error=error.message;
   const http=String(error?.message||'').match(/^Cloudflare (?:API failed|raw read\/write failed): HTTP ([0-9]{3})$/);
   if(http)report.http_status=Number(http[1]);
   const snapshotErrors=new Map([
