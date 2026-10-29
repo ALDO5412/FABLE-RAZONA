@@ -214,7 +214,7 @@ test("initial remote read reports only allowlisted denial gates without provider
  for(const [error,suffix] of [["D06_VERIFICATION_DENIED","_D06_VERIFICATION_DENIED"],["CASE_ACCESS_DENIED","_CASE_ACCESS_DENIED"],["private-sensitive-error",""]]){
   const f=e2e();let calls=0;
   const fetcher=async(url,init)=>{
-   if(String(url).startsWith(ORIGIN)&&++calls===3)return Response.json({error,message:"private-provider-detail"},{status:403});
+   if(String(url).startsWith(ORIGIN)&&++calls>=3)return Response.json({error,message:"private-provider-detail"},{status:403});
    return f.fetcher(url,init);
   };
   await assert.rejects(exerciseDrive(c,binding,{fetcher,waiter:async()=>{}}),{message:"INITIAL_GET_HTTP_403"+suffix});
