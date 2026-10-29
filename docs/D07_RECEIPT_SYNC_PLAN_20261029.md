@@ -1,6 +1,6 @@
 # Plan concreto de sincronización de recibos D07 — solo TEST
 
-Estado: PENDIENTE DE CONFIRMACIÓN DEL TITULAR. No ejecutado.
+Estado: AUTORIZADO POR EL TITULAR. Ejecución iniciada; resultado pendiente.
 
 ## Evidencia
 Run https://github.com/ALDO5412/FABLE-RAZONA/actions/runs/40950341373, job 123716485016, commit ec60853b2daec6affae9d7290c1383845c4e52dc.
@@ -27,3 +27,7 @@ Si la clave anterior no está disponible, el titular debe decidir explícitament
 No ejecutar la rotación ni declarar conformidad hasta la decisión humana sobre esta compatibilidad.
 
 D01/D02/D07/D13 siguen sin cierre remoto. No emitir FASE4_INTEGRATION_CERTIFIED.md antes del E2E y la revisión de sus límites.
+
+## Decisión humana
+
+El titular indicó «tu define lo adecuado y termina» y luego «termina rapido». Se eligió y comunicó conservar los pilotos TEST anteriores aislados y sus documentos/recibos sin borrarlos, marcados NO_VERIFICABLE_CON_CLAVE_DISPONIBLE. Se autoriza aplicar el D07_RECEIPT_KEY existente de GitHub solo a un TEST nuevo; no se afirma que se haya recuperado la clave antigua. Nueva ejecución con rotate_receipt_key=true y receipt_plan=D07_RECEIPTS_PLAN_CONFIRMED. El resultado se documentará por evidencia, sin declarar continuidad de los pilotos antiguos.
