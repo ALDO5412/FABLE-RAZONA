@@ -16,7 +16,7 @@ export class MockGoogle {
     if(path.endsWith('/documents/doc1')) {
       assert.equal(u.searchParams.get('includeTabsContent'),'true');
       const text=JSON.stringify(this.state)+'\n';
-      const tabs=[{tabProperties:{tabId:this.tabId||'t1'},documentTab:{body:{content:[{startIndex:0,endIndex:1,sectionBreak:{}},{startIndex:1,endIndex:text.length+1,paragraph:{elements:[{startIndex:1,endIndex:text.length+1,textRun:{content:text}}]}}]}}}];
+      const tabs=[{tabProperties:{tabId:this.tabId||'t1'},documentTab:{body:{content:[{endIndex:1,sectionBreak:{}},{startIndex:1,endIndex:text.length+1,paragraph:{elements:[{startIndex:1,endIndex:text.length+1,textRun:{content:text}}]}}]}}}];
       if(this.extraTab)tabs.push(tabs[0]);
       if(this.partial)tabs[0].documentTab.body.content[1].paragraph.elements[0].endIndex++; 
       return reply({documentId:'doc1',revisionId:'r'+this.revision,tabs});
