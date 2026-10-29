@@ -11,6 +11,10 @@ export interface DriveEnv {
 }
 const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{"cache-control":"no-store","x-content-type-options":"nosniff"}});
 const id=(v:unknown):v is string=>typeof v==="string" && /^[A-Za-z0-9_-]{1,200}$/.test(v);
+class CaseAclError extends MemoryError {
+ gate:string;
+ constructor(gate:string){super(403,"CASE_ACCESS_DENIED");this.gate=gate;}
+}
 export async function handleD07Drive(request:Request,env:DriveEnv,principalSub:string):Promise<Response>{
  try{
   if(!["GET","POST"].includes(request.method))throw new MemoryError(405,"METHOD_NOT_ALLOWED");
@@ -36,16 +40,18 @@ export async function handleD07Drive(request:Request,env:DriveEnv,principalSub:s
    throw new MemoryError(400,"INVALID_INPUT");
   if(typeof input.case_id!=="string" || !/^TEST-[A-Za-z0-9_-]{1,150}$/.test(input.case_id) ||
      typeof input.state_id!=="string" || !/^TEST-[A-Za-z0-9_-]{1,150}$/.test(input.state_id))
-   throw new MemoryError(403,"CASE_ACCESS_DENIED");
+   throw new CaseAclError("TEST_REFERENCE");
   let acl:any;
   try{acl=JSON.parse(env.D07_CASE_ACL||"");}catch{throw new MemoryError(403,"CASE_ACCESS_DENIED");}
   if(!Array.isArray(acl))throw new MemoryError(403,"CASE_ACCESS_DENIED");
   const matches=acl.filter((r:any)=>r?.case_id===input.case_id && r?.state_id===input.state_id);
   const row=matches[0];
-  if(matches.length!==1 || row.storage_kind!=="GOOGLE_DRIVE" || !id(row.file_id) || !validDocsTabId(row.tab_id) ||
-     !Array.isArray(row.principals) || !row.principals.includes(principalSub) ||
-     acl.filter((r:any)=>r?.file_id===row.file_id).length!==1)
-   throw new MemoryError(403,"CASE_ACCESS_DENIED");
+  if(matches.length!==1)throw new CaseAclError("ACL_MATCH");
+  if(row.storage_kind!=="GOOGLE_DRIVE")throw new CaseAclError("ACL_STORAGE");
+  if(!id(row.file_id))throw new CaseAclError("ACL_FILE");
+  if(!validDocsTabId(row.tab_id))throw new CaseAclError("ACL_TAB");
+  if(!Array.isArray(row.principals)||!row.principals.includes(principalSub))throw new CaseAclError("ACL_PRINCIPAL");
+  if(acl.filter((r:any)=>r?.file_id===row.file_id).length!==1)throw new CaseAclError("ACL_FILE_REUSED");
   // Check the whole write before any Google request or credential decryption.
   if(request.method==="POST" && (!id(input.operation_id) || !Number.isSafeInteger(input.expected_revision) ||
      input.expected_revision<0 || input.expected_revision>=Number.MAX_SAFE_INTEGER ||
@@ -69,6 +75,7 @@ export async function handleD07Drive(request:Request,env:DriveEnv,principalSub:s
    expected_logical_revision:input.expected_revision,content:input.content});
   return json({ok:true,storage_kind:"GOOGLE_DRIVE",contract_version:2,receipt,readyForCases:false});
  }catch(e){
+  if(e instanceof CaseAclError)return json({ok:false,error:e.code,denial_gate:e.gate},e.status);
   if(e instanceof MemoryError || e instanceof DriveStorageError)return json({ok:false,error:e.code},e.status);
   // Provider/OAuth responses and exception text can contain secrets. Never reflect.
   return json({ok:false,error:"DRIVE_OPERATION_UNAVAILABLE"},503);
