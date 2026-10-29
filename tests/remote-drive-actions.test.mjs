@@ -31,7 +31,7 @@ function googleStub(g=new MockGoogle()){
   }
   if(empty&&url.includes("/documents/doc1?")){
    return Response.json({documentId:"doc1",revisionId:"r1",tabs:[{tabProperties:{tabId:g.tabId||"t1"},documentTab:{body:{content:[
-    {startIndex:0,endIndex:1,sectionBreak:{}},{paragraph:{elements:[{startIndex:1,endIndex:2,textRun:{content:"\n"}}]}}]}}}]});
+    {endIndex:1,sectionBreak:{}},{paragraph:{elements:[{startIndex:1,endIndex:2,textRun:{content:"\n"}}]}}]}}}]});
   }
   if(empty&&url.endsWith("/documents/doc1:batchUpdate")){
    const b=JSON.parse(init.body);assert.equal(b.writeControl.requiredRevisionId,"r1");
