@@ -30,7 +30,7 @@ function googleStub(g=new MockGoogle()){
    return vaults.has(url)?new Response(vaults.get(url)):new Response("",{status:404});
   }
   if(empty&&url.includes("/documents/doc1?")){
-   return Response.json({documentId:"doc1",revisionId:"r1",tabs:[{tabProperties:{tabId:"t1"},documentTab:{body:{content:[
+   return Response.json({documentId:"doc1",revisionId:"r1",tabs:[{tabProperties:{tabId:g.tabId||"t1"},documentTab:{body:{content:[
     {startIndex:0,endIndex:1,sectionBreak:{}},{paragraph:{elements:[{startIndex:1,endIndex:2,textRun:{content:"\n"}}]}}]}}}]});
   }
   if(empty&&url.endsWith("/documents/doc1:batchUpdate")){
@@ -188,4 +188,18 @@ test("OAuth diagnostics expose only allowlisted codes and never provider secrets
  for(const body of [JSON.stringify({error:"synthetic-sensitive-value",error_description:"private"}),"not-json", "x".repeat(17000)]){
   await assert.rejects(google(c,async()=>new Response(body,{status:400})),{message:"GOOGLE_REFRESH_HTTP_400"});
  }
+});
+
+test("real Docs dotted tab ID survives TEST bootstrap, secret binding and provider writes",async()=>{
+ const dir=await mkdtemp(join(tmpdir(),"fable-dotted-tab-")),g=new MockGoogle();g.tabId="t.0";
+ const mock=googleStub(g);
+ try{
+  const b=await prepare(c,{actor:"owner",runId:binding.case_id,privateDir:dir,fetcher:mock.fetcher});
+  assert.equal(b.tab_id,"t.0");
+  assert.equal(JSON.parse(workerSecrets(c,b).frontal.D07_CASE_ACL)[0].tab_id,"t.0");
+  const provider=new GoogleDriveMemoryStorage({transport:new GoogleDriveTransport({accessToken:async()=>"synthetic-access",fetcher:mock.fetcher}),binding:b,receiptKey:key});
+  const before=await provider.read();
+  const receipt=await provider.write({operation_id:"TEST-DOTTED",expected_native_revision:before.native_revision,expected_logical_revision:0,content:{synthetic:true}});
+  assert.equal(receipt.payload.tab_id,"t.0");assert.equal(g.writes,1);
+ }finally{await rm(dir,{recursive:true,force:true});}
 });
