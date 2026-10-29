@@ -111,7 +111,7 @@ export class GoogleDriveMemoryStorage {
     if (!Array.isArray(parts)) fail('INCOMPLETE_DOC');
     let text = '', cursor = 1;
     for (const part of parts) {
-      if (part.sectionBreak && part.startIndex === 0) continue;
+      if (part.sectionBreak && (part.startIndex ?? 0) === 0 && part.endIndex === 1) continue;
       if (!part.paragraph || !Array.isArray(part.paragraph.elements)) fail('UNEXPECTED_DOC_CONTENT');
       for (const element of part.paragraph.elements) {
         if (!element.textRun || element.startIndex !== cursor || element.endIndex !== cursor + element.textRun.content?.length || Object.keys(element).some(k => !['startIndex', 'endIndex', 'textRun'].includes(k))) fail('UNEXPECTED_DOC_CONTENT');
