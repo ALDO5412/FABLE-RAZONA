@@ -65,7 +65,7 @@ test('unknown effective schemas and non-synthetic data block before backup or so
 test('failed migration rehearsal cannot reach the source and provider errors are not disclosed',async()=>{
  const f=await fixture();try{
   f.client.importSQL=async()=>{throw Error('synthetic-private-provider-payload');};
-  const report=await repairStagingD1(f.client,{catalog:f.catalog,apply:true});assert.equal(report.error,'D1_BACKUP_FAILED');
+  const report=await repairStagingD1(f.client,{catalog:f.catalog,apply:true});assert.equal(report.error,'D1_BACKUP_IMPORT_FAILED');
   assert.equal(f.sourceBatches(),0);assert.ok(!JSON.stringify(report).includes('synthetic-private'));
  }finally{await f.cleanup();}
 });

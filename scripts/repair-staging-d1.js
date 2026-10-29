@@ -81,14 +81,19 @@ export async function repairStagingD1(client,{apply=false,catalog}={}){
   requireSafe(unsafe[0]?.n===0,'D1_NON_SYNTHETIC_DATA_REFUSED');
   const initialCounts=await counts(client,STAGING_DB);
   if(before.index===catalog.migrations.length){await checkSchema(client,STAGING_DB);report.status='PASS';report.already_current=true;return report;}
-  phase='BACKUP';
+  phase='BACKUP_SNAPSHOT';
   // Keep bytes in memory; retain a durable private D1 clone for recovery, not a
   // public artifact. No tokens, credentials or database dumps are written to disk.
   const snapshot=await d1Snapshot(client,STAGING_DB);
+  phase='BACKUP_EXPORT';
   const bytes=await client.exportSQL(STAGING_DB);report.backup_sha256=sha(bytes);
+  phase='BACKUP_SOURCE_READBACK';
   assert.deepEqual(await d1Snapshot(client,STAGING_DB),snapshot);
+  phase='BACKUP_CREATE';
   const backup=await client.createClone('fable-phase6-recovery-'+randomBytes(6).toString('hex'));
+  phase='BACKUP_IMPORT';
   report.backup_database=backup;await client.importSQL(backup,bytes);
+  phase='BACKUP_VERIFY';
   const restored=await inspect(client,backup,catalog);assert.deepEqual(await counts(client,backup),initialCounts);
   requireSafe(restored.index===before.index,'D1_BACKUP_SCHEMA_MISMATCH');
   assert.deepEqual(await d1Snapshot(client,backup),snapshot);
@@ -128,6 +133,16 @@ export async function repairStagingD1(client,{apply=false,catalog}={}){
    'D1_NON_SYNTHETIC_DATA_REFUSED','D1_BACKUP_SCHEMA_MISMATCH','D1_REHEARSAL_SCHEMA_MISMATCH',
    'D1_SOURCE_SCHEMA_CHANGED','D1_REPAIR_READBACK_FAILED']);
   report.error=fixed.has(error?.message)?error.message:'D1_'+phase+'_FAILED';
+  const http=String(error?.message||'').match(/^Cloudflare (?:API failed|raw read\/write failed): HTTP ([0-9]{3})$/);
+  if(http)report.http_status=Number(http[1]);
+  const snapshotErrors=new Map([
+   ['Views require a dedicated recovery plan','VIEWS_UNSUPPORTED'],
+   ['Unknown application table: recovery rehearsal refuses this schema','UNKNOWN_TABLE'],
+   ['Table exceeds rehearsal 10000-row limit','ROW_LIMIT'],
+   ['Only TEST synthetic cases are allowed in this rehearsal','NON_SYNTHETIC_DATA'],
+   ['D1 integrity_check failed','INTEGRITY_CHECK'],
+   ['Foreign-key enforcement is disabled','FOREIGN_KEYS_DISABLED']]);
+  if(snapshotErrors.has(error?.message))report.snapshot_error=snapshotErrors.get(error.message);
  }
  return report;
 }
