@@ -48,3 +48,7 @@ Pendiente: activación humana de Docs API (la página vincula su uso a términos
 - Deploys, inyección de secretos, E2E frontal, D01/D02 y D13: SKIPPED. No se afirma actualización del vault ni certificación remota.
 - Siguiente intervención: verificar/renovar privadamente CLOUDFLARE_API_TOKEN y guardarlo en el secreto homónimo de GitHub. No confundirlo con STAGING_ACCESS_JWT, tokens D06 o claves Google. Mantener alcance mínimo de staging; crear/guardar la credencial requiere entrada humana.
 - Documentos TEST parciales creados en estos intentos se conservan para trazabilidad; no se borraron ni se reutilizaron automáticamente.
+
+## Reintento tras reemplazo humano del token Cloudflare
+
+Run 40928339919, intento 2, job 123673025098: a 2026-10-29T19:12:48.686Z falla el preflight con ACCESS_JWT_INVALID. El titular informó haber creado y guardado un token administrativo de reemplazo con permisos Workers Scripts Edit, Workers KV Storage Edit, D1 Edit y Account Settings Read. Su funcionamiento aún no fue probado: Access bloqueó antes de llegar a KV. [I] Posible caducidad de la sesión humana; [ND] causa exacta del rechazo JWT. Bootstrap, despliegues y E2E posteriores omitidos. Hace falta renovar STAGING_ACCESS_JWT de una sesión humana autorizada antes de repetir. No cambiar de nuevo Google ni el token administrativo por este resultado.
