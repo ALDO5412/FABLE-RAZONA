@@ -9,6 +9,7 @@ import {createRemoteJWKSet,jwtVerify} from "jose";
 import {issueD06,canonical} from "./issue_d06.js";
 import {D06_POLICY_VERSION,D06_POLICY_SHA256,D06_VERIFIER_VERSION} from "../src/d06-context.mjs";
 import {sealGoogleConnection} from "../src/google-drive.js";
+import {validDocsTabId} from "../src/d07-google-drive.mjs";
 import {ACCOUNT,STAGING_KV} from "./cloudflare-staging-client.js";
 
 export const ORIGIN="https://fable-razona-staging.aldofloresp.workers.dev";
@@ -132,7 +133,7 @@ export async function prepare(c,{actor,runId,privateDir,publicDir,bootstrap=fals
  if(publicDir){await mkdir(publicDir,{recursive:true});await writeFile(resolve(publicDir,"fixture.json"),json({status:"CREATED_NOT_VALIDATED",case_id:runId,file_id:created.documentId,commit:process.env.GITHUB_SHA||null}),{flag:"wx",mode:0o600});}
  const doc=await googleRequest(access,"https://docs.googleapis.com/v1/documents/"+created.documentId+"?includeTabsContent=true",{},fetcher);
  const binding={case_id:runId,state_id:"TEST-STATE",file_id:created.documentId,tab_id:doc.tabs?.[0]?.tabProperties?.tabId,actor_sub:actor};
- check(validId(binding.tab_id),"DOC_BOOTSTRAP_TAB");
+ check(validDocsTabId(binding.tab_id),"DOC_BOOTSTRAP_TAB");
  const empty=docSnapshot(doc,binding);check(empty.text==="\n","DOC_BOOTSTRAP_NOT_EMPTY");
  const state={schema_version:2,case_id:binding.case_id,state_id:binding.state_id,logical_revision:0,
   operations:[],created_at:new Date().toISOString(),content:{}};
