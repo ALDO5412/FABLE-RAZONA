@@ -154,3 +154,14 @@ test("Drive frontal accepts exact dotted Docs tab ACL through signed write and r
   assert.deepEqual((await read.json()).content,write().content);
  }finally{await f.close();}
 });
+
+test("authenticated TEST ACL denial exposes only a fixed gate and never configured values",async()=>{
+ for(const [acl,gate] of [["private-malformed-acl","ACL_PARSE"],["{}","ACL_SHAPE"],["[]","ACL_MATCH"],[JSON.stringify([{...ref,file_id:"doc1",tab_id:"t..0",storage_kind:"GOOGLE_DRIVE",principals:[sub]}]),"ACL_TAB"]]){
+  const f=await fixture({D07_CASE_ACL:acl});
+  try{
+   const response=await f.call(route+"?"+new URLSearchParams(ref)),body=await response.json();
+   assert.equal(response.status,403);assert.equal(body.error,"CASE_ACCESS_DENIED");assert.equal(body.denial_gate,gate);
+   assert.ok(!JSON.stringify(body).includes(acl));assert.equal(f.counts().googleCalls,0);
+  }finally{await f.close();}
+ }
+});
