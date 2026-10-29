@@ -57,7 +57,7 @@ async function counts(client,id){
 async function verifiedSnapshot(client,id){
  return d1Snapshot({async rows(target,sql){
   const label=sql=== 'PRAGMA foreign_key_check'?'FOREIGN_KEY_CHECK':
-   sql==='PRAGMA integrity_check'?'INTEGRITY_CHECK':sql==='PRAGMA foreign_keys'?'FOREIGN_KEY_MODE':
+   sql==='PRAGMA quick_check'?'QUICK_CHECK':sql==='PRAGMA foreign_keys'?'FOREIGN_KEY_MODE':
    sql.includes('sqlite_master')?'SCHEMA':sql.includes('COUNT(*)')?'COUNTS':'ROWS';
   try{return await client.rows(target,sql);}
   catch{throw Error('D1_SNAPSHOT_QUERY_'+label+'_FAILED');}
@@ -144,7 +144,7 @@ export async function repairStagingD1(client,{apply=false,catalog}={}){
    'D1_NON_SYNTHETIC_DATA_REFUSED','D1_BACKUP_SCHEMA_MISMATCH','D1_REHEARSAL_SCHEMA_MISMATCH',
    'D1_SOURCE_SCHEMA_CHANGED','D1_REPAIR_READBACK_FAILED']);
   report.error=fixed.has(error?.message)?error.message:'D1_'+phase+'_FAILED';
-  if(/^D1_SNAPSHOT_QUERY_(?:FOREIGN_KEY_CHECK|INTEGRITY_CHECK|FOREIGN_KEY_MODE|SCHEMA|COUNTS|ROWS)_FAILED$/.test(error?.message||''))report.error=error.message;
+  if(/^D1_SNAPSHOT_QUERY_(?:FOREIGN_KEY_CHECK|QUICK_CHECK|FOREIGN_KEY_MODE|SCHEMA|COUNTS|ROWS)_FAILED$/.test(error?.message||''))report.error=error.message;
   const http=String(error?.message||'').match(/^Cloudflare (?:API failed|raw read\/write failed): HTTP ([0-9]{3})$/);
   if(http)report.http_status=Number(http[1]);
   const snapshotErrors=new Map([
@@ -152,7 +152,7 @@ export async function repairStagingD1(client,{apply=false,catalog}={}){
    ['Unknown application table: recovery rehearsal refuses this schema','UNKNOWN_TABLE'],
    ['Table exceeds rehearsal 10000-row limit','ROW_LIMIT'],
    ['Only TEST synthetic cases are allowed in this rehearsal','NON_SYNTHETIC_DATA'],
-   ['D1 integrity_check failed','INTEGRITY_CHECK'],
+   ['D1 quick_check failed','QUICK_CHECK'],
    ['Foreign-key enforcement is disabled','FOREIGN_KEYS_DISABLED']]);
   if(snapshotErrors.has(error?.message))report.snapshot_error=snapshotErrors.get(error.message);
  }

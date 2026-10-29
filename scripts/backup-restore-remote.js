@@ -21,7 +21,9 @@ export async function d1Snapshot(client,id){
   data[table]=rows.map(stable).sort();
  }
  const bad=await client.rows(id,"SELECT COUNT(*) AS n FROM cases WHERE status<>'synthetic' OR case_id NOT LIKE 'TEST-%'");ensure(bad[0].n===0,'Only TEST synthetic cases are allowed in this rehearsal');
- assert.deepEqual(await client.rows(id,'PRAGMA foreign_key_check'),[]);const integrity=await client.rows(id,'PRAGMA integrity_check');ensure(integrity.length===1&&Object.values(integrity[0])[0]==='ok','D1 integrity_check failed');
+ // D1 supports quick_check (not SQLite's integrity_check). Keep the separate
+ // foreign-key check and exact snapshot hash/readback checks below.
+ assert.deepEqual(await client.rows(id,'PRAGMA foreign_key_check'),[]);const integrity=await client.rows(id,'PRAGMA quick_check');ensure(integrity.length===1&&Object.values(integrity[0])[0]==='ok','D1 quick_check failed');
  const fk=await client.rows(id,'PRAGMA foreign_keys');ensure(Object.values(fk[0]||{})[0]===1,'Foreign-key enforcement is disabled');
  const normalized=schema.map(r=>({...r,sql:r.sql?.replace(/\s+/g,' ').trim()}));
  return {sha256:sha(stable({schema:normalized,data})),tables,rows:Object.fromEntries(Object.entries(data).map(([k,v])=>[k,v.length])),trigger_count:schema.filter(r=>r.type==='trigger').length};

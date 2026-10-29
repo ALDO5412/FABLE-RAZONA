@@ -87,6 +87,18 @@ test('adapter without atomic rollback is refused before staging changes',async()
   assert.equal(report.transaction_rollback_verified,undefined);
  }finally{await f.cleanup();}
 });
+test('D1 snapshot uses supported quick_check and still rejects failed integrity checks',async()=>{
+ const f=await fixture();try{
+  const rows=f.client.rows;let quickChecks=0;
+  f.client.rows=async(id,sql)=>{
+   assert.notEqual(sql,'PRAGMA integrity_check','unsupported on D1');
+   if(sql==='PRAGMA quick_check'){quickChecks++;return [{quick_check:'synthetic-corruption'}];}
+   return rows(id,sql);
+  };
+  const report=await repairStagingD1(f.client,{catalog:f.catalog,apply:true});
+  assert.equal(quickChecks,1);assert.equal(report.snapshot_error,'QUICK_CHECK');assert.equal(f.sourceBatches(),0);
+ }finally{await f.cleanup();}
+});
 test('schema identity ignores formatting but preserves SQL literal values',()=>{
  const row=sql=>[{type:'table',name:'t',tbl_name:'t',sql}];
  assert.equal(schemaIdentity(row('CREATE TABLE t(x TEXT)')),schemaIdentity(row('create table t ( x text );').map(r=>({...r,sql:r.sql.slice(0,-1)}))));
