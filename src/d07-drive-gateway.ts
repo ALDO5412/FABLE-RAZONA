@@ -1,6 +1,6 @@
 // Private in-process Drive gateway: only the authenticated frontal imports it.
 // No public storage RPC, client-selected destination, credential or principal.
-import {GoogleDriveMemoryStorage,GoogleDriveTransport,DriveStorageError} from "./d07-google-drive.mjs";
+import {GoogleDriveMemoryStorage,GoogleDriveTransport,DriveStorageError,validDocsTabId} from "./d07-google-drive.mjs";
 import {getGoogleDriveAccessToken} from "./google-drive.js";
 import {boundedText,MemoryError} from "./d07-storage.js";
 export interface DriveEnv {
@@ -42,7 +42,7 @@ export async function handleD07Drive(request:Request,env:DriveEnv,principalSub:s
   if(!Array.isArray(acl))throw new MemoryError(403,"CASE_ACCESS_DENIED");
   const matches=acl.filter((r:any)=>r?.case_id===input.case_id && r?.state_id===input.state_id);
   const row=matches[0];
-  if(matches.length!==1 || row.storage_kind!=="GOOGLE_DRIVE" || !id(row.file_id) || !id(row.tab_id) ||
+  if(matches.length!==1 || row.storage_kind!=="GOOGLE_DRIVE" || !id(row.file_id) || !validDocsTabId(row.tab_id) ||
      !Array.isArray(row.principals) || !row.principals.includes(principalSub) ||
      acl.filter((r:any)=>r?.file_id===row.file_id).length!==1)
    throw new MemoryError(403,"CASE_ACCESS_DENIED");
