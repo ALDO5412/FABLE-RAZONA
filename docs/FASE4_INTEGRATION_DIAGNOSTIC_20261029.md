@@ -29,3 +29,9 @@ Estado: VALIDATION_PENDING. Integración remota NO certificada.
 No reejecutar prepare a ciegas si hay incertidumbre sobre efectos parciales. Obtener subpaso y motivo mediante diagnósticos con identificadores permitidos, sin cuerpos de proveedor ni credenciales.
 
 D01, D02, D07 y D13 no se cierran con esta ejecución. No se genera FASE4_INTEGRATION_CERTIFIED.md ni se habilitan expedientes reales.
+
+## Causa precisada mediante consola Google Cloud
+
+[V] En el proyecto FABLE-RAZONA (project ID fable-razona; número 1073326603990), la página de Google Docs API muestra el botón «habilitar esta API»: está deshabilitada. Google Drive API muestra «API habilitada». Consulta de solo lectura posterior al fallo E2E.
+[I] Google Docs API deshabilitada explica el 403 de prepare; confirmar tras habilitación y nueva prueba. No fue necesario cambiar credenciales.
+Pendiente: activación humana de Docs API (la página vincula su uso a términos Google APIs), propagación y E2E. No se emite certificación mientras siga pendiente.
