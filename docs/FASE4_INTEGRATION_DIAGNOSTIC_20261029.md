@@ -35,3 +35,16 @@ D01, D02, D07 y D13 no se cierran con esta ejecución. No se genera FASE4_INTEGR
 [V] En el proyecto FABLE-RAZONA (project ID fable-razona; número 1073326603990), la página de Google Docs API muestra el botón «habilitar esta API»: está deshabilitada. Google Drive API muestra «API habilitada». Consulta de solo lectura posterior al fallo E2E.
 [I] Google Docs API deshabilitada explica el 403 de prepare; confirmar tras habilitación y nueva prueba. No fue necesario cambiar credenciales.
 Pendiente: activación humana de Docs API (la página vincula su uso a términos Google APIs), propagación y E2E. No se emite certificación mientras siga pendiente.
+
+## Continuación tras habilitar Docs API
+
+- Run 40925352289, intento 2, job 123633704716: OAuth/Access/Python PASS; documento TEST creado; bootstrap falló DOC_BOOTSTRAP_TAB. Despliegues omitidos.
+- PR #15: https://github.com/ALDO5412/FABLE-RAZONA/pull/15. Corrige IDs de pestaña Docs con segmentos separados por punto (p. ej. t.0) en bootstrap, binding Worker, ACL y proveedor. Admite omisión del índice inicial cero solo para el sectionBreak inicial con endIndex=1. No amplía IDs de archivos/operaciones ni sustituye controles Access/D06.
+- Validación técnica 40927951920 y auditoría P0 40927951917: PASS, head 62888668849598ea2d3507af5685d71324c0b09c.
+- Merge staging: 7a03b8e6031b83ce39576a1ef505c3cfe9f8a1de.
+- Nuevo E2E: https://github.com/ALDO5412/FABLE-RAZONA/actions/runs/40928339919; job 123639785273; intento 1.
+- Preflight PASS a 2026-10-29T18:11:50.153Z. Prepare falla a 18:11:52.035Z con KV_HTTP_401. Ya superó la validación de pestaña y el bootstrap Docs previo al acceso KV.
+- [V] Cloudflare KV rechazó la credencial administrativa utilizada desde CLOUDFLARE_API_TOKEN. [ND] Motivo exacto (token incorrecto, revocado, expirado u otra restricción): el código solo registra el estado HTTP.
+- Deploys, inyección de secretos, E2E frontal, D01/D02 y D13: SKIPPED. No se afirma actualización del vault ni certificación remota.
+- Siguiente intervención: verificar/renovar privadamente CLOUDFLARE_API_TOKEN y guardarlo en el secreto homónimo de GitHub. No confundirlo con STAGING_ACCESS_JWT, tokens D06 o claves Google. Mantener alcance mínimo de staging; crear/guardar la credencial requiere entrada humana.
+- Documentos TEST parciales creados en estos intentos se conservan para trazabilidad; no se borraron ni se reutilizaron automáticamente.
