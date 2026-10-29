@@ -212,7 +212,11 @@ export async function exerciseDrive(c,binding,{fetcher=fetch,waiter=wait}={}){
  for(let attempt=0;attempt<6;attempt++){
   const r=await front(c,actor,query,{fetcher});
   if(r.status===200){before=await reply(r,"INITIAL_GET");break;}
-  check(r.status===503&&attempt<5,"INITIAL_GET_HTTP_"+r.status);
+  if(r.status!==503 || attempt>=5){
+   const safe=new Set(["D06_VERIFICATION_DENIED","CASE_ACCESS_DENIED","UNAUTHORIZED"]);
+   let reason;try{const body=await r.text();if(Buffer.byteLength(body)<=8192)reason=JSON.parse(body).error;}catch{}
+   throw new RemoteError("INITIAL_GET_HTTP_"+r.status+(safe.has(reason)?"_"+reason:""));
+  }
   await waiter(Math.min(2000*2**attempt,30000)); // Read-only retry for KV edge propagation.
  }
  check(before?.readback?.logical_revision===0&&json(before.content)==="{}","FIXTURE_NOT_EMPTY");

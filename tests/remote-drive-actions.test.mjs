@@ -209,3 +209,14 @@ test("dotted Docs tab validation remains bounded and rejects path/query injectio
  for(const id of ["","t..0",".t","t.","t/0","t?x=1","t#0","t%2E0","x".repeat(201),null])assert.equal(validDocsTabId(id),false);
  assert.throws(()=>workerSecrets(c,{...binding,file_id:"doc.1"}),/BINDING/);
 });
+
+test("initial remote read reports only allowlisted denial gates without provider secrets",async()=>{
+ for(const [error,suffix] of [["D06_VERIFICATION_DENIED","_D06_VERIFICATION_DENIED"],["CASE_ACCESS_DENIED","_CASE_ACCESS_DENIED"],["private-sensitive-error",""]]){
+  const f=e2e();let calls=0;
+  const fetcher=async(url,init)=>{
+   if(String(url).startsWith(ORIGIN)&&++calls===3)return Response.json({error,message:"private-provider-detail"},{status:403});
+   return f.fetcher(url,init);
+  };
+  await assert.rejects(exerciseDrive(c,binding,{fetcher}),{message:"INITIAL_GET_HTTP_403"+suffix});
+ }
+});
