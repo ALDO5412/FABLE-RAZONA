@@ -2,6 +2,7 @@
 import {mkdir,writeFile} from "node:fs/promises";
 import {resolve} from "node:path";
 import {pathToFileURL} from "node:url";
+import {oauthCredentialHints} from "./oauth-credential-hints.mjs";
 import {diagnose} from "./diagnose-staging.js";
 import {human,google,RemoteError} from "./test-remote-e2e-drive.js";
 import {checkStagingGoogle,googleAuthMode,googleSecrets,googleServiceAccount,serviceAccountErrorCodes} from "./staging-google-auth.js";
@@ -31,6 +32,7 @@ export async function preflightStaging(env=process.env,{probe=diagnose,authorize
   report.google="PASS";report.status="PASS";
  }catch(error){
   report.google="FAIL";report.checks.google={status:"FAIL",error:googleError(error)};
+  if(report.google_auth_mode==="oauth_user")report.google_credential_hints=oauthCredentialHints(env);
  }
  return report;
 }
