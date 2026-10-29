@@ -104,7 +104,7 @@ export function docSnapshot(doc,binding){
  const tab=doc.tabs[0];check(tab.tabProperties?.tabId===binding.tab_id&&!tab.childTabs?.length,"DOC_TAB");
  let text="",cursor=1;
  for(const block of tab.documentTab?.body?.content||[]){
-  if(block.sectionBreak&&block.startIndex===0)continue;
+  if(block.sectionBreak&&(block.startIndex??0)===0&&block.endIndex===1)continue;
   check(Array.isArray(block.paragraph?.elements),"DOC_SHAPE");
   for(const e of block.paragraph.elements){
    check(typeof e.textRun?.content==="string"&&e.startIndex===cursor&&e.endIndex===cursor+e.textRun.content.length,"DOC_PARTIAL");
