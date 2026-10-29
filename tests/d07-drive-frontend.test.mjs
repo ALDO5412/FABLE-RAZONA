@@ -143,3 +143,14 @@ test("Drive frontal preserves conflicts, permission revocation and readback fail
   }finally{await f.close();}
  }
 });
+
+test("Drive frontal accepts exact dotted Docs tab ACL through signed write and readback",async()=>{
+ const f=await fixture({D07_CASE_ACL:JSON.stringify([{...ref,file_id:"doc1",tab_id:"t.0",storage_kind:"GOOGLE_DRIVE",principals:[sub]}])});
+ f.g.tabId="t.0";
+ try{
+  await f.connect();const response=await f.call(route,{body:write()}),saved=await response.json();
+  assert.equal(response.status,200,JSON.stringify(saved));assert.equal(saved.receipt.payload.tab_id,"t.0");
+  const read=await f.call(route+"?"+new URLSearchParams(ref));assert.equal(read.status,200);
+  assert.deepEqual((await read.json()).content,write().content);
+ }finally{await f.close();}
+});
