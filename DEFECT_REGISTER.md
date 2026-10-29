@@ -55,3 +55,6 @@ configuracional concreta. D06 sigue abierto y la firma remota NOT_TESTED.
 Google no fue invocado, deploy SKIPPED. CI 40668946888 PASS y suite local 119 PASS.
 No hay acceso administrativo Render conectado; conexión ofrecida mediante el
 directorio. Ver docs/ACCESS_PYTHON_DIAGNOSTICS.md antes de cambiar claves.
+
+
+Actualización verificada 2026-10-29: preflight 40923031817 intento 2 PASS para Access, Python d06-2 y Google OAuth. Docs API habilitada por el titular. PR #15 integrada con CI técnica y P0 PASS corrige tab IDs reales de Docs y default inicial cero. E2E 40928339919 (7a03b8e) falla al acceder al vault KV: KV_HTTP_401; despliegues, E2E frontal, D01/D02 y D13 SKIPPED. D01/D02/D07/D13 permanecen abiertos en remoto; no se certifica integración ni se habilitan expedientes. Evidencia y límites: docs/FASE4_INTEGRATION_DIAGNOSTIC_20261029.md.
