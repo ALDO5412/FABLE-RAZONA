@@ -212,12 +212,14 @@ export async function exerciseDrive(c,binding,{fetcher=fetch,waiter=wait}={}){
  for(let attempt=0;attempt<6;attempt++){
   const r=await front(c,actor,query,{fetcher});
   if(r.status===200){before=await reply(r,"INITIAL_GET");break;}
-  if(r.status!==503 || attempt>=5){
-   const safe=new Set(["D06_VERIFICATION_DENIED","CASE_ACCESS_DENIED","UNAUTHORIZED"]);
-   let reason;try{const body=await r.text();if(Buffer.byteLength(body)<=8192)reason=JSON.parse(body).error;}catch{}
-   throw new RemoteError("INITIAL_GET_HTTP_"+r.status+(safe.has(reason)?"_"+reason:""));
-  }
-  await waiter(Math.min(2000*2**attempt,30000)); // Read-only retry for KV edge propagation.
+  const safe=new Set(["D06_VERIFICATION_DENIED","CASE_ACCESS_DENIED","UNAUTHORIZED"]);
+  let reason;
+  if(r.status!==503)try{const body=await r.text();if(Buffer.byteLength(body)<=8192)reason=JSON.parse(body).error;}catch{}
+  // A freshly injected TEST ACL may not yet be visible at this edge.
+  // Retry only reads for this exact binding; never retry D06/authentication denial or any write.
+  const pending=r.status===503 || (r.status===403&&reason==="CASE_ACCESS_DENIED");
+  if(!pending || attempt>=5)throw new RemoteError("INITIAL_GET_HTTP_"+r.status+(safe.has(reason)?"_"+reason:""));
+  await waiter(Math.min(2000*2**attempt,30000));
  }
  check(before?.readback?.logical_revision===0&&json(before.content)==="{}","FIXTURE_NOT_EMPTY");
  const body={case_id:binding.case_id,state_id:binding.state_id,storage_kind:"GOOGLE_DRIVE",
