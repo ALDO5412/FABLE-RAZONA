@@ -52,3 +52,8 @@ Pendiente: activación humana de Docs API (la página vincula su uso a términos
 ## Reintento tras reemplazo humano del token Cloudflare
 
 Run 40928339919, intento 2, job 123673025098: a 2026-10-29T19:12:48.686Z falla el preflight con ACCESS_JWT_INVALID. El titular informó haber creado y guardado un token administrativo de reemplazo con permisos Workers Scripts Edit, Workers KV Storage Edit, D1 Edit y Account Settings Read. Su funcionamiento aún no fue probado: Access bloqueó antes de llegar a KV. [I] Posible caducidad de la sesión humana; [ND] causa exacta del rechazo JWT. Bootstrap, despliegues y E2E posteriores omitidos. Hace falta renovar STAGING_ACCESS_JWT de una sesión humana autorizada antes de repetir. No cambiar de nuevo Google ni el token administrativo por este resultado.
+
+## Avance remoto hasta escritura y rechazo de firma de recibo
+
+Token administrativo y sesión renovados por el titular. Run 40928339919 intento 3: bootstrap/vault/despliegues/inyección PASS; INITIAL_GET_HTTP_403. PR #16 integrada (2bdfb38) distingue el error: run 40948907913 termina INITIAL_GET_HTTP_403_CASE_ACCESS_DENIED. PR #17 integrada (ec60853) añade lecturas firmadas acotadas previas a cualquier escritura y gates ACL fijos, sin ampliar permisos; CI técnica 40950056232 y P0 40950056170 PASS.
+Run 40950341373 llega a lectura y escritura, pero falla RECEIPT_SIGNATURE; no hay certificado E2E y D01/D02/D13 se omiten. La clave de recibos del Worker no se había sincronizado porque rotate_receipt_key=false. No se elude la verificación. Plan concreto pendiente de compatibilidad humana: docs/D07_RECEIPT_SYNC_PLAN_20261029.md.
