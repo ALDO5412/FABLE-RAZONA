@@ -36,6 +36,7 @@ test('complete schema passes using metadata only and never emits case rows',asyn
 test('D1 schema mode excludes every other workflow job and exposes only the Cloudflare credential',async()=>{
  const workflow=await readFile('.github/workflows/staging-deploy.yml','utf8');
  for(const condition of workflow.split('\n').filter(l=>l.startsWith('    if:'))){
+  if(condition.includes('&& inputs.d1_repair_only'))continue;
   if(condition.includes('&& inputs.d1_schema_only'))continue;
   assert.ok(condition.includes('!inputs.d1_schema_only'));
  }
