@@ -217,6 +217,30 @@ test("initial remote read reports only allowlisted denial gates without provider
    if(String(url).startsWith(ORIGIN)&&++calls===3)return Response.json({error,message:"private-provider-detail"},{status:403});
    return f.fetcher(url,init);
   };
-  await assert.rejects(exerciseDrive(c,binding,{fetcher}),{message:"INITIAL_GET_HTTP_403"+suffix});
+  await assert.rejects(exerciseDrive(c,binding,{fetcher,waiter:async()=>{}}),{message:"INITIAL_GET_HTTP_403"+suffix});
  }
+});
+
+test("fresh TEST ACL readiness retries only exact signed reads before one successful write",async()=>{
+ const f=e2e();let signedReads=0,writesBeforeReady=0,ready=false,waits=0;
+ const fetcher=async(url,init)=>{
+  if(String(url).startsWith(ORIGIN)&&init.method==="GET"&&init.headers["x-fable-verification"]&&init.headers["cf-access-jwt-assertion"]){
+   if(++signedReads<3)return Response.json({error:"CASE_ACCESS_DENIED"},{status:403});
+   ready=true;
+  }
+  if(String(url).startsWith(ORIGIN)&&init.method==="POST"&&!ready)writesBeforeReady++;
+  return f.fetcher(url,init);
+ };
+ const result=await exerciseDrive(c,binding,{fetcher,waiter:async()=>{waits++;}});
+ assert.equal(result.status,"PASS");assert.equal(waits,2);assert.equal(writesBeforeReady,0);assert.equal(f.g.writes,1);
+});
+test("persistent ACL denial is bounded and never permits a write",async()=>{
+ const f=e2e();let reads=0;
+ const fetcher=async(url,init)=>{
+  if(String(url).startsWith(ORIGIN)&&init.method==="POST")assert.fail("write forbidden before ACL readiness");
+  if(String(url).startsWith(ORIGIN)&&init.headers["x-fable-verification"]&&init.headers["cf-access-jwt-assertion"]){reads++;return Response.json({error:"CASE_ACCESS_DENIED"},{status:403});}
+  return f.fetcher(url,init);
+ };
+ await assert.rejects(exerciseDrive(c,binding,{fetcher,waiter:async()=>{}}),{message:"INITIAL_GET_HTTP_403_CASE_ACCESS_DENIED"});
+ assert.equal(reads,6);assert.equal(f.g.writes,0);
 });
