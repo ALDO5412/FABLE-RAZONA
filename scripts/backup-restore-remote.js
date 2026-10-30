@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {StagingClient,STAGING_DB,STAGING_KV,sha,ensure,privateFile} from './cloudflare-staging-client.js';
 import {checkSchema,exerciseD1} from './test-remote-d1.js';
 
-const tableOrder=['synthetic_operations','audit_events','case_states','cases','d1_migrations'];
+const tableOrder=['d06_nonces','synthetic_operations','audit_events','case_states','cases','d1_migrations'];
 function stable(value){if(Array.isArray(value))return '['+value.map(stable).join(',')+']';if(value&&typeof value==='object')return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+stable(value[k])).join(',')+'}';return JSON.stringify(value);}
 const quote=name=>'"'+name.replaceAll('"','""')+'"';
 export async function d1Snapshot(client,id){
