@@ -1,5 +1,5 @@
 // src/version.ts
-var WORKER_VERSION = "0.3.2-rc.1";
+var WORKER_VERSION = "4.3.2-rc.1";
 
 // node_modules/jose/dist/browser/runtime/webcrypto.js
 var webcrypto_default = crypto;
