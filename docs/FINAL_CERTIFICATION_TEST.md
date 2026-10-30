@@ -25,3 +25,5 @@ PROMOTE=false
 readyForCases=false
 
 Sin habilitación de expedientes reales, modificación de producción ni promoción canónica. Los Human Gates de actos críticos y los demás controles pendientes conservan su exigibilidad.
+
+El texto literal del informe de auditoría externa D12, aportado por el titular, se encuentra en [docs/D12_EXTERNAL_AUDIT_REPORT.md](D12_EXTERNAL_AUDIT_REPORT.md). Su incorporación actualiza la constancia anterior de informe no aportado; no añade identificación, firma ni SHA auditado que no figuren en el texto recibido.
