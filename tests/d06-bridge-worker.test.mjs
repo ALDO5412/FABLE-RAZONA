@@ -1,3 +1,5 @@
+import {createHmac} from "node:crypto";
+import {canonical} from "../scripts/issue_d06.js";
 import {mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -5,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import miniflare from 'miniflare';
-import {pythonHost,attestation,transportKey} from './fixtures/d06-python-host.mjs';
+import {pythonHost,attestation,transportKey,signingKey} from './fixtures/d06-python-host.mjs';
 import {D06_POLICY_VERSION,D06_POLICY_SHA256,D06_VERIFIER_VERSION} from '../.test-build/d06-mediation.js';
 const {Miniflare,convertV4MiniflareOptions}=miniflare;
 const script=(await build({entryPoints:['d06-bridge-worker/src/index.ts'],bundle:true,write:false,format:'esm',platform:'browser',target:'es2022'})).outputFiles[0].text;
@@ -53,6 +55,7 @@ test("D1 globally consumes signed nonces; altered nonce, timestamp, HMAC and has
  const mf=await runtime(async req=>fetch(host.url,{method:"POST",headers:{authorization:"Bearer "+transportKey,"content-type":"application/json"},body:await req.text()}));
  try{
   const db=await mf.getD1Database("D06_NONCES");
+  let attackIndex=0;
   for(const mutate of [
    t=>t.payload.attestation_nonce="forged-nonce-123456789",
    t=>t.payload.issued_at=Date.now()/1000+3600,
@@ -60,7 +63,9 @@ test("D1 globally consumes signed nonces; altered nonce, timestamp, HMAC and has
    t=>t.payload.request_sha256="f".repeat(64),
    t=>t.payload.envelope.output_sha256="0".repeat(64)
   ]){
-   const input=payload(),token=JSON.parse(input.token);mutate(token);input.token=JSON.stringify(token);
+   const input=payload(),token=JSON.parse(input.token);mutate(token);
+   if(attackIndex>0)token.signature=createHmac("sha256",attackIndex===2?"synthetic-WRONG-key-at-least-32-bytes":signingKey).update(canonical(token.payload)).digest("hex");
+   attackIndex++;input.token=JSON.stringify(token);
    assert.equal((await rpc(mf,input)).status,403);
    assert.equal((await db.prepare("SELECT COUNT(*) n FROM d06_nonces").first()).n,0);
   }
