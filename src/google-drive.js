@@ -1,3 +1,4 @@
+import {sealAtRest,openAtRest,requireMasterKey} from "./at-rest.js";
 // Google Drive bridge. All callers must first validate the owner's Cloudflare Access JWT.
 // No case data, free-form content, or credentials are accepted from request bodies.
 const GD_RELEASE = "2026-10-20.6";
@@ -95,10 +96,10 @@ async function gdOpen(value, secret) {
 }
 async function gdGet(env,key) {
   const raw=await env.FABLE_AUTH_KV.get(key);
-  return raw ? gdOpen(raw,env.GOOGLE_CLIENT_SECRET) : null;
+  return raw ? openAtRest(raw,env.ENCRYPTION_MASTER_KEY,"KV:"+key) : null;
 }
 async function gdPut(env,key,value,options) {
-  await env.FABLE_AUTH_KV.put(key,await gdSeal(value,env.GOOGLE_CLIENT_SECRET),options);
+  await env.FABLE_AUTH_KV.put(key,await sealAtRest(value,env.ENCRYPTION_MASTER_KEY,"KV:"+key),options);
 }
 function gdConfig(env) {
   return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.FABLE_AUTH_KV?.get && env.FABLE_AUTH_KV?.put && env.FABLE_AUTH_KV?.delete);
@@ -203,6 +204,7 @@ export async function handleGoogleDrive(request, env, principalSub = undefined) 
       vaultBound:Boolean(env.FABLE_AUTH_KV?.get && env.FABLE_AUTH_KV?.put && env.FABLE_AUTH_KV?.delete)
     },readyForCases:false});
   }
+  try {requireMasterKey(env.ENCRYPTION_MASTER_KEY);}catch{return gdJson({ok:false,error:"AT_REST_KEY_REQUIRED",readyForCases:false},403);}
   if(!gdConfig(env)) return gdJson({ok:false,error:"DRIVE_SETUP_REQUIRED",required:["GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","FABLE_AUTH_KV"],readyForCases:false},503);
   try {
     if(request.method==="POST") {
@@ -339,7 +341,7 @@ export async function handleGoogleDrive(request, env, principalSub = undefined) 
         result:"PASS_READBACK",synthetic:true,readyForCases:false};
       // A receipt contains no case evidence or credentials.
       stage="RECEIPT_SAVE";
-      await env.FABLE_AUTH_KV.put("last-synthetic-test",JSON.stringify(receipt));
+      await gdPut(env,"last-synthetic-test",receipt);
       return gdJson({ok:true,receipt});
     }
     return gdJson({ok:false,error:"METHOD_OR_ROUTE_NOT_ALLOWED"},405);

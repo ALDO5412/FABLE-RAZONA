@@ -42,8 +42,13 @@ workers_dev = false
 preview_urls = false
 vars = {}
 kv_namespaces = []
-d1_databases = []
 services = []
+
+[[env.d06_bridge.d1_databases]]
+binding = "D06_NONCES"
+database_name = "fable-razona-staging-db"
+database_id = "879cea9f-e821-4128-a248-e40ca24512e6"
+migrations_dir = "migrations"
 
 [env.d07_storage]
 name = "fable-razona-d07-storage-staging"

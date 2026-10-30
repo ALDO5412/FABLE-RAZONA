@@ -50,7 +50,7 @@ function fixture(){
    }
   };
  }};
- return {env:{FABLE_DB:db,ENABLE_SYNTHETIC_TESTS:'true'},rows,audit,cases};
+ return {env:{FABLE_DB:db,ENCRYPTION_MASTER_KEY:"11".repeat(32),ENABLE_SYNTHETIC_TESTS:'true'},rows,audit,cases};
 }
 async function invoke(env, method='GET',case_id='TEST-FABLE-001',state_id='TEST-STATE-001',body){
  const url=new URL('https://staging.example/api/tests/synthetic-memory');
@@ -64,7 +64,7 @@ const write=(cid,sid,value,expected_version)=>({case_id:cid,state_id:sid,value,e
 test('fail closed when synthetic tests disabled or D1 unavailable',async()=>{
  const f=fixture();
  assert.equal((await invoke({...f.env,ENABLE_SYNTHETIC_TESTS:'false'})).json.error,'DISABLED');
- assert.equal((await invoke({ENABLE_SYNTHETIC_TESTS:'true'})).json.error,'D1_BINDING_MISSING');
+ assert.equal((await invoke({ENCRYPTION_MASTER_KEY:"11".repeat(32),ENABLE_SYNTHETIC_TESTS:'true'})).json.error,'D1_BINDING_MISSING');
 });
 test('invalid identifiers, unknown cases, and real-looking payloads rejected',async()=>{
  const f=fixture();

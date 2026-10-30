@@ -1,6 +1,7 @@
 import {boundedText} from "../../src/d07-storage.js";
 import {D06_POLICY_VERSION,D06_POLICY_SHA256,D06_VERIFIER_VERSION} from "../../src/d06-mediation.js";
 interface Env {
+ D06_NONCES?:D1Database;
  D06_BRIDGE_TOKEN?:string;
  PYTHON_VERIFIER_URL?:string;
  PYTHON_VERIFIER_TOKEN?:string;
@@ -35,6 +36,14 @@ export default {
     if(response.status!==200)return deny();
     const result=JSON.parse(await boundedText(response.body,8192));
     if(result?.status!=="PASS" || !fields.every(k=>result[k]===input[k]))return deny();
+    const signed=JSON.parse(input.token).payload;
+    if(!env.D06_NONCES || !/^[A-Za-z0-9_-]{16,128}$/.test(signed?.attestation_nonce||"") || signed.principal_sub!==input.principal_sub
+      || typeof signed.issued_at!=="number" || typeof signed.expires_at!=="number" || !Number.isFinite(signed.issued_at) || !Number.isFinite(signed.expires_at)
+      || signed.issued_at>Date.now()/1000 || signed.issued_at<Date.now()/1000-60 || signed.expires_at<=Date.now()/1000 || signed.expires_at>signed.issued_at+60)return deny();
+    // Python already authenticated this exact token. Consume its signed nonce globally before returning PASS.
+    const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([signed.principal_sub,signed.attestation_nonce])))),b=>b.toString(16).padStart(2,"0")).join("");
+    const claimed=await env.D06_NONCES.prepare("INSERT INTO d06_nonces(nonce_hash,expires_at) VALUES(?,?) ON CONFLICT(nonce_hash) DO NOTHING").bind(digest,signed.expires_at).run();
+    if(claimed.meta.changes!==1)return deny();
     return Response.json({status:"PASS",...Object.fromEntries(fields.map(k=>[k,result[k]]))},{headers:{"cache-control":"no-store"}});
    };
    const timeout=new Promise<Response>(resolve=>{timer=setTimeout(()=>{controller.abort();resolve(deny());},BRIDGE_TIMEOUT_MS);});

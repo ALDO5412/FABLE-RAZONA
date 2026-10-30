@@ -1,3 +1,4 @@
+import {build} from "esbuild";
 // Actual workerd runtime with synthetic Google replies and no real network or credentials.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -22,8 +23,8 @@ async function runtime(source,{redirect=false}={}) {
     throw new Error("Unexpected outbound destination in isolated runtime test");
   };
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:"2026-10-01",cf:false,resourcePersistencePath:root,
-    script:source+"\nexport default {fetch:(request,env)=>handleGoogleDrive(request,env)};",
-    bindings:{GOOGLE_CLIENT_ID:"synthetic-client",GOOGLE_CLIENT_SECRET:"synthetic-runtime-only-secret"},
+    script:(await build({stdin:{contents:source+"\nexport default {fetch:(request,env)=>handleGoogleDrive(request,env)};",resolveDir:resolve("src"),sourcefile:"google-drive.js"},bundle:true,write:false,format:"esm",platform:"browser",target:"es2022"})).outputFiles[0].text,
+    bindings:{ENCRYPTION_MASTER_KEY:"11".repeat(32),GOOGLE_CLIENT_ID:"synthetic-client",GOOGLE_CLIENT_SECRET:"synthetic-runtime-only-secret"},
     kvNamespaces:["FABLE_AUTH_KV"],outboundService}));
   return {mf,mock:{close:async()=>{await rm(root,{recursive:true,force:true});}}};
 }

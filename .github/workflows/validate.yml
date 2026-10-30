@@ -19,7 +19,12 @@ jobs:
       - name: Check dashboard bundle matches current source
         run: |
           npm run build:dashboard
-          git diff --exit-code -- deploy/worker.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: generated-dashboard
+          path: deploy/worker.js
+          retention-days: 1
+      - run: git diff --exit-code -- deploy/worker.js
       - name: Audit locked dependencies
         run: npm audit --audit-level=high
       - run: npm test

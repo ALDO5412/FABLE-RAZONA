@@ -20,7 +20,7 @@ async function fixture(overrides={}){
  const root=await mkdtemp(resolve(".test-build","drive-v2-")),g=new MockGoogle();let legacy=0,googleCalls=0;
  const env={ACCESS_TEAM_DOMAIN:"test.cloudflareaccess.com",ACCESS_AUD:"drive-v2-test",
   D07_STORAGE_KIND:"GOOGLE_DRIVE",D07_DRIVE_POLICY:"TEST_DRIVE_DOCS_V1",GOOGLE_OAUTH_ORIGIN:origin,
-  GOOGLE_CLIENT_ID:"synthetic-staging-client",GOOGLE_CLIENT_SECRET:"synthetic-staging-oauth-secret",
+  ENCRYPTION_MASTER_KEY:"11".repeat(32),GOOGLE_CLIENT_ID:"synthetic-staging-client",GOOGLE_CLIENT_SECRET:"synthetic-staging-oauth-secret",
   D07_GOOGLE_ACCESS_SUB:sub,D07_RECEIPT_KEY:"synthetic-receipt-key-at-least-32-bytes",
   D07_CASE_ACL:JSON.stringify([{...ref,file_id:"doc1",tab_id:"t1",storage_kind:"GOOGLE_DRIVE",principals:[sub]}]),...overrides};
  let mf;

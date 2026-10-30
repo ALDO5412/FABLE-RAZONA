@@ -1,3 +1,4 @@
+import {openAtRest} from "../src/at-rest.js";
 // Native workerd with a local JWKS service. No live Cloudflare identity claim.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,7 +14,7 @@ test('native Worker requires signed owner JWT, exp, subject, issuer and audience
  let verifierMode='pass';
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:'2026-10-01',cf:false,
   script:bundle.outputFiles[0].text,
-  bindings:{ACCESS_TEAM_DOMAIN:'test.cloudflareaccess.com',ACCESS_AUD:'synthetic-audience',ENABLE_SYNTHETIC_TESTS:'true'},d1Databases:{FABLE_DB:'local-auth-db'},
+  bindings:{ACCESS_TEAM_DOMAIN:'test.cloudflareaccess.com',ACCESS_AUD:'synthetic-audience',ENCRYPTION_MASTER_KEY:"11".repeat(32),ENABLE_SYNTHETIC_TESTS:'true'},d1Databases:{FABLE_DB:'local-auth-db'},
   serviceBindings:{D06_VERIFIER:async req=>{
    const context=await req.json();
    if(verifierMode==='down')return new Response('',{status:503});
@@ -48,7 +49,7 @@ test('native Worker requires signed owner JWT, exp, subject, issuer and audience
    const write=await mf.dispatchFetch('https://synthetic.invalid/api/tests/synthetic-memory',{method:'POST',headers:{'cf-access-jwt-assertion':token,'x-fable-verification':'synthetic-attestation'},body});
    assert.equal(write.status,expected);
    assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM audit_events').first()).n,1);
-   assert.equal((await db.prepare('SELECT actor_sub FROM audit_events').first()).actor_sub,'TEST-OWNER-SUB');
+   assert.equal(await openAtRest((await db.prepare('SELECT actor_sub FROM audit_events').first()).actor_sub,"11".repeat(32),"D1:actor:TEST-AUTH-OPERATION"),'TEST-OWNER-SUB');
   }
  }finally{await mf.dispose();}
 });

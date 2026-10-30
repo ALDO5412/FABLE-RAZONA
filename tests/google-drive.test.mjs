@@ -8,7 +8,7 @@ const scope="https://www.googleapis.com/auth/drive.file";
 const owner="aldofloresp@gmail.com";
 function setup(options={}) {
   const items=new Map(), calls=[];
-  const env={GOOGLE_CLIENT_ID:"synthetic-client", GOOGLE_CLIENT_SECRET:"synthetic-secret-not-a-real-credential",
+  const env={ENCRYPTION_MASTER_KEY:"11".repeat(32),GOOGLE_CLIENT_ID:"synthetic-client", GOOGLE_CLIENT_SECRET:"synthetic-secret-not-a-real-credential",
     FABLE_AUTH_KV:{get:async key=>items.get(key)??null,put:async(key,value)=>{items.set(key,value);},delete:async key=>{items.delete(key);}}};
   let content;
   const fakeFetch=async(url,init={})=>{

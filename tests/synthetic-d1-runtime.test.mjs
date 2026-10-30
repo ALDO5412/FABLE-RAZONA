@@ -1,3 +1,5 @@
+import {build} from "esbuild";
+import {openAtRest} from "../src/at-rest.js";
 // Local workerd/D1 SQLite only. This never contacts Cloudflare or authenticates a user.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,12 +8,12 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import miniflare from 'miniflare';
 const {Miniflare,convertV4MiniflareOptions}=miniflare;
-const source=await readFile(new URL('../.test-build/synthetic-memory.js',import.meta.url),'utf8');
+const source=(await build({entryPoints:["src/synthetic-memory.ts"],bundle:true,write:false,format:"esm",platform:"browser",target:"es2022"})).outputFiles[0].text;
 const cid='TEST-FABLE-001',sid='TEST-STATE-001';
-function open(root){return new Miniflare(convertV4MiniflareOptions({
+function open(root,master="11".repeat(32)){return new Miniflare(convertV4MiniflareOptions({
  modules:true,compatibilityDate:'2026-10-01',cf:false,resourcePersistencePath:root,
  script:source+'\nexport default {fetch:(request,env)=>syntheticMemory(request,env,"TEST-AUTHENTICATED-SUBJECT")};',
- bindings:{ENABLE_SYNTHETIC_TESTS:'true'},d1Databases:{FABLE_DB:'local-test-db'},
+ bindings:{ENCRYPTION_MASTER_KEY:master,ENABLE_SYNTHETIC_TESTS:'true'},d1Databases:{FABLE_DB:'local-test-db'},
  outboundService:async()=>{throw Error('External network forbidden');}
 }));}
 let operationCounter=0;
@@ -35,7 +37,7 @@ test('local SQLite survives runtime replacement, rejects stale writer and record
   assert.deepEqual(writes.map(x=>x.status).sort(),[200,409]);
   const db2=await mf.getD1Database('FABLE_DB');
   assert.equal((await db2.prepare('SELECT COUNT(*) AS n FROM audit_events').first()).n,2);
-  assert.equal((await db2.prepare('SELECT DISTINCT actor_sub FROM audit_events').first()).actor_sub,'TEST-AUTHENTICATED-SUBJECT');
+  assert.ok(!(await db2.prepare('SELECT DISTINCT actor_sub FROM audit_events').first()).actor_sub.includes('TEST-AUTHENTICATED-SUBJECT'));
   await assert.rejects(db2.prepare("UPDATE case_states SET payload_json='\"synthetic:tampered\"' WHERE case_id=?").bind(cid).run(),/STATE_REVISION_CONFLICT/);
   assert.equal((await db2.prepare('SELECT COUNT(*) AS n FROM audit_events').first()).n,2);
   assert.equal((await read(mf)).status,200);
@@ -70,7 +72,7 @@ test('revision guard rejects identity changes and audit failure rolls back state
   await db.exec("CREATE TRIGGER test_fail_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'TEST_AUDIT_FAILURE'); END;");
   assert.equal((await request(mf,'synthetic:must-rollback',1)).status,503);
   const row=await db.prepare('SELECT version,payload_json FROM case_states').first();
-  assert.equal(row.version,1);assert.equal(row.payload_json,'"synthetic:original"');
+  assert.equal(row.version,1);assert.equal(await openAtRest(row.payload_json,"11".repeat(32),"D1:state:"+cid+":"+sid+":1"),"synthetic:original");
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM audit_events').first()).n,1);
  }finally{await mf.dispose();await rm(root,{recursive:true,force:true});}
 });
@@ -96,7 +98,7 @@ test('durable operations replay original receipt after lost response and runtime
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM audit_events').first()).n,3);
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM synthetic_operations').first()).n,3);
   const events=await db.prepare('SELECT actor_sub,metadata_json FROM audit_events').all();
-  for(const e of events.results){assert.equal(e.actor_sub,'TEST-AUTHENTICATED-SUBJECT');assert.match(JSON.parse(e.metadata_json).operation_id,/^TEST-DURABLE-/);}
+  for(const e of events.results){assert.equal(await openAtRest(e.actor_sub,"11".repeat(32),"D1:actor:"+JSON.parse(e.metadata_json).operation_id),'TEST-AUTHENTICATED-SUBJECT');assert.match(JSON.parse(e.metadata_json).operation_id,/^TEST-DURABLE-/);}
 
   assert.equal((await read(mf)).status,200);
   for(const sql of ["INSERT OR REPLACE INTO case_states SELECT * FROM case_states",'DELETE FROM case_states',"INSERT INTO case_states(case_id,state_id,version,payload_json,payload_sha256) VALUES('TEST-FABLE-001','TEST-FRACTION',1.5,'null','x')"])
@@ -112,5 +114,29 @@ test('durable operations replay original receipt after lost response and runtime
   assert.equal((await db.prepare('SELECT version FROM case_states').first()).version,3);
   await db.exec('DROP TRIGGER fail_receipt_audit');
   assert.equal((await request(mf,'synthetic:rollback',3,'TEST-DURABLE-OPERATION-004')).status,200);
+ }finally{await mf.dispose();await rm(root,{recursive:true,force:true});}
+});
+
+test("D1 encrypted storage rejects SQL injection and wrong master without mutation",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"fable-encrypted-"));let mf=open(root);
+ try{
+  let db=await mf.getD1Database("FABLE_DB");
+  for(const name of (await readdir("migrations")).filter(x=>x.endsWith(".sql")).sort())
+   await db.exec((await readFile("migrations/"+name,"utf8")).replace(/--[^\n]*/g,"").replace(/\n/g," "));
+  await db.prepare("INSERT INTO cases(case_id) VALUES(?)").bind(cid).run();
+  assert.equal((await request(mf,"synthetic:private",0,"TEST-ENCRYPTED-OPERATION")).status,200);
+  const row=await db.prepare("SELECT * FROM synthetic_operations").first();
+  assert.ok(!row.payload_json.includes("synthetic:private"));
+  assert.ok(!row.result_json.includes("TEST-AUTHENTICATED-SUBJECT"));
+  assert.ok(!row.actor_sub.includes("TEST-AUTHENTICATED-SUBJECT"));
+  for(const injection of ["' OR 1=1 --","TEST-X'; DROP TABLE cases;--","TEST-X UNION SELECT * FROM cases","TEST-X\u0000"]){
+   const response=await mf.dispatchFetch("https://synthetic.invalid/api/tests/synthetic-memory?"+new URLSearchParams({case_id:injection,state_id:sid}));
+   assert.equal(response.status,400);
+  }
+  assert.equal((await db.prepare("SELECT COUNT(*) n FROM synthetic_operations").first()).n,1);
+  await mf.dispose();mf=open(root,"22".repeat(32));db=await mf.getD1Database("FABLE_DB");
+  assert.equal((await read(mf)).status,403);
+  assert.equal((await request(mf,"synthetic:wrongkey",1)).status,403);
+  assert.equal((await db.prepare("SELECT COUNT(*) n FROM synthetic_operations").first()).n,1);
  }finally{await mf.dispose();await rm(root,{recursive:true,force:true});}
 });

@@ -7,6 +7,7 @@ import { syntheticMemory } from "./synthetic-memory.js";
 import { mediate, type MediationEnv } from "./d06-mediation.js";
 
 export interface Env extends MediationEnv {
+  ENCRYPTION_MASTER_KEY?:string;
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
   DEEPSEEK_API_KEY?: string;
