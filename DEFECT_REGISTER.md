@@ -29,7 +29,7 @@ sin ejecutar, sin promoción ni revisión independiente simulada.
 | D08 | P1 | Canon/release desalineados | docs/D08_RECONCILIATION_APPLIED.md; RC 1b6bbba y corrección 43b1403; CI 41053776003/41053782457 PASS | Cerrado (Reconciliación aplicada) — limitado al candidato del repositorio; canon Drive y runtime externos no reconciliados |
 | D09 | P1 | 119 archivos históricos | inventario actual y archivo: 115/115 | Discrepancia explicitada; no se afirma que falten cuatro |
 | D10 | P1 | Actor auditado SYSTEM_TRIGGER | sub del JWT propagado al ledger y trigger; prueba firmada local | [V] cerrado local; identidad Access remota pendiente |
-| D11 | P1 | Catálogos y aprobación no acreditados | docs/D11_JURIDICAL_APPROVAL_REQUIRED.md | Pendiente de firma humana |
+| D11 | P1 | Catálogos y aprobación no acreditados | docs/D11_JURIDICAL_APPROVAL_REQUIRED.md; declaración expresa del titular del 30-10-2026, candidato 17603ec8; commit d87100d4665aad8bff0ed0d73ab511645064fe80 | Aprobado / Firmado — cerrado exclusivamente para staging TEST; firma declarada en conversación, sin certificación digital externa |
 | D12 | P1 | Falta revisión independiente | docs/D12_INDEPENDENT_REVIEW_PLAN.md | Pendiente de revisión independiente |
 | D13 | P1 | Respaldo remoto no ensayado | Exportación/restauración D1 en clon y fixture KV sintética con bytes/metadata/TTL; origen sin cambios observados. Run 40963883359/1; docs/evidence/fase4-40963883359/recovery.json | Validado Remotamente — alcance de clon D1 y prefijo KV sintético. Restauración integral OAuth/KV autenticación/Durable Object D07 NOT_TESTED |
 
@@ -79,3 +79,9 @@ RELEASE_STATUS=VALIDATION_PENDING; PROMOTE=false; readyForCases=false.
 FASE 5 documentalmente completa en el alcance del candidato del repositorio; a la espera del Gate Humano D11 y revisión independiente D12. RC 1b6bbba6c56a087fc4bdcf44fe6896ddc0cbfb34 corregido en 43b1403a3697a7c2467396374cf34ca2d70ec551 por bundle desalineado. CI técnico push 41053776003 y PR 41053782457, evidencia P0 41053782439 y auditoría P0 41053782475: completed/success. Fuente: GitHub Actions consultado el 2026-10-30.
 
 El cierre D08 es de alineación del candidato; no certifica canon Drive, manifest ni runtime instalado. D05/D06 conservan sus pendientes: no se afirma que solo falten firmas ni se promueve producción. Ver docs/FINAL_SIGNOFF_PACKAGE.md. VALIDATION_PENDING; PROMOTE=false; readyForCases=false.
+
+## Aprobación D11 — 30-10-2026
+
+Aldo Enrique Flores Puentes, Fiscal Instructor, declaró expresamente APROBADO el Catálogo de actuaciones, competencias, procedimientos y controles jurídicos del candidato 4.3.2-rc.1, commit 17603ec88666e32858075839823e4f91c52bcfee. Se transcribe su firma declarada y fecha en docs/D11_JURIDICAL_APPROVAL_REQUIRED.md. D11 queda Aprobado / Firmado, cerrado solo para staging TEST. Esta entrada actualiza el pendiente D11 de la nota FASE 5 anterior; los formularios de firma inicialmente vacíos se conservan como antecedentes de preparación.
+
+Observaciones del titular: Aprobado exclusivamente para staging TEST. Prohibida la migración a producción hasta completar D12. D12 sigue pendiente de revisión independiente. La declaración no certifica identidad por un tercero, no reemplaza Human Gates de actos críticos ni habilita producción. D05/D06 permanecen pendientes. VALIDATION_PENDING; PROMOTE=false; readyForCases=false.
