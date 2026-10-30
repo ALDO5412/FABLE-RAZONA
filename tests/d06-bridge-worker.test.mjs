@@ -1,3 +1,6 @@
+import {mkdtemp,rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
@@ -10,8 +13,8 @@ const bridgeKey='synthetic-d06-bridge-token-at-least-32-bytes';
 const context={request_sha256:'a'.repeat(64),principal_sub:'TEST-OWNER',nonce:'synthetic-test-nonce',policy_version:D06_POLICY_VERSION,policy_sha256:D06_POLICY_SHA256,verifier_version:D06_VERIFIER_VERSION};
 const payload=()=>({...context,token:attestation(context)});
 const rpc=(mf,input=payload(),secret=bridgeKey)=>mf.dispatchFetch('https://d06.internal/verify',{method:'POST',headers:{authorization:'Bearer '+secret},body:JSON.stringify(input)});
-async function runtime(outboundService,overrides={}){const mf=new Miniflare(convertV4MiniflareOptions({modules:true,cf:false,compatibilityDate:'2026-10-01',script,bindings:{D06_BRIDGE_TOKEN:bridgeKey,PYTHON_VERIFIER_URL:'https://verifier.synthetic.invalid/verify',PYTHON_VERIFIER_TOKEN:transportKey,...overrides},d1Databases:{D06_NONCES:"nonce-tests"},outboundService}));
- const db=await mf.getD1Database("D06_NONCES");await db.exec("CREATE TABLE d06_nonces(nonce_hash TEXT PRIMARY KEY,expires_at REAL NOT NULL)");return mf;}
+async function runtime(outboundService,overrides={},root){const mf=new Miniflare(convertV4MiniflareOptions({modules:true,cf:false,resourcePersistencePath:root,compatibilityDate:'2026-10-01',script,bindings:{D06_BRIDGE_TOKEN:bridgeKey,PYTHON_VERIFIER_URL:'https://verifier.synthetic.invalid/verify',PYTHON_VERIFIER_TOKEN:transportKey,...overrides},d1Databases:{D06_NONCES:"nonce-tests"},outboundService}));
+ const db=await mf.getD1Database("D06_NONCES");await db.exec("CREATE TABLE IF NOT EXISTS d06_nonces(nonce_hash TEXT PRIMARY KEY,expires_at REAL NOT NULL)");return mf;}
 test('D06 bridge calls the actual authenticated Python HTTP verifier and returns only bound PASS fields',async()=>{
  const host=await pythonHost();let calls=0;
  const mf=await runtime(async req=>{calls++;assert.equal(req.url,'https://verifier.synthetic.invalid/verify');assert.equal(req.headers.get('authorization'),'Bearer '+transportKey);return fetch(host.url,{method:'POST',headers:{authorization:req.headers.get('authorization'),'content-type':'application/json'},body:await req.text(),redirect:'manual'});});
@@ -69,4 +72,17 @@ test("D1 globally consumes signed nonces; altered nonce, timestamp, HMAC and has
   assert.equal((await rpc(mf,input)).status,403);
   assert.equal((await db.prepare("SELECT COUNT(*) n FROM d06_nonces").first()).n,1);
  }finally{await mf.dispose();await host.close();}
+});
+
+test("D1 replay guard survives replacement of a verifier instance accepting the same token",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"d06-d1-global-"));
+ const upstream=async req=>Response.json({status:"PASS",...await req.json()});
+ let mf=await runtime(upstream,{},root);const input=payload();
+ try{
+  assert.equal((await rpc(mf,input)).status,200);
+  await mf.dispose();mf=await runtime(upstream,{},root);
+  assert.equal((await rpc(mf,input)).status,403);
+  const db=await mf.getD1Database("D06_NONCES");
+  assert.equal((await db.prepare("SELECT COUNT(*) n FROM d06_nonces").first()).n,1);
+ }finally{await mf.dispose();await rm(root,{recursive:true,force:true});}
 });
