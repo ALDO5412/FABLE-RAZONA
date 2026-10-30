@@ -1,27 +1,33 @@
-# PRODUCTION — isolated resources. Replace every REPLACE_* marker before deployment.
+# PRODUCTION PREPARATION — readyForCases=false. No routes until Access is configured.
 name = "fable-razona-prod"
 main = "src/d07-worker.ts"
 compatibility_date = "2026-10-01"
-keep_vars = true
+keep_vars = false
+workers_dev = false
+preview_urls = false
+# Attach fable-razona.cl only after the Access application and private services are ready.
+# routes = [{ pattern = "fable-razona.cl", custom_domain = true }]
 
 [vars]
 D07_STORAGE_KIND = "GOOGLE_DRIVE"
-D07_DRIVE_POLICY = "PRODUCTION_DRIVE_DOCS_V1"
+D07_DRIVE_POLICY = "PRODUCTION_DISABLED"
+READY_FOR_CASES = "false" # Administrative guard; does not replace runtime checks.
 GOOGLE_OAUTH_ORIGIN = "https://fable-razona.cl"
 ENABLE_SYNTHETIC_TESTS = "false"
-ACCESS_TEAM_DOMAIN = "REPLACE_WITH_CLOUDFLARE_ACCESS_TEAM_DOMAIN"
-ACCESS_AUD = "REPLACE_WITH_PRODUCTION_ACCESS_AUD"
+ACCESS_TEAM_DOMAIN = "REEMPLAZAR_CON_ACCESS_TEAM_PROD"
+ACCESS_AUD = "REEMPLAZAR_CON_ACCESS_AUD_PROD"
 
 [[kv_namespaces]]
 binding = "FABLE_AUTH_KV"
-id = "REPLACE_WITH_PRODUCTION_KV_NAMESPACE_ID"
+id = "REEMPLAZAR_CON_ID_KV_PROD"
 
 [[d1_databases]]
 binding = "FABLE_DB"
 database_name = "fable-razona-prod-db"
-database_id = "REPLACE_WITH_PRODUCTION_D1_DATABASE_ID"
+database_id = "REEMPLAZAR_CON_ID_D1_PROD"
 migrations_dir = "migrations"
 
+# Deploy private dependencies using the named configurations below, then the frontal Worker.
 [[services]]
 binding = "D06_VERIFIER"
 service = "fable-razona-d06-prod"
@@ -30,8 +36,10 @@ service = "fable-razona-d06-prod"
 binding = "D07_STORAGE"
 service = "fable-razona-d07-prod"
 
-# Configure ENCRYPTION_MASTER_KEY, D07_CASE_ACL, D07_RECEIPT_KEY and Google
-# credentials with `wrangler secret put`; never add secret values to this file.
+# D07_CASE_ACL and D07_RECEIPT_KEY must be configured for this Worker only.
+# Missing configuration keeps the adapter fail-closed. Never add test signing keys here.
+
+# The backend Workers are named environments in this file. Bindings are not inherited.
 [env.d06_bridge]
 name = "fable-razona-d06-prod"
 main = "d06-bridge-worker/src/index.ts"
@@ -44,7 +52,7 @@ services = []
 [[env.d06_bridge.d1_databases]]
 binding = "D06_NONCES"
 database_name = "fable-razona-prod-db"
-database_id = "REPLACE_WITH_PRODUCTION_D1_DATABASE_ID"
+database_id = "REEMPLAZAR_CON_ID_D1_PROD"
 migrations_dir = "migrations"
 
 [env.d07_storage]
@@ -64,3 +72,4 @@ class_name = "D07StorageObject"
 [[env.d07_storage.migrations]]
 tag = "d07-sqlite-v1"
 new_sqlite_classes = ["D07StorageObject"]
+
