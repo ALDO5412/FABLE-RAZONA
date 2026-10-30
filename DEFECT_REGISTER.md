@@ -26,11 +26,11 @@ sin ejecutar, sin promoción ni revisión independiente simulada.
 | D05 | P0 | Runtime remoto no acreditado | whoami: no autenticado | Pendiente intervención para sesión Cloudflare |
 | D06 | P0 | Verificador host no exigible | diseño de mediación SECURITY_VALIDATION | Pendiente servicio ejecutable integrado al host |
 | D07 | P0 | Memoria Worker/Drive incompleta | Frontal staging desplegado; D06 firmado, Drive Docs CAS/readback, recibo firmado, Chat A POST / Chat B GET y replay. Run 40963883359/1; docs/evidence/fase4-40963883359/drive-e2e.json | Validado Remotamente — HTTP TEST y lectura independiente Docs/recibo. Sesiones humanas separadas, otras identidades y recuperación D07 no probadas; readyForCases=false |
-| D08 | P1 | Canon/release desalineados | propuesta documental | Pendiente aprobación; originales preservados |
+| D08 | P1 | Canon/release desalineados | docs/D08_RECONCILIATION_APPLIED.md; RC 1b6bbba y corrección 43b1403; CI 41053776003/41053782457 PASS | Cerrado (Reconciliación aplicada) — limitado al candidato del repositorio; canon Drive y runtime externos no reconciliados |
 | D09 | P1 | 119 archivos históricos | inventario actual y archivo: 115/115 | Discrepancia explicitada; no se afirma que falten cuatro |
 | D10 | P1 | Actor auditado SYSTEM_TRIGGER | sub del JWT propagado al ledger y trigger; prueba firmada local | [V] cerrado local; identidad Access remota pendiente |
-| D11 | P1 | Catálogos y aprobación no acreditados | sin promoción | Pendiente evidencia aprobatoria |
-| D12 | P1 | Falta revisión independiente | segunda pasada local del mismo agente | Pendiente auditor distinto |
+| D11 | P1 | Catálogos y aprobación no acreditados | docs/D11_JURIDICAL_APPROVAL_REQUIRED.md | Pendiente de firma humana |
+| D12 | P1 | Falta revisión independiente | docs/D12_INDEPENDENT_REVIEW_PLAN.md | Pendiente de revisión independiente |
 | D13 | P1 | Respaldo remoto no ensayado | Exportación/restauración D1 en clon y fixture KV sintética con bytes/metadata/TTL; origen sin cambios observados. Run 40963883359/1; docs/evidence/fase4-40963883359/recovery.json | Validado Remotamente — alcance de clon D1 y prefijo KV sintético. Restauración integral OAuth/KV autenticación/Durable Object D07 NOT_TESTED |
 
 Actualización FASE 6, 2026-10-23: los scripts remotos se implementaron y probaron localmente; no se ejecutaron contra Cloudflare. D13 restaura en recursos desechables, conserva intacto el origen y no acredita restauración integral de KV de autenticación ni del Durable Object D07. La rotación efectiva de claves sigue pendiente de carga y aplicación humana. Ver docs/FASE6_SECURITY_AND_REMOTE_TESTS.md.
@@ -73,3 +73,9 @@ D01, D02, D07 y D13 dentro del alcance TEST descrito. No cierra automáticamente
 D05/D06 ni los demás defectos. D13 no acredita recuperación integral de OAuth,
 KV de autenticación ni Durable Object D07. Producción no fue modificada.
 RELEASE_STATUS=VALIDATION_PENDING; PROMOTE=false; readyForCases=false.
+
+## FASE 5 — paquete documental, 2026-10-30
+
+FASE 5 documentalmente completa en el alcance del candidato del repositorio; a la espera del Gate Humano D11 y revisión independiente D12. RC 1b6bbba6c56a087fc4bdcf44fe6896ddc0cbfb34 corregido en 43b1403a3697a7c2467396374cf34ca2d70ec551 por bundle desalineado. CI técnico push 41053776003 y PR 41053782457, evidencia P0 41053782439 y auditoría P0 41053782475: completed/success. Fuente: GitHub Actions consultado el 2026-10-30.
+
+El cierre D08 es de alineación del candidato; no certifica canon Drive, manifest ni runtime instalado. D05/D06 conservan sus pendientes: no se afirma que solo falten firmas ni se promueve producción. Ver docs/FINAL_SIGNOFF_PACKAGE.md. VALIDATION_PENDING; PROMOTE=false; readyForCases=false.
