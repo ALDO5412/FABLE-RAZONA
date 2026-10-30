@@ -22,7 +22,7 @@ const configurationErrorCodes=new Set([
  ...diagnosticSecrets.map(name=>"MISSING_"+name),
  "INVALID_D06_SIGNING_KEY","INVALID_D06_TRANSPORT_TOKEN","INVALID_PYTHON_URL","KEYS_MUST_DIFFER"
 ]);
-function safeError(error){
+export function safeError(error){
  return error instanceof RemoteError&&(configurationErrorCodes.has(error.code)||/^(?:ACCESS_(?:JWT_INVALID|JWT_NEAR_EXPIRY|OWNER_MISMATCH)|PYTHON_(?:HEALTH|CONTEXT_OR_LATENCY|VERIFY_HTTP_[0-9]{3}|VERIFY_INVALID_JSON|VERIFY_TOO_LARGE))$/.test(error.code))
   ?error.code:"DIAGNOSTIC_OPERATION_FAILED";
 }
@@ -33,15 +33,15 @@ export async function diagnose(env=process.env,{authorize=human,verify=preflight
   checks:{access:{status:"NOT_TESTED"},python:{status:"NOT_TESTED"}},
   google:"NOT_TESTED",worker_service_binding:"NOT_TESTED",drive_e2e:"NOT_TESTED",readyForCases:false};
  let c,actor;
- try{c=diagnosticConfig(env);}catch(error){report.configuration={status:"FAIL",error:safeError(error)};return report;}
+ try{c=diagnosticConfig(env);}catch(error){report.configuration={status:"FAIL",error:safeError(error),phase:"CONFIGURATION"};return report;}
  try{actor=await authorize(c,{minTTL:120});report.checks.access={status:"PASS"};}
- catch(error){report.checks.access={status:"FAIL",error:safeError(error)};return report;}
+ catch(error){report.checks.access={status:"FAIL",error:safeError(error),phase:"ACCESS_AUTHORIZATION"};return report;}
  try{
   const result=await verify(c,actor);
   if(result?.status!=="PASS"||result.verifier_version!==D06_VERIFIER_VERSION||result.policy_sha256!==D06_POLICY_SHA256)
    throw new RemoteError("PYTHON_CONTEXT_OR_LATENCY");
   report.checks.python={status:"PASS"};report.status="PASS";
- }catch(error){report.checks.python={status:"FAIL",error:safeError(error)};}
+ }catch(error){report.checks.python={status:"FAIL",error:safeError(error),phase:"PYTHON_VERIFICATION"};}
  return report;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
