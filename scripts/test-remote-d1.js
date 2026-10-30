@@ -1,3 +1,4 @@
+import {requireMasterKey} from "../src/at-rest.js";
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {build} from 'esbuild';
@@ -25,10 +26,11 @@ export async function checkSchema(client,id){
  assert.deepEqual(await client.rows(id,'PRAGMA foreign_key_check'),[]);return expected.length;
 }
 export async function exerciseD1(client,id=STAGING_DB,handler){
+ requireMasterKey(process.env.ENCRYPTION_MASTER_KEY);
  client.assertDB(id);await checkSchema(client,id);const suffix=randomBytes(6).toString('hex').toUpperCase();
  const caseId='TEST-PHASE6-'+suffix,stateId='TEST-STATE-'+suffix,operationId='TEST-OP-'+suffix;
  await client.query(id,"INSERT INTO cases(case_id,status) VALUES(?,'synthetic')",[caseId]);
- const env={ENABLE_SYNTHETIC_TESTS:'true',FABLE_DB:d1Binding(client,id)};handler??=await loadSyntheticHandler();
+ const env={ENCRYPTION_MASTER_KEY:process.env.ENCRYPTION_MASTER_KEY,ENABLE_SYNTHETIC_TESTS:'true',FABLE_DB:d1Binding(client,id)};handler??=await loadSyntheticHandler();
  const body={case_id:caseId,state_id:stateId,operation_id:operationId,expected_version:0,value:'synthetic:phase6'};
  const call=b=>handler(new Request('https://local-harness.invalid/api/tests/synthetic-memory',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}),env,'TEST-PHASE6-ADMIN');
  const first=await call(body);assert.equal(first.status,200);const receipt=await first.json();

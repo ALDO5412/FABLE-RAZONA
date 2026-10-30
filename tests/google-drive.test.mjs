@@ -80,7 +80,7 @@ async function connect(env) {
 }
 test("Drive setup fails closed without KV; start GET has no side effects",async()=>{
   const missing=await handleGoogleDrive(req("/api/drive"),{});
-  assert.equal(missing.status,503);
+  assert.equal(missing.status,403);
   const f=setup();
   const response=await handleGoogleDrive(req("/oauth/google/start"),f.env);
   assert.equal(response.status,200);assert.equal(f.items.size,0);
@@ -168,7 +168,7 @@ test("Changing the vault secret or corrupting ciphertext fails closed",async()=>
   const f=setup();
   await withFetch(f.fakeFetch,async()=>{
     await connect(f.env);
-    f.env.GOOGLE_CLIENT_SECRET="another-synthetic-secret";
+    f.env.ENCRYPTION_MASTER_KEY="22".repeat(32);
     const response=await handleGoogleDrive(req("/api/drive"),f.env);
     assert.equal(response.status,502);
     assert.equal((await response.json()).error,"DRIVE_OPERATION_FAILED");

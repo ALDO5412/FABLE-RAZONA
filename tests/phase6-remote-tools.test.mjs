@@ -9,6 +9,7 @@ import {exerciseD1,expectedSQLFailure} from '../scripts/test-remote-d1.js';
 import {rehearse,wipeClone} from '../scripts/backup-restore-remote.js';
 import {upload,names} from '../scripts/upload-staging-secrets.js';
 
+process.env.ENCRYPTION_MASTER_KEY="77".repeat(32); // Synthetic local D1 fixture only.
 const python=process.env.D06_PYTHON||'python';
 const sqlite=`import sqlite3,json,sys
 p=json.load(sys.stdin); c=sqlite3.connect(p['file']);c.row_factory=sqlite3.Row;c.execute('PRAGMA foreign_keys=ON')

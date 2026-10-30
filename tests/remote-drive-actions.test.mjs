@@ -16,6 +16,7 @@ import {GoogleDriveMemoryStorage,GoogleDriveTransport,validDocsTabId} from "../s
 const values=Object.fromEntries(secretNames.map(n=>[n,"synthetic:"+n]));
 for(const [i,n]of ["D06_BRIDGE_TOKEN","D06_TRANSPORT_TOKEN","D06_SIGNING_KEY","D07_STORAGE_TOKEN","D07_RECEIPT_KEY"].entries())values[n]=String(i+1).repeat(64);
 values.PYTHON_VERIFIER_URL="https://synthetic-host.onrender.com/verify";
+values.ENCRYPTION_MASTER_KEY="66".repeat(32);
 const c=config(values),binding={case_id:"TEST-ACTIONS-1-1",state_id:"TEST-STATE",file_id:"doc1",tab_id:"t1",actor_sub:"owner"};
 const key=await crypto.subtle.importKey("raw",Buffer.from(c.D07_RECEIPT_KEY),{name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
 function googleStub(g=new MockGoogle()){
@@ -42,7 +43,7 @@ function googleStub(g=new MockGoogle()){
  return {fetcher,calls,g,vault:()=>stored};
 }
 test("remote deployment config requires every secret, distinct keys and exact HTTPS verifier path",()=>{
- assert.equal(secretNames.length,11);
+ assert.equal(secretNames.length,12);
  for(const name of secretNames)assert.throws(()=>config({...values,[name]:""}),new RegExp("MISSING_"+name));
  for(const url of ["http://synthetic-host/verify","https://synthetic-host/other","https://synthetic-host/verify?leak=yes"])
   assert.throws(()=>config({...values,PYTHON_VERIFIER_URL:url}));
