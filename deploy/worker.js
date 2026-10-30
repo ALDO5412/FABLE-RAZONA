@@ -770,10 +770,10 @@ async function flattenedVerify(jws, key, options) {
     ...jws.header
   };
   const extensions = validate_crit_default(JWSInvalid, /* @__PURE__ */ new Map([["b64", true]]), options?.crit, parsedProt, joseHeader);
-  let b64 = true;
+  let b642 = true;
   if (extensions.has("b64")) {
-    b64 = parsedProt.b64;
-    if (typeof b64 !== "boolean") {
+    b642 = parsedProt.b64;
+    if (typeof b642 !== "boolean") {
       throw new JWSInvalid('The "b64" (base64url-encode payload) Header Parameter must be a boolean');
     }
   }
@@ -785,7 +785,7 @@ async function flattenedVerify(jws, key, options) {
   if (algorithms && !algorithms.has(alg)) {
     throw new JOSEAlgNotAllowed('"alg" (Algorithm) Header Parameter value not allowed');
   }
-  if (b64) {
+  if (b642) {
     if (typeof jws.payload !== "string") {
       throw new JWSInvalid("JWS Payload must be a string");
     }
@@ -815,7 +815,7 @@ async function flattenedVerify(jws, key, options) {
     throw new JWSSignatureVerificationFailed();
   }
   let payload;
-  if (b64) {
+  if (b642) {
     try {
       payload = decode(jws.payload);
     } catch {
@@ -1340,6 +1340,61 @@ function memoryStatus() {
   };
 }
 
+// src/at-rest.js
+var enc = new TextEncoder();
+var b64 = (b) => {
+  let s = "";
+  for (const x of b) s += String.fromCharCode(x);
+  return btoa(s);
+};
+var unb64 = (s) => {
+  if (typeof s !== "string" || s.length > 1048576) throw Error("AT_REST_DENIED");
+  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+};
+function rawKey(secret) {
+  if (typeof secret !== "string" || !/^[a-fA-F0-9]{64}$/.test(secret)) throw Error("AT_REST_DENIED");
+  return Uint8Array.from(secret.match(/../g), (x) => parseInt(x, 16));
+}
+async function sealAtRest(value, secret, context) {
+  try {
+    if (typeof context !== "string" || !context || context.length > 1024) throw Error();
+    const key = await crypto.subtle.importKey("raw", rawKey(secret), "AES-GCM", false, ["encrypt"]);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const plaintext = enc.encode(JSON.stringify(value));
+    if (plaintext.length > 262144) throw Error();
+    const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode("FABLE:at-rest:v1:" + context), tagLength: 128 }, key, plaintext);
+    return JSON.stringify({ v: 1, alg: "A256GCM", iv: b64(iv), data: b64(new Uint8Array(data)) });
+  } catch {
+    throw Error("AT_REST_DENIED");
+  }
+}
+async function openAtRest(text, secret, context) {
+  try {
+    if (typeof text !== "string" || text.length > 524288 || typeof context !== "string" || !context || context.length > 1024) throw Error();
+    const e = JSON.parse(text);
+    if (e.v !== 1 || e.alg !== "A256GCM" || Object.keys(e).sort().join(",") !== "alg,data,iv,v") throw Error();
+    const iv = unb64(e.iv), data = unb64(e.data);
+    if (iv.length !== 12 || data.length < 16) throw Error();
+    const key = await crypto.subtle.importKey("raw", rawKey(secret), "AES-GCM", false, ["decrypt"]);
+    const bytes = await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: enc.encode("FABLE:at-rest:v1:" + context), tagLength: 128 }, key, data);
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    throw Error("AT_REST_DENIED");
+  }
+}
+async function privateIndex(value, secret, context) {
+  try {
+    const material = await crypto.subtle.importKey("raw", rawKey(secret), "HKDF", false, ["deriveKey"]);
+    const key = await crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: enc.encode("FABLE:index:v1"), info: enc.encode(context) }, material, { name: "HMAC", hash: "SHA-256", length: 256 }, false, ["sign"]);
+    return Array.from(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(value))), (x) => x.toString(16).padStart(2, "0")).join("");
+  } catch {
+    throw Error("AT_REST_DENIED");
+  }
+}
+function requireMasterKey(secret) {
+  rawKey(secret);
+}
+
 // src/google-drive.js
 var GD_RELEASE = "2026-10-20.6";
 var GD_ORIGIN = "https://fable-razona.aldofloresp.workers.dev";
@@ -1434,10 +1489,10 @@ function gdRandom() {
   return gdB64(crypto.getRandomValues(new Uint8Array(32)));
 }
 async function gdKey(secret) {
-  const enc = new TextEncoder();
-  const input = await crypto.subtle.importKey("raw", enc.encode(secret), "HKDF", false, ["deriveKey"]);
+  const enc2 = new TextEncoder();
+  const input = await crypto.subtle.importKey("raw", enc2.encode(secret), "HKDF", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
-    { name: "HKDF", hash: "SHA-256", salt: enc.encode("FABLE-RAZONA-DRIVE-v1"), info: enc.encode("oauth-vault") },
+    { name: "HKDF", hash: "SHA-256", salt: enc2.encode("FABLE-RAZONA-DRIVE-v1"), info: enc2.encode("oauth-vault") },
     input,
     { name: "AES-GCM", length: 256 },
     false,
@@ -1457,10 +1512,10 @@ async function gdOpen(value, secret) {
 }
 async function gdGet(env, key) {
   const raw = await env.FABLE_AUTH_KV.get(key);
-  return raw ? gdOpen(raw, env.GOOGLE_CLIENT_SECRET) : null;
+  return raw ? openAtRest(raw, env.ENCRYPTION_MASTER_KEY, "KV:" + key) : null;
 }
 async function gdPut(env, key, value, options) {
-  await env.FABLE_AUTH_KV.put(key, await gdSeal(value, env.GOOGLE_CLIENT_SECRET), options);
+  await env.FABLE_AUTH_KV.put(key, await sealAtRest(value, env.ENCRYPTION_MASTER_KEY, "KV:" + key), options);
 }
 function gdConfig(env) {
   return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.FABLE_AUTH_KV?.get && env.FABLE_AUTH_KV?.put && env.FABLE_AUTH_KV?.delete);
@@ -1578,6 +1633,11 @@ async function handleGoogleDrive(request, env, principalSub = void 0) {
       clientSecretPresent: Boolean(env.GOOGLE_CLIENT_SECRET),
       vaultBound: Boolean(env.FABLE_AUTH_KV?.get && env.FABLE_AUTH_KV?.put && env.FABLE_AUTH_KV?.delete)
     }, readyForCases: false });
+  }
+  try {
+    requireMasterKey(env.ENCRYPTION_MASTER_KEY);
+  } catch {
+    return gdJson({ ok: false, error: "AT_REST_KEY_REQUIRED", readyForCases: false }, 403);
   }
   if (!gdConfig(env)) return gdJson({ ok: false, error: "DRIVE_SETUP_REQUIRED", required: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "FABLE_AUTH_KV"], readyForCases: false }, 503);
   try {
@@ -1775,7 +1835,7 @@ async function handleGoogleDrive(request, env, principalSub = void 0) {
         readyForCases: false
       };
       stage = "RECEIPT_SAVE";
-      await env.FABLE_AUTH_KV.put("last-synthetic-test", JSON.stringify(receipt));
+      await gdPut(env, "last-synthetic-test", receipt);
       return gdJson({ ok: true, receipt });
     }
     return gdJson({ ok: false, error: "METHOD_OR_ROUTE_NOT_ALLOWED" }, 405);
@@ -1830,6 +1890,11 @@ async function sha256(payload) {
 async function syntheticMemory(request, env, actor_sub = "SYSTEM_TEST") {
   if (env.ENABLE_SYNTHETIC_TESTS !== "true") return json({ ok: false, error: "DISABLED" }, 503);
   if (!env.FABLE_DB) return json({ ok: false, error: "D1_BINDING_MISSING" }, 503);
+  try {
+    requireMasterKey(env.ENCRYPTION_MASTER_KEY);
+  } catch {
+    return json({ ok: false, error: "AT_REST_DENIED" }, 403);
+  }
   const url = new URL(request.url);
   const case_id = url.searchParams.get("case_id");
   const state_id = url.searchParams.get("state_id");
@@ -1841,9 +1906,9 @@ async function syntheticMemory(request, env, actor_sub = "SYSTEM_TEST") {
       return json({ ok: false, error: "INTEGRITY_MISMATCH" }, 409);
     let value;
     try {
-      value = JSON.parse(row.payload_json);
+      value = await openAtRest(row.payload_json, env.ENCRYPTION_MASTER_KEY, "D1:state:" + case_id + ":" + state_id + ":" + row.version);
     } catch {
-      return json({ ok: false, error: "INVALID_STORED_JSON" }, 500);
+      return json({ ok: false, error: "AT_REST_DENIED" }, 403);
     }
     return json({ ok: true, case_id, state_id, version: row.version, value, updated_at: row.updated_at });
   }
@@ -1861,20 +1926,33 @@ async function syntheticMemory(request, env, actor_sub = "SYSTEM_TEST") {
   if (!idOk(body.case_id) || !idOk(body.state_id) || typeof body.value !== "string" || !/^synthetic:[a-zA-Z0-9 _.-]{1,100}$/.test(body.value)) return json({ ok: false, error: "SYNTHETIC_ONLY" }, 400);
   if (!Number.isSafeInteger(body.expected_version) || Number(body.expected_version) < 0 || Number(body.expected_version) >= Number.MAX_SAFE_INTEGER) return json({ ok: false, error: "EXPECTED_VERSION_REQUIRED" }, 400);
   const key = body.case_id, state = body.state_id, next = Number(body.expected_version) + 1;
-  const payload = JSON.stringify(body.value);
+  const payload = await sealAtRest(body.value, env.ENCRYPTION_MASTER_KEY, "D1:state:" + key + ":" + state + ":" + next);
   const checksum = await sha256(payload);
   const existing = await env.FABLE_DB.prepare("SELECT case_id FROM cases WHERE case_id=? AND status='synthetic'").bind(key).first();
   if (!existing) return json({ ok: false, error: "CASE_NOT_FOUND" }, 404);
+  const prior = await env.FABLE_DB.prepare("SELECT version, payload_json, payload_sha256, updated_at FROM case_states WHERE case_id=? AND state_id=?").bind(key, state).first();
+  if (prior) try {
+    await openAtRest(prior.payload_json, env.ENCRYPTION_MASTER_KEY, "D1:state:" + key + ":" + state + ":" + prior.version);
+  } catch {
+    return json({ ok: false, error: "AT_REST_DENIED" }, 403);
+  }
   if (typeof body.operation_id !== "string" || !/^TEST-[A-Za-z0-9_-]{8,100}$/.test(body.operation_id)) return json({ ok: false, error: "OPERATION_ID_REQUIRED" }, 400);
   const operation = body.operation_id;
-  const fingerprint = await sha256(JSON.stringify([actor_sub, key, state, body.expected_version, payload]));
-  const receipt = JSON.stringify({ ok: true, operation_id: operation, actor_sub, case_id: key, state_id: state, version: next, payload_sha256: checksum });
+  const fingerprint = await privateIndex(JSON.stringify([actor_sub, key, state, body.expected_version, body.value]), env.ENCRYPTION_MASTER_KEY, "D1:fingerprint");
+  const receipt = await sealAtRest({ ok: true, operation_id: operation, actor_sub, case_id: key, state_id: state, version: next, payload_sha256: checksum }, env.ENCRYPTION_MASTER_KEY, "D1:receipt:" + operation);
+  const encryptedActor = await sealAtRest(actor_sub, env.ENCRYPTION_MASTER_KEY, "D1:actor:" + operation);
   try {
-    await env.FABLE_DB.prepare("INSERT INTO synthetic_operations(operation_id,case_id,state_id,expected_version,request_sha256,payload_json,payload_sha256,result_json,actor_sub) SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM synthetic_operations WHERE operation_id=?)").bind(operation, key, state, body.expected_version, fingerprint, payload, checksum, receipt, actor_sub, operation).run();
+    await env.FABLE_DB.prepare("INSERT INTO synthetic_operations(operation_id,case_id,state_id,expected_version,request_sha256,payload_json,payload_sha256,result_json,actor_sub) SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM synthetic_operations WHERE operation_id=?)").bind(operation, key, state, body.expected_version, fingerprint, payload, checksum, receipt, encryptedActor, operation).run();
     const saved = await env.FABLE_DB.prepare("SELECT request_sha256,result_json FROM synthetic_operations WHERE operation_id=?").bind(operation).first();
     if (!saved) return json({ ok: false, error: "RECEIPT_MISSING" }, 503);
     if (saved.request_sha256 !== fingerprint) return json({ ok: false, error: "OPERATION_ID_REUSED" }, 409);
-    return new Response(saved.result_json, { status: 200, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+    let restored;
+    try {
+      restored = await openAtRest(saved.result_json, env.ENCRYPTION_MASTER_KEY, "D1:receipt:" + operation);
+    } catch {
+      return json({ ok: false, error: "AT_REST_DENIED" }, 403);
+    }
+    return new Response(JSON.stringify(restored), { status: 200, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
   } catch (error) {
     const message2 = String(error);
     if (message2.includes("VERSION_CONFLICT")) return json({ ok: false, error: "VERSION_CONFLICT" }, 409);
