@@ -1,7 +1,7 @@
 name: Validación técnica FABLE RAZONA
 on:
   push:
-    branches: [main, integration/staging-deploy]
+    branches: [main, integration/staging-deploy, feature/production-ready]
   pull_request:
 permissions:
   contents: read

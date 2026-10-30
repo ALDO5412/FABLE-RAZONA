@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {createHmac,createHash} from 'node:crypto';
+import {createHmac,createHash,randomUUID} from 'node:crypto';
 import {mediate,requestDigest,D06_POLICY_VERSION,D06_POLICY_SHA256,D06_VERIFIER_VERSION} from '../.test-build/d06-mediation.js';
 const sub='TEST-OWNER-SUB';
 const request=(token='synthetic-receipt',body='synthetic:body')=>new Request('https://synthetic.invalid/api/tests/synthetic-memory',{
@@ -43,7 +43,7 @@ const signingKey='synthetic-host-signing-key-32-bytes-minimum';
 const canonical=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0)):v);
 function token(context,overrides={}) {
  const now=Date.now()/1000,output={claims:[]};
- const payload={...context,issued_at:now-1,expires_at:now+30,envelope:{case_id:'FABLE-TEST-D06-2026',state_id:'TEST-STATE',action_type:'ANALISIS',release_status:'CANDIDATE',product_hash:'a'.repeat(64),output,output_sha256:createHash('sha256').update(canonical(output)).digest('hex')},...overrides};
+ const payload={...context,attestation_nonce:randomUUID(),issued_at:now-1,expires_at:now+30,envelope:{case_id:'FABLE-TEST-D06-2026',state_id:'TEST-STATE',action_type:'ANALISIS',release_status:'CANDIDATE',product_hash:'a'.repeat(64),output,output_sha256:createHash('sha256').update(canonical(output)).digest('hex')},...overrides};
  delete payload.nonce;delete payload.token;
  return JSON.stringify({payload,signature:createHmac('sha256',signingKey).update(canonical(payload)).digest('hex')});
 }

@@ -10,11 +10,27 @@ import json
 import os
 import sys
 import time
+import sqlite3
+import re
 from pathlib import Path
 from .core import FableGuard, Policy, verify_hmac
 
 POLICY_PATH = Path(__file__).resolve().parents[1] / "policy.json"
 VERIFIER_VERSION = "d06-2"
+
+def consume_nonce(principal, nonce, expires_at):
+    # Atomic across threads/processes sharing the configured local persistent database.
+    path = os.environ.get("D06_NONCE_DB", "/tmp/fable-d06-nonces.sqlite3")
+    if not os.path.isabs(path):
+        raise ValueError("absolute nonce database required")
+    with sqlite3.connect(path, timeout=2) as db:
+        db.execute("CREATE TABLE IF NOT EXISTS nonces (id TEXT PRIMARY KEY, expires REAL NOT NULL)")
+        db.execute("BEGIN IMMEDIATE")
+        now = time.time()
+        db.execute("DELETE FROM nonces WHERE expires < ?", (now,))
+        identity = hashlib.sha256((principal + "\\0" + nonce).encode()).hexdigest()
+        db.execute("INSERT INTO nonces(id,expires) VALUES(?,?)", (identity, expires_at))
+        db.commit()
 
 def verify(message, signing_key, reviewer_key=None, receipt_verifier=None):
     try:
@@ -29,7 +45,14 @@ def verify(message, signing_key, reviewer_key=None, receipt_verifier=None):
             raise ValueError("stale policy or verifier")
         token = json.loads(message["token"])
         payload = token["payload"]
-        if not verify_hmac(payload, token["signature"], signing_key):
+        previous = os.environ.get("D06_SIGNING_KEY_PREVIOUS", "").encode()
+        keys = [signing_key]
+        if previous:
+            if len(previous) < 32:
+                raise ValueError("invalid previous key")
+            keys.append(previous)
+        valid = [verify_hmac(payload, token["signature"], key) for key in keys]
+        if not any(valid):
             raise ValueError("invalid attestation")
         now = time.time()
         if (type(payload["issued_at"]) not in (int, float)
@@ -42,10 +65,13 @@ def verify(message, signing_key, reviewer_key=None, receipt_verifier=None):
                 raise ValueError("attestation binding mismatch")
         if not isinstance(message["nonce"], str) or not message["nonce"]:
             raise ValueError("nonce required")
+        if not isinstance(payload.get("attestation_nonce"), str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", payload["attestation_nonce"]):
+            raise ValueError("signed nonce required")
         # Execute the existing verifier on every request; a signed PASS alone is insufficient.
         result = FableGuard(policy, receipt_verifier).validate_output(payload["envelope"], reviewer_key)
         if result["status"] != "PASS":
             raise ValueError("verifier denied")
+        consume_nonce(payload["principal_sub"], payload["attestation_nonce"], payload["expires_at"])
         return {"status":"PASS", **{key:message[key] for key in (
             "request_sha256", "principal_sub", "nonce", "policy_version", "policy_sha256", "verifier_version")}}
     except Exception:

@@ -1,5 +1,5 @@
 // Trusted administrative issuer only. No HTTP endpoint and no key in arguments.
-import {createHmac} from "node:crypto";
+import {createHmac,randomUUID} from "node:crypto";
 import {pathToFileURL} from "node:url";
 import {requestDigest,D06_POLICY_VERSION,D06_POLICY_SHA256,D06_VERIFIER_VERSION} from "../src/d06-context.mjs";
 export const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==="object"&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort(([a],[b])=>a<b?-1:a>b?1:0)):x);
@@ -9,7 +9,7 @@ export async function issueD06(request,{principalSub,envelope,signingKey,now=Mat
   throw Error("INVALID_ISSUER_INPUT");
  const payload={request_sha256:await requestDigest(request),principal_sub:principalSub,
   policy_version:D06_POLICY_VERSION,policy_sha256:D06_POLICY_SHA256,verifier_version:D06_VERIFIER_VERSION,
-  issued_at:now,expires_at:now+ttl,envelope};
+  attestation_nonce:randomUUID(),issued_at:now,expires_at:now+ttl,envelope};
  return {payload,signature:createHmac("sha256",signingKey).update(canonical(payload)).digest("hex")};
 }
 export async function main(){
