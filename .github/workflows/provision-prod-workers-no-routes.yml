@@ -1,11 +1,6 @@
 name: FABLE production no-route provisioning
 
 on:
-  push:
-    branches:
-      - feature/production-ready
-    paths:
-      - 'README.md'
   workflow_dispatch:
 
 permissions:
@@ -17,7 +12,7 @@ concurrency:
 
 jobs:
   provision:
-    if: github.ref == 'refs/heads/feature/production-ready' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/feature/production-ready' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 30
