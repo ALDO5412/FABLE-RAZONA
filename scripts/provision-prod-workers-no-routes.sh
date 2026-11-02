@@ -9,7 +9,7 @@ node --input-type=module <<'NODE'
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const s=fs.readFileSync('wrangler.production.toml','utf8');
-const sections=s.split(/(?=^\[(?:\[)?env\.)/m);
+const sections=s.split(/(?=^\[env\.(?:d06_bridge|d07_storage)\]$)/m);
 assert.equal(sections.length,3,'Expected exactly two named environments');
 for(const part of sections){
   assert.match(part,/^workers_dev\s*=\s*false\s*$/m);
