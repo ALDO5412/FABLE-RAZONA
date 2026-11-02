@@ -1,0 +1,65 @@
+name: Production configuration offline preflight (no deploy)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-only:
+    if: github.ref == 'refs/heads/chore/fase62-offline-preflight-20261102'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Validate production config fail-closed without using remote credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('fs');
+          const t = fs.readFileSync('wrangler.production.toml', 'utf8');
+          const must = [
+            /name\s*=\s*"fable-razona-prod"/,
+            /workers_dev\s*=\s*false/,
+            /preview_urls\s*=\s*false/,
+            /READY_FOR_CASES\s*=\s*"false"/,
+            /D07_DRIVE_POLICY\s*=\s*"PRODUCTION_DISABLED"/,
+            /ENABLE_SYNTHETIC_TESTS\s*=\s*"false"/,
+            /binding\s*=\s*"FABLE_AUTH_KV"/,
+            /binding\s*=\s*"FABLE_DB"/,
+            /binding\s*=\s*"D06_NONCES"/,
+            /name\s*=\s*"fable-razona-d06-prod"/,
+            /name\s*=\s*"fable-razona-d07-prod"/,
+          ];
+          for (const pat of must) if (!pat.test(t)) throw Error('Failed config guard: ' + pat);
+          if (!/ACCESS_AUD\s*=\s*"REEMPLAZAR_CON_ACCESS_AUD_PROD"/.test(t)) {
+            throw Error('AUD placeholder changed: review Access isolation before deployment');
+          }
+          if (/^\s*routes\s*=/m.test(t)) throw Error('Public routes cannot be enabled');
+          if (/\b(REEMPLAZAR_CON_ID_D1_PROD|REEMPLAZAR_CON_ID_KV_PROD)\b/.test(t)) {
+            throw Error('D1/KV IDs not populated');
+          }
+          const ids = [...t.matchAll(/^\s*database_id\s*=\s*"([^"]+)"/gm)].map(x=>x[1]);
+          if (ids.length !== 2 || ids[0] !== ids[1]) throw Error('D1 IDs not consistent');
+          console.log('PASS: offline production guard checks (no secrets or database access)');
+          NODE
+      - name: Typecheck and tests
+        run: |
+          npm run check
+          npm test
+      - name: Dry-run Wrangler compilation only (no API token)
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          npx wrangler deploy --dry-run --config wrangler.production.toml
+          npx wrangler deploy --dry-run --config wrangler.production.toml --env d06_bridge
+          npx wrangler deploy --dry-run --config wrangler.production.toml --env d07_storage
