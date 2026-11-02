@@ -1,22 +1,31 @@
-# OpenHands — FABLE RAZONA (instalación en revisión)
+# OpenHands para FABLE RAZONA — habilitación controlada
 
-Este workflow es opt-in y permanece inactivo mientras la variable de repositorio `FABLE_OPENHANDS_ENABLED` no sea exactamente `true`.
-No está autorizado para desplegar, promover, acceder a secretos de producción ni procesar expedientes reales.
+Estado: PREPARADO, NO INSTALADO OPERATIVAMENTE. La integración está en PR #20 sin fusionar y no hay ejecución del agente comprobada.
 
-## Requisitos antes de habilitarlo
-1. Revisar la referencia externa `All-Hands-AI/OpenHands/.github/workflows/openhands-resolver.yml@main` y preferir un SHA inmutable auditado para impedir cambios inesperados.
-2. Confirmar que el workflow remoto respeta los permisos y no transmite el contenido de secretos o expedientes a terceros.
-3. Configurar `FABLE_OPENHANDS_LLM_API_KEY` como secreto; `FABLE_OPENHANDS_LLM_BASE_URL` solo si el proveedor lo requiere. Configurar `LLM_MODEL` como variable de repositorio con el modelo compatible elegido. No comprometer costos sin verificar las cuotas del proveedor.
-4. Limitar la credencial a la finalidad de desarrollo; nunca compartir las credenciales existentes de Google, Cloudflare, producción, D1 o KV.
-5. Revisar protección de ramas y autorización de GitHub Actions para crear PR.
-6. Solo después, establecer `FABLE_OPENHANDS_ENABLED=true` y agregar `fix-me` a un issue sintético de bajo riesgo.
+## Implementación actual
 
-## Restricciones de trabajo
-- Base exclusiva para cambios: `integration/staging-deploy`; abrir PR en borrador, nunca fusionar automáticamente.
-- No tocar `main`, producción, migraciones reales, configuraciones maestras ni datos personales/expedientes.
-- Ejecutar CI y aportar evidencias reproducibles, distinguiendo TEST de producción.
-- Conservar `PROMOTE=false` y `readyForCases=false`.
-- Revisar PR #14 y PR #19 para evitar trabajo duplicado.
-- El workflow externo puede crear PR hacia una base no deseada; revisar y corregir manualmente su destino antes de cualquier fusión.
+- Se utiliza la acción compuesta publicada `All-Hands-AI/openhands-github-action@v1`, según sus parámetros documentados.
+- Evento: exclusivamente `workflow_dispatch`. Sin disparadores automáticos por issues.
+- Gate: `FABLE_OPENHANDS_ENABLED == 'true'`, ausente o falso por defecto.
+- Permiso GITHUB_TOKEN: `contents: read`; no permisos explícitos de escritura en GitHub.
+- Rama de checkout y rama seleccionada: `integration/staging-deploy`.
+- Acción externa aún NO fijada a SHA y su comportamiento de servicio no está auditado. Revisar antes de habilitar.
+- OpenHands API es un servicio externo que recibe el prompt y acceso a la conversación configurada; no usar expedientes reales ni secretos.
+- Ninguna capacidad de crear PR queda acreditada con esta configuración. Si se requiere, diseñar una etapa de creación de PR separada y revisada.
 
-Referencia: https://docs.openhands.dev/openhands/usage/run-openhands/github-action
+## Requisitos para la primera ejecución
+
+1. Auditar y sustituir `@v1` por un SHA inmutable correspondiente a la acción oficial.
+2. Confirmar condiciones y límites del servicio OpenHands. Software open source no equivale a inferencia gratuita.
+3. Crear secreto `OPENHANDS_API_KEY` sin revelar aquí su valor.
+4. Activar `FABLE_OPENHANDS_ENABLED=true` únicamente después de auditoría de los permisos y proveedor.
+5. Fusionar la PR tras resolver verificaciones. Ejecutar manualmente `Actions > OpenHands manual TEST review > Run workflow`.
+6. Revisar resultados antes de conceder capacidades de escritura o crear PR. Nunca automatizar fusión.
+
+## Restricciones permanentes
+
+No tocar `main`, producción, Cloudflare productivo, D1/KV de casos reales, secretos, documentos maestros ni expedientes administrativos.
+Usar solo casos sintéticos y mantener `PROMOTE=false` y `readyForCases=false`.
+La PR #14 y PR #19 siguen pendientes de resolución independiente.
+
+Documentación oficial: https://github.com/OpenHands/openhands-github-action/
