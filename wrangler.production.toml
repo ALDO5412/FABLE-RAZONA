@@ -3,9 +3,9 @@ name = "fable-razona-prod"
 main = "src/d07-worker.ts"
 compatibility_date = "2026-10-01"
 keep_vars = false
-workers_dev = false
+workers_dev = true
 preview_urls = false
-# Attach fable-razona.cl only after the Access application and private services are ready.
+# Candidate configuration only: do not merge/deploy until Cloudflare confirms Access protects this Worker on all traffic.
 # routes = [{ pattern = "fable-razona.cl", custom_domain = true }]
 
 [vars]
