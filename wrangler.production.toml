@@ -3,7 +3,7 @@ name = "fable-razona-prod"
 main = "src/d07-worker.ts"
 compatibility_date = "2026-10-01"
 keep_vars = false
-workers_dev = false
+workers_dev = true
 preview_urls = false
 # Attach fable-razona.cl only after the Access application and private services are ready.
 # routes = [{ pattern = "fable-razona.cl", custom_domain = true }]
