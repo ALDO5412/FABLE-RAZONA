@@ -11,8 +11,9 @@ import assert from 'node:assert/strict';
 const s=fs.readFileSync('wrangler.production.toml','utf8');
 const sections=s.split(/(?=^\[env\.(?:d06_bridge|d07_storage)\]$)/m);
 assert.equal(sections.length,3,'Expected exactly two named environments');
-for(const part of sections){
-  assert.match(part,/^workers_dev\s*=\s*false\s*$/m);
+for(const [i,part] of sections.entries()){
+  // Only the frontend can use workers.dev. Private D06/D07 stay unexposed.
+  assert.match(part,i === 0 ? /^workers_dev\s*=\s*true\s*$/m : /^workers_dev\s*=\s*false\s*$/m);
   assert.match(part,/^preview_urls\s*=\s*false\s*$/m);
   assert.doesNotMatch(part,/^\s*(routes?|custom_domain|route)\s*=/m);
   assert.doesNotMatch(part,/^\s*triggers\s*=/m);
@@ -27,7 +28,7 @@ for(const [label,pattern] of Object.entries({
   database:/database_id\s*=\s*"3c85254a-9c3e-4916-b026-a3ed065fc423"/,
   kv:/id\s*=\s*"93237581603641f889cc3521884dfb4a"/
 })) assert.match(s,pattern,label);
-console.log('PASS configuration guard: no public routes and cases disabled');
+console.log('PASS configuration guard: frontend workers.dev enabled; D06/D07 private; cases disabled');
 NODE
 npm run check
 npm test
@@ -45,4 +46,4 @@ fi
 npx wrangler deploy --config "$CONFIG" --env d06_bridge
 npx wrangler deploy --config "$CONFIG" --env d07_storage
 npx wrangler deploy --config "$CONFIG"
-echo 'PROVISIONING COMMANDS FINISHED. Independently verify all three Workers have no Domains & Routes.'
+echo 'PROVISIONING COMMANDS FINISHED. Verify frontend workers.dev is protected by Access; D06/D07 must have no public URLs.'
