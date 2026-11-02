@@ -1,4 +1,4 @@
-name: FABLE Gemini CLI manual TEST audit (opt-in)
+name: FABLE Gemini API smoke test (manual, disabled by default)
 
 on:
   workflow_dispatch:
@@ -6,45 +6,32 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: fable-gemini-smoke-test
+  cancel-in-progress: false
+
 jobs:
-  gemini_audit:
+  gemini_smoke_test:
     if: vars.FABLE_GEMINI_ENABLED == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
-      - name: Checkout staging only
-        uses: actions/checkout@v4
-        with:
-          ref: integration/staging-deploy
-          persist-credentials: false
-      - name: Analyze synthetic-only development risks
+      - name: Run no-tools Gemini connectivity smoke test
         id: gemini
         uses: google-github-actions/run-gemini-cli@v0.1.22
         with:
           gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
           prompt: |
-            You are performing a read-only technical assessment of FABLE RAZONA
-            checked out from integration/staging-deploy.
-            Examine only repository code and synthetic fixtures. Do not read,
-            transmit, or request real administrative cases, personal data,
-            production credentials or encrypted storage contents.
-            Review code relevant to staging auth diagnostics, PR #14 and PR #19
-            where present locally. Diagnose defects and propose exact patches
-            and tests in your response, but DO NOT edit files, invoke shell
-            commands, use tools that mutate state, commit, push, open PRs,
-            deploy or trigger any migrations.
-            Keep PROMOTE=false and readyForCases=false.
-            Clearly distinguish evidence, assumptions, and open blockers.
-          settings: '{"tools":{"core":[]}}'
-      - name: Publish sanitized run summary
+            This is a connectivity and authentication smoke test only.
+            Do not access repository files, credentials, GitHub API, shell,
+            external resources, or private administrative information.
+            Do not propose or execute code changes.
+            Reply with precisely: FABLE_GEMINI_TEST_OK
+          settings: '{"tools":{"core":[]},"telemetry":{"enabled":false}}'
+          upload_artifacts: 'false'
+      - name: Finish without modifying repository
         if: always()
-        env:
-          GEMINI_SUMMARY: ${{ steps.gemini.outputs.summary }}
-          GEMINI_ERROR: ${{ steps.gemini.outputs.error }}
         run: |
-          {
-            echo "## FABLE Gemini read-only TEST audit"
-            echo "Status: completed or attempted; inspect action logs before relying on conclusions."
-            echo "No code changes or deployment permissions granted by this workflow."
-            echo "Output is retained in the action logs; do not print credentials."
-          } >> "$GITHUB_STEP_SUMMARY"
+          echo "## FABLE Gemini API smoke test" >> "$GITHUB_STEP_SUMMARY"
+          echo "Read-only API authentication test; evaluate action status and output in logs." >> "$GITHUB_STEP_SUMMARY"
+          echo "This is NOT code review, production approval or evidence of PR automation." >> "$GITHUB_STEP_SUMMARY"
