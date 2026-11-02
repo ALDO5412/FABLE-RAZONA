@@ -1,37 +1,33 @@
-# Integración de agente para FABLE RAZONA — decisión de seguridad (02-11-2026)
+# FABLE RAZONA — agente GitHub gratuito, preparación controlada (02-11-2026)
 
-Estado: PR #20 EN BORRADOR. Ningún agente instalado ni ejecutado. No fusionar esta PR ni habilitar FABLE_OPENHANDS_ENABLED.
+## Decisión
 
-## Hallazgo bloqueante
+Se reemplazó el uso directo de la acción archivada de OpenHands por la acción oficial de Google:
+https://github.com/google-github-actions/run-gemini-cli
 
-El workflow propuesto en esta PR invoca `All-Hands-AI/openhands-github-action@v1`.
-El repositorio oficial que hospeda esta acción fue archivado el 22-12-2025 y es de solo lectura:
-https://github.com/OpenHands/openhands-github-action
+Archivo de workflow: `.github/workflows/fable-openhands-resolver.yml` (nombre histórico; su contenido ahora ejecuta Gemini CLI).
+PR #20 sigue como borrador, sin fusionar; NO se ha ejecutado el agente.
 
-La documentación aún publica esa acción, pero el soporte no está vigente.
-La validación CI de la PR únicamente acreditó el typecheck del proyecto, **no** una ejecución del agente.
-La acción recibe `OPENHANDS_API_KEY`; OpenHands Cloud no tiene costo cero garantizado.
-Por tanto, NO activar el workflow ni configurar secretos hasta seleccionar implementación mantenida y un esquema de inferencia sin costo verificable.
+## Seguridad
 
-## Alternativa mantenida investigada
+- Activación exclusivamente manual mediante workflow_dispatch.
+- Gate de habilitación: variable `FABLE_GEMINI_ENABLED` igual a `true`. Ausente o falso = job omitido.
+- GitHub token: `contents: read`; checkout de `integration/staging-deploy` sin persistir credenciales.
+- Solo análisis de código y fixtures sintéticos; no producción, secretos ni expedientes.
+- Prompt prohíbe escribir, desplegar y abrir PR; configuración de herramientas `tools.core=[]` como defensa adicional, pendiente de comprobar en una primera ejecución.
+- Versión referenciada de acción: `v0.1.22`, publicada en GitHub Marketplace; antes de activar en entorno sensible auditar y fijar SHA inmutable.
+- Mantener `PROMOTE=false` y `readyForCases=false`.
 
-OpenHands Agent Canvas sigue en desarrollo:
-https://github.com/OpenHands/OpenHands
+## Requisitos de activación
 
-No equivale a una acción GitHub gratuita lista para instalar: exige infraestructura/entorno de ejecución (local o remoto) y un modelo de inferencia.
-No se ha confirmado compatibilidad para uso exclusivamente desde navegador sin infraestructura adicional y sin costos.
-No sustituir automáticamente la dependencia archivada por otra ruta no verificada.
+1. Revisar que el workflow y la versión de la acción sean compatibles; pasar el tag a SHA inmutable auditado.
+2. Obtener una clave API de Google AI Studio en https://aistudio.google.com/apikey usando exclusivamente un modelo con cuota gratuita disponible. La cuota está sujeta a condiciones; no se garantiza costo cero universal.
+3. Guardar la clave en GitHub: Settings > Secrets and variables > Actions > New repository secret > `GEMINI_API_KEY`.
+4. Crear variable `FABLE_GEMINI_ENABLED=true` solo después de completar la auditoría anterior.
+5. Tras fusionar la PR, abrir Actions > FABLE Gemini CLI manual TEST audit > Run workflow y revisar logs.
+6. No conceder `contents: write` ni `pull-requests: write` hasta contar con ensayo sintético exitoso y revisión de seguridad.
+7. Para que un agente efectúe modificaciones y genere PR será necesaria una segunda fase explícita, con autorización acotada y revisión humana. Esta primera fase solo analiza.
 
-## Requisitos antes de la siguiente intervención
+Fuentes oficiales: https://github.com/google-github-actions/run-gemini-cli y https://blog.google/innovation-and-ai/technology/developers-tools/introducing-gemini-cli-github-actions/
 
-1. Identificar una integración actual, mantenida, auditada y compatible con el uso exclusivo desde navegador.
-2. Verificar cuota gratuita real del modelo, sus límites y condiciones, sin introducir cargos.
-3. Auditoría de permisos, provenance y SHA inmutable de acciones de terceros.
-4. Probar inicialmente solo lectura con datos sintéticos; sin permisos de escritura, secrets de producción ni acceso a expedientes.
-5. Después diseñar PR en borrador exclusivamente sobre integration/staging-deploy, con revisión humana obligatoria.
-
-## Restricciones vigentes
-
-PROMOTE=false; readyForCases=false.
-No producción, main, Cloudflare prod, D1/KV reales, migraciones ni documentos maestros.
-Las PR #14 y #19 son independientes; no automatizar su fusión.
+PR #14 y #19 continúan independientes.
