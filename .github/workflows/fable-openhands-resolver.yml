@@ -1,24 +1,34 @@
-name: OpenHands issue resolver (opt-in, TEST only)
+name: OpenHands manual TEST review (disabled by default)
 
 on:
-  issues:
-    types: [labeled]
+  workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
+  contents: read
 
 jobs:
-  openhands:
-    if: github.event.label.name == 'fix-me' && vars.FABLE_OPENHANDS_ENABLED == 'true'
-    uses: All-Hands-AI/OpenHands/.github/workflows/openhands-resolver.yml@main
-    with:
-      macro: '@openhands-agent'
-      max_iterations: 10
-      target_branch: integration/staging-deploy
-      pr_type: draft
-      LLM_MODEL: ${{ vars.LLM_MODEL }}
-    secrets:
-      LLM_API_KEY: ${{ secrets.FABLE_OPENHANDS_LLM_API_KEY }}
-      LLM_BASE_URL: ${{ secrets.FABLE_OPENHANDS_LLM_BASE_URL }}
+  openhands_review:
+    if: vars.FABLE_OPENHANDS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout staging
+        uses: actions/checkout@v4
+        with:
+          ref: integration/staging-deploy
+          persist-credentials: false
+      - name: OpenHands review without deployment authorization
+        uses: All-Hands-AI/openhands-github-action@v1
+        with:
+          prompt: |
+            Review FABLE RAZONA on integration/staging-deploy using only synthetic fixtures.
+            Analyze pending PR #14 and PR #19, identify actionable defects, and propose
+            changes with tests. Do not deploy, merge, access production, run migrations,
+            change master documents, or use real case files. Preserve PROMOTE=false and
+            readyForCases=false. Explain proposed changes and evidence, do not claim
+            readiness for production.
+          repository: ${{ github.repository }}
+          selected-branch: integration/staging-deploy
+          openhands-api-key: ${{ secrets.OPENHANDS_API_KEY }}
+          poll: 'true'
+          timeout-seconds: '1200'
