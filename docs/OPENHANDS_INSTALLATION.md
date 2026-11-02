@@ -1,31 +1,37 @@
-# OpenHands para FABLE RAZONA — habilitación controlada
+# Integración de agente para FABLE RAZONA — decisión de seguridad (02-11-2026)
 
-Estado: PREPARADO, NO INSTALADO OPERATIVAMENTE. La integración está en PR #20 sin fusionar y no hay ejecución del agente comprobada.
+Estado: PR #20 EN BORRADOR. Ningún agente instalado ni ejecutado. No fusionar esta PR ni habilitar FABLE_OPENHANDS_ENABLED.
 
-## Implementación actual
+## Hallazgo bloqueante
 
-- Se utiliza la acción compuesta publicada `All-Hands-AI/openhands-github-action@v1`, según sus parámetros documentados.
-- Evento: exclusivamente `workflow_dispatch`. Sin disparadores automáticos por issues.
-- Gate: `FABLE_OPENHANDS_ENABLED == 'true'`, ausente o falso por defecto.
-- Permiso GITHUB_TOKEN: `contents: read`; no permisos explícitos de escritura en GitHub.
-- Rama de checkout y rama seleccionada: `integration/staging-deploy`.
-- Acción externa aún NO fijada a SHA y su comportamiento de servicio no está auditado. Revisar antes de habilitar.
-- OpenHands API es un servicio externo que recibe el prompt y acceso a la conversación configurada; no usar expedientes reales ni secretos.
-- Ninguna capacidad de crear PR queda acreditada con esta configuración. Si se requiere, diseñar una etapa de creación de PR separada y revisada.
+El workflow propuesto en esta PR invoca `All-Hands-AI/openhands-github-action@v1`.
+El repositorio oficial que hospeda esta acción fue archivado el 22-12-2025 y es de solo lectura:
+https://github.com/OpenHands/openhands-github-action
 
-## Requisitos para la primera ejecución
+La documentación aún publica esa acción, pero el soporte no está vigente.
+La validación CI de la PR únicamente acreditó el typecheck del proyecto, **no** una ejecución del agente.
+La acción recibe `OPENHANDS_API_KEY`; OpenHands Cloud no tiene costo cero garantizado.
+Por tanto, NO activar el workflow ni configurar secretos hasta seleccionar implementación mantenida y un esquema de inferencia sin costo verificable.
 
-1. Auditar y sustituir `@v1` por un SHA inmutable correspondiente a la acción oficial.
-2. Confirmar condiciones y límites del servicio OpenHands. Software open source no equivale a inferencia gratuita.
-3. Crear secreto `OPENHANDS_API_KEY` sin revelar aquí su valor.
-4. Activar `FABLE_OPENHANDS_ENABLED=true` únicamente después de auditoría de los permisos y proveedor.
-5. Fusionar la PR tras resolver verificaciones. Ejecutar manualmente `Actions > OpenHands manual TEST review > Run workflow`.
-6. Revisar resultados antes de conceder capacidades de escritura o crear PR. Nunca automatizar fusión.
+## Alternativa mantenida investigada
 
-## Restricciones permanentes
+OpenHands Agent Canvas sigue en desarrollo:
+https://github.com/OpenHands/OpenHands
 
-No tocar `main`, producción, Cloudflare productivo, D1/KV de casos reales, secretos, documentos maestros ni expedientes administrativos.
-Usar solo casos sintéticos y mantener `PROMOTE=false` y `readyForCases=false`.
-La PR #14 y PR #19 siguen pendientes de resolución independiente.
+No equivale a una acción GitHub gratuita lista para instalar: exige infraestructura/entorno de ejecución (local o remoto) y un modelo de inferencia.
+No se ha confirmado compatibilidad para uso exclusivamente desde navegador sin infraestructura adicional y sin costos.
+No sustituir automáticamente la dependencia archivada por otra ruta no verificada.
 
-Documentación oficial: https://github.com/OpenHands/openhands-github-action/
+## Requisitos antes de la siguiente intervención
+
+1. Identificar una integración actual, mantenida, auditada y compatible con el uso exclusivo desde navegador.
+2. Verificar cuota gratuita real del modelo, sus límites y condiciones, sin introducir cargos.
+3. Auditoría de permisos, provenance y SHA inmutable de acciones de terceros.
+4. Probar inicialmente solo lectura con datos sintéticos; sin permisos de escritura, secrets de producción ni acceso a expedientes.
+5. Después diseñar PR en borrador exclusivamente sobre integration/staging-deploy, con revisión humana obligatoria.
+
+## Restricciones vigentes
+
+PROMOTE=false; readyForCases=false.
+No producción, main, Cloudflare prod, D1/KV reales, migraciones ni documentos maestros.
+Las PR #14 y #19 son independientes; no automatizar su fusión.
