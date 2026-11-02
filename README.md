@@ -32,3 +32,4 @@ CI comprueba que no diverja de las fuentes. No editar el bundle a mano.
 `plugin-candidate/` es un candidato aislado, con historial y pruebas propios; no es el
 plugin publicado. `tests/fixtures/` contiene dobles sintéticos. Ninguno acredita por sí
 solo ChatGPT → Worker → Drive remoto ni habilita expedientes reales.
+
