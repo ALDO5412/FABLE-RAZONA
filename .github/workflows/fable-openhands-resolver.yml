@@ -1,0 +1,22 @@
+name: OpenHands issue resolver (opt-in, TEST only)
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  openhands:
+    if: github.event.label.name == 'fix-me' && vars.FABLE_OPENHANDS_ENABLED == 'true'
+    uses: All-Hands-AI/OpenHands/.github/workflows/openhands-resolver.yml@main
+    with:
+      macro: '@openhands-agent'
+      max_iterations: 10
+      LLM_MODEL: ${{ vars.LLM_MODEL }}
+    secrets:
+      LLM_API_KEY: ${{ secrets.FABLE_OPENHANDS_LLM_API_KEY }}
+      LLM_BASE_URL: ${{ secrets.FABLE_OPENHANDS_LLM_BASE_URL }}
