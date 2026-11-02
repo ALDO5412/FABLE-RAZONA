@@ -14,8 +14,8 @@ D07_DRIVE_POLICY = "PRODUCTION_DISABLED"
 READY_FOR_CASES = "false" # Administrative guard; does not replace runtime checks.
 GOOGLE_OAUTH_ORIGIN = "https://fable-razona.cl"
 ENABLE_SYNTHETIC_TESTS = "false"
-ACCESS_TEAM_DOMAIN = "REEMPLAZAR_CON_ACCESS_TEAM_PROD"
-ACCESS_AUD = "REEMPLAZAR_CON_ACCESS_AUD_PROD"
+ACCESS_TEAM_DOMAIN = "odd-hat-efa1.cloudflareaccess.com"
+ACCESS_AUD = "746e01835ab7b930c69e6a285fbe5ecce2c79f1f27475d65d64205cb58a33fe2"
 
 [[kv_namespaces]]
 binding = "FABLE_AUTH_KV"
