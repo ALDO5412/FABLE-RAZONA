@@ -33,3 +33,5 @@ CI comprueba que no diverja de las fuentes. No editar el bundle a mano.
 plugin publicado. `tests/fixtures/` contiene dobles sintéticos. Ninguno acredita por sí
 solo ChatGPT → Worker → Drive remoto ni habilita expedientes reales.
 
+
+<!-- FASE 6.2: deployment trigger audit, 2026-11-02; no production readiness certification. -->
