@@ -1,4 +1,4 @@
-name: OpenHands manual TEST review (disabled by default)
+name: FABLE Gemini CLI manual TEST audit (opt-in)
 
 on:
   workflow_dispatch:
@@ -7,28 +7,44 @@ permissions:
   contents: read
 
 jobs:
-  openhands_review:
-    if: vars.FABLE_OPENHANDS_ENABLED == 'true'
+  gemini_audit:
+    if: vars.FABLE_GEMINI_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Checkout staging
+      - name: Checkout staging only
         uses: actions/checkout@v4
         with:
           ref: integration/staging-deploy
           persist-credentials: false
-      - name: OpenHands review without deployment authorization
-        uses: All-Hands-AI/openhands-github-action@v1
+      - name: Analyze synthetic-only development risks
+        id: gemini
+        uses: google-github-actions/run-gemini-cli@v0.1.22
         with:
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
           prompt: |
-            Review FABLE RAZONA on integration/staging-deploy using only synthetic fixtures.
-            Analyze pending PR #14 and PR #19, identify actionable defects, and propose
-            changes with tests. Do not deploy, merge, access production, run migrations,
-            change master documents, or use real case files. Preserve PROMOTE=false and
-            readyForCases=false. Explain proposed changes and evidence, do not claim
-            readiness for production.
-          repository: ${{ github.repository }}
-          selected-branch: integration/staging-deploy
-          openhands-api-key: ${{ secrets.OPENHANDS_API_KEY }}
-          poll: 'true'
-          timeout-seconds: '1200'
+            You are performing a read-only technical assessment of FABLE RAZONA
+            checked out from integration/staging-deploy.
+            Examine only repository code and synthetic fixtures. Do not read,
+            transmit, or request real administrative cases, personal data,
+            production credentials or encrypted storage contents.
+            Review code relevant to staging auth diagnostics, PR #14 and PR #19
+            where present locally. Diagnose defects and propose exact patches
+            and tests in your response, but DO NOT edit files, invoke shell
+            commands, use tools that mutate state, commit, push, open PRs,
+            deploy or trigger any migrations.
+            Keep PROMOTE=false and readyForCases=false.
+            Clearly distinguish evidence, assumptions, and open blockers.
+          settings: '{"tools":{"core":[]}}'
+      - name: Publish sanitized run summary
+        if: always()
+        env:
+          GEMINI_SUMMARY: ${{ steps.gemini.outputs.summary }}
+          GEMINI_ERROR: ${{ steps.gemini.outputs.error }}
+        run: |
+          {
+            echo "## FABLE Gemini read-only TEST audit"
+            echo "Status: completed or attempted; inspect action logs before relying on conclusions."
+            echo "No code changes or deployment permissions granted by this workflow."
+            echo "Output is retained in the action logs; do not print credentials."
+          } >> "$GITHUB_STEP_SUMMARY"
