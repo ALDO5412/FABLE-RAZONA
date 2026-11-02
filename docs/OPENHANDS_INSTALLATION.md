@@ -1,33 +1,31 @@
-# FABLE RAZONA — agente GitHub gratuito, preparación controlada (02-11-2026)
+# FABLE RAZONA — Gemini CLI, primera prueba controlada
 
-## Decisión
+Estado: PR #20 EN BORRADOR, no fusionada. El secreto `GEMINI_API_KEY` fue configurado por el titular (según declaración en el chat); su valor y funcionamiento no se han comprobado.
 
-Se reemplazó el uso directo de la acción archivada de OpenHands por la acción oficial de Google:
-https://github.com/google-github-actions/run-gemini-cli
+## Prueba configurada
 
-Archivo de workflow: `.github/workflows/fable-openhands-resolver.yml` (nombre histórico; su contenido ahora ejecuta Gemini CLI).
-PR #20 sigue como borrador, sin fusionar; NO se ha ejecutado el agente.
+El archivo histórico `.github/workflows/fable-openhands-resolver.yml` ejecutará **Gemini API smoke test** con `workflow_dispatch` y solo cuando `FABLE_GEMINI_ENABLED=true`.
+- Acceso GitHub: `contents: read`.
+- No hay checkout ni herramientas de archivos, terminal, escritura o GitHub otorgadas a Gemini (`tools.core=[]`).
+- El prompt pide únicamente `FABLE_GEMINI_TEST_OK`, sin acceder a código ni expedientes.
+- `telemetry.enabled=false` en settings de Gemini; no se configura despliegue ni se suben artefactos.
+- La ejecución demuestra como máximo conectividad/autenticación y funcionamiento del proveedor. **No acredita revisión de PR, cambios de código, ni permiso para producción.**
+- El uso de una clave API puede tener límites, cuotas o cobros: verificar nivel gratuito, modelo efectivo y facturación antes de activar.
 
-## Seguridad
+## Control previo obligatorio
 
-- Activación exclusivamente manual mediante workflow_dispatch.
-- Gate de habilitación: variable `FABLE_GEMINI_ENABLED` igual a `true`. Ausente o falso = job omitido.
-- GitHub token: `contents: read`; checkout de `integration/staging-deploy` sin persistir credenciales.
-- Solo análisis de código y fixtures sintéticos; no producción, secretos ni expedientes.
-- Prompt prohíbe escribir, desplegar y abrir PR; configuración de herramientas `tools.core=[]` como defensa adicional, pendiente de comprobar en una primera ejecución.
-- Versión referenciada de acción: `v0.1.22`, publicada en GitHub Marketplace; antes de activar en entorno sensible auditar y fijar SHA inmutable.
-- Mantener `PROMOTE=false` y `readyForCases=false`.
+1. Revisar la referencia `google-github-actions/run-gemini-cli@v0.1.22` y fijar un SHA inmutable auditado; no activar con dependencia mutable no auditada.
+2. Confirmar las políticas de uso y el carácter gratuito aplicable a la clave, el modelo y la cuota.
+3. Validar que el job no tiene accesos adicionales por configuraciones del repositorio/organización.
+4. Confirmar CI de la PR #20 y fusionarla a `integration/staging-deploy` solo después de estas revisiones.
+5. Para ejecutar manualmente: habilitar `FABLE_GEMINI_ENABLED=true` en Actions variables y usar Actions > FABLE Gemini API smoke test > Run workflow. El workflow debe existir en la rama por defecto para que GitHub lo muestre de forma habitual en la interfaz.
+6. La primera fase NO permite corregir código. El objetivo de automatizar mejoras mediante PR requiere otra etapa separada con rama aislada y permisos auditados.
 
-## Requisitos de activación
+## Prohibiciones
 
-1. Revisar que el workflow y la versión de la acción sean compatibles; pasar el tag a SHA inmutable auditado.
-2. Obtener una clave API de Google AI Studio en https://aistudio.google.com/apikey usando exclusivamente un modelo con cuota gratuita disponible. La cuota está sujeta a condiciones; no se garantiza costo cero universal.
-3. Guardar la clave en GitHub: Settings > Secrets and variables > Actions > New repository secret > `GEMINI_API_KEY`.
-4. Crear variable `FABLE_GEMINI_ENABLED=true` solo después de completar la auditoría anterior.
-5. Tras fusionar la PR, abrir Actions > FABLE Gemini CLI manual TEST audit > Run workflow y revisar logs.
-6. No conceder `contents: write` ni `pull-requests: write` hasta contar con ensayo sintético exitoso y revisión de seguridad.
-7. Para que un agente efectúe modificaciones y genere PR será necesaria una segunda fase explícita, con autorización acotada y revisión humana. Esta primera fase solo analiza.
+Sin acceso a producción, `main`, migraciones, archivos maestros, secretos, D1/KV ni expedientes reales. Mantener `PROMOTE=false` y `readyForCases=false`.
+No confundir la ejecución de `typecheck` de la PR con el funcionamiento del agente.
 
-Fuentes oficiales: https://github.com/google-github-actions/run-gemini-cli y https://blog.google/innovation-and-ai/technology/developers-tools/introducing-gemini-cli-github-actions/
-
-PR #14 y #19 continúan independientes.
+Referencias:
+- https://github.com/google-github-actions/run-gemini-cli
+- https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md
