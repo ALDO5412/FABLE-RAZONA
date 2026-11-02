@@ -19,12 +19,12 @@ ACCESS_AUD = "REEMPLAZAR_CON_ACCESS_AUD_PROD"
 
 [[kv_namespaces]]
 binding = "FABLE_AUTH_KV"
-id = "REEMPLAZAR_CON_ID_KV_PROD"
+id = "93237581603641f889cc3521884dfb4a"
 
 [[d1_databases]]
 binding = "FABLE_DB"
 database_name = "fable-razona-prod-db"
-database_id = "REEMPLAZAR_CON_ID_D1_PROD"
+database_id = "3c85254a-9c3e-4916-b026-a3ed065fc423"
 migrations_dir = "migrations"
 
 # Deploy private dependencies using the named configurations below, then the frontal Worker.
@@ -52,7 +52,7 @@ services = []
 [[env.d06_bridge.d1_databases]]
 binding = "D06_NONCES"
 database_name = "fable-razona-prod-db"
-database_id = "REEMPLAZAR_CON_ID_D1_PROD"
+database_id = "3c85254a-9c3e-4916-b026-a3ed065fc423"
 migrations_dir = "migrations"
 
 [env.d07_storage]
