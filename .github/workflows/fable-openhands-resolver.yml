@@ -16,6 +16,8 @@ jobs:
     with:
       macro: '@openhands-agent'
       max_iterations: 10
+      target_branch: integration/staging-deploy
+      pr_type: draft
       LLM_MODEL: ${{ vars.LLM_MODEL }}
     secrets:
       LLM_API_KEY: ${{ secrets.FABLE_OPENHANDS_LLM_API_KEY }}
