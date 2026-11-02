@@ -1,6 +1,12 @@
 name: Production configuration offline preflight (no deploy)
 
 on:
+  pull_request:
+    branches: [feature/production-ready]
+    paths:
+      - '.github/workflows/production-offline-preflight.yml'
+      - 'wrangler.production.toml'
+      - 'docs/FASE_6_2_CIERRE_PARCIAL_2026-11-02.md'
   workflow_dispatch:
 
 permissions:
@@ -8,7 +14,7 @@ permissions:
 
 jobs:
   offline-only:
-    if: github.ref == 'refs/heads/chore/fase62-offline-preflight-20261102'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/chore/fase62-offline-preflight-20261102'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
