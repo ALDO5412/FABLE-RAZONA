@@ -37,3 +37,5 @@ solo ChatGPT → Worker → Drive remoto ni habilita expedientes reales.
 <!-- FASE 6.2: deployment trigger audit, 2026-11-02; no production readiness certification. -->
 
 <!-- workers.dev one-shot deployment requested 2026-11-02; no case activation -->
+
+<!-- Fase 6.2 authorized one-shot provisioning trigger 2026-11-03; cases remain disabled. -->
