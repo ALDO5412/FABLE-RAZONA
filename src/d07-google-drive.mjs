@@ -75,7 +75,8 @@ export class GoogleDriveMemoryStorage {
   contractVersion = 2;
   constructor({transport, binding, receiptKey, now = () => new Date().toISOString()}) {
     // binding is resolved by trusted Access/D06/ACL code, never request JSON.
-    if (!binding?.case_id?.startsWith('TEST-') || !binding?.state_id?.startsWith('TEST-') ||
+    if (!((binding?.case_id?.startsWith('TEST-') && binding?.state_id?.startsWith('TEST-')) ||
+          (binding?.case_id === 'FABLE-TEST-PROD-2026' && binding?.state_id === 'FABLE-TEST-STATE-2026')) ||
         !validId(binding.file_id) || !validDocsTabId(binding.tab_id) || !binding.actor_sub || !receiptKey) fail('INVALID_TEST_BINDING', 403);
     this.transport = transport; this.binding = Object.freeze(Object.fromEntries(['case_id','state_id','file_id','tab_id','actor_sub'].map(field => [field,binding[field]])));
     this.receiptKey = receiptKey; this.now = now;
