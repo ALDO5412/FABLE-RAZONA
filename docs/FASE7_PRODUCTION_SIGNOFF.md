@@ -148,3 +148,9 @@ Google Docs termina su texto con un salto de línea natural. No agregar títulos
 Configurar con Cloudflare Dashboard → Workers & Pages → Worker frontal `fable-razona-prod` → Settings → Variables and Secrets → Add → Type `Secret`, ingresar name/value para cada uno y seleccionar Deploy. No incluir esos valores en GitHub. `D07_PROD_SYNTHETIC_RECEIPT_KEY` requiere 32 bytes de aleatoriedad criptográfica, preferentemente guardados directamente en el Dashboard.
 
 **Requisito pendiente importante:** el método `gdOrigin` de `src/google-drive.js` debe admitir el origen productivo para que OAuth pueda funcionar. Su lista de orígenes se actualizó en la rama junto con esta corrección; verificar nuevo deploy antes de usarlo.
+
+## Registro de revisión de identidad
+
+Cambios de una sola identidad Access sujetos a validación técnica en CI, sin aprobación automática de expedientes reales.
+
+CI retry: regenerated dashboard bundle aligned with production OAuth allowlist; no production deployment in this PR.
