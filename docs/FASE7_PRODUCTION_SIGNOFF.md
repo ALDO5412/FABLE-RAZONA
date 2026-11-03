@@ -148,3 +148,9 @@ Google Docs termina su texto con un salto de línea natural. No agregar títulos
 Configurar con Cloudflare Dashboard → Workers & Pages → Worker frontal `fable-razona-prod` → Settings → Variables and Secrets → Add → Type `Secret`, ingresar name/value para cada uno y seleccionar Deploy. No incluir esos valores en GitHub. `D07_PROD_SYNTHETIC_RECEIPT_KEY` requiere 32 bytes de aleatoriedad criptográfica, preferentemente guardados directamente en el Dashboard.
 
 **Requisito pendiente importante:** el método `gdOrigin` de `src/google-drive.js` debe admitir el origen productivo para que OAuth pueda funcionar. Su lista de orígenes se actualizó en la rama junto con esta corrección; verificar nuevo deploy antes de usarlo.
+
+## 9. Automatización E2E productiva — control de cierre (2026-11-03)
+
+Se incorporó `scripts/run-e2e-automated.js`, con procedimiento técnico en `docs/FASE7_AUTOMATED_E2E_RUNBOOK.md`. Obtiene la revisión nativa de Google Docs por OAuth, solicita atestaciones D06-2 frescas para cada método desde el emisor privado, ejecuta POST y GET y verifica SHA-256 y HMAC del recibo con la clave productiva local. No se publica una solicitud firmada ni credenciales en GitHub.
+
+**Estado:** IMPLEMENTADO EN CÓDIGO; prueba remota NO EJECUTADA / SIN EVIDENCIA. El documento de firma permanece PENDIENTE. Un eventual `PASS_CONTENT_HASH_AND_HMAC` **no acredita cifrado de Google Docs en reposo**, porque el proveedor `src/d07-google-drive.mjs` escribe JSON de estado en texto al Doc. La fila de cifrado del gate 3 no debe pasar a verde sin evidencia e implementación separadas. No cambiar `PROMOTE=false` ni `readyForCases=false`.
