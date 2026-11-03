@@ -80,3 +80,7 @@ La guía fue corregida después de la primera emisión del informe: commit `9ec1
 - **Pendiente**: scanner completo tipo `gitleaks`/GitHub secret scanning y `git grep` sobre el checkout objetivo, comprobando hallazgos sin publicar contenido secreto. Revisión del historial completo todavía no acreditada.
 - **Pendiente**: `npm audit --audit-level=high` y suite CI sobre HEAD. No declarar PASS sin run asociado y conclusión `success`.
 - La comprobación de Cloudflare Access en `workers.dev` permanece sin evidencia remota; abrir el frontal podría exponer endpoints. El bloqueo NO-GO se mantiene.
+
+## 8. CI de validación posterior
+
+Commit de verificación sin cambios funcionales, destinado a ejecutar la validación técnica por Pull Request. No autoriza un despliegue productivo ni desactiva protecciones.
