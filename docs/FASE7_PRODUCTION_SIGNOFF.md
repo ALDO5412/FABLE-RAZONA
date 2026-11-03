@@ -37,8 +37,8 @@ El formato ACL de producción es un **esquema**, no un dato autorizado:
 
 ```json
 [{
-  "case_id": "TEST-PROD-FASE7-PILOT01",
-  "state_id": "TEST-PROD-FASE7-STATE01",
+  "case_id": "FABLE-TEST-PROD-2026",
+  "state_id": "FABLE-TEST-STATE-2026",
   "storage_kind": "GOOGLE_DRIVE",
   "file_id": "<NEW_PRODUCTION_DOC_ID>",
   "tab_id": "<NEW_PRODUCTION_TAB_ID>",
@@ -82,8 +82,8 @@ El archivo privado `/private/fase7-requests.json` se prepara **fuera de Git**, c
       "x-fable-verification": "<ATESTACION_D06_V2_EXACTA_PARA_POST>"
     },
     "body": {
-      "case_id": "TEST-PROD-FASE7-PILOT01",
-      "state_id": "TEST-PROD-FASE7-STATE01",
+      "case_id": "FABLE-TEST-PROD-2026",
+      "state_id": "FABLE-TEST-STATE-2026",
       "operation_id": "TEST-PROD-FASE7-OPERATION01",
       "expected_revision": 0,
       "expected_native_revision": "<REVISION_REAL_DOC_TEST_EXISTENTE>",
@@ -92,7 +92,7 @@ El archivo privado `/private/fase7-requests.json` se prepara **fuera de Git**, c
     }
   },
   "get": {
-    "url": "https://fable-razona-prod.aldofloresp.workers.dev/api/d07/memory?case_id=TEST-PROD-FASE7-PILOT01&state_id=TEST-PROD-FASE7-STATE01",
+    "url": "https://fable-razona-prod.aldofloresp.workers.dev/api/d07/memory?case_id=FABLE-TEST-PROD-2026&state_id=FABLE-TEST-STATE-2026",
     "headers": {
       "cookie": "<COOKIE_ACCESS_AUTORIZADA>",
       "x-fable-verification": "<ATESTACION_D06_V2_EXACTA_PARA_GET>"
@@ -140,7 +140,7 @@ Implementación de código incorporada. La configuración de política está sel
 Inicialización de un **Google Doc nuevo de una sola pestaña**, como texto puro, sin tablas ni formato rico, con un JSON **en una sola línea** (no `{}`):
 
 ```json
-{"schema_version":2,"case_id":"TEST-PROD-FASE7-PILOT01","state_id":"TEST-PROD-FASE7-STATE01","logical_revision":0,"created_at":"2026-11-03T12:00:00.000Z","updated_at":"2026-11-03T12:00:00.000Z","content":{},"operations":[]}
+{"schema_version":2,"case_id":"FABLE-TEST-PROD-2026","state_id":"FABLE-TEST-STATE-2026","logical_revision":0,"created_at":"2026-11-03T12:00:00.000Z","updated_at":"2026-11-03T12:00:00.000Z","content":{},"operations":[]}
 ```
 
 Google Docs termina su texto con un salto de línea natural. No agregar títulos, tablas, contenido fuera del JSON ni pestañas adicionales. El `tab_id` debe extraerse del propio documento/API y no inventarse; `expected_native_revision` se obtendrá de Docs API antes del POST, no de la URL ni de este acta. La ACL debe ser una matriz de un único objeto y contener el **sub** de Access, no el correo (aunque ambos representen al mismo usuario).
@@ -158,3 +158,9 @@ Se incorporó `scripts/run-e2e-automated.js`, con procedimiento técnico en `doc
 ## 10. CI del ejecutor automatizado — verificado 2026-11-03
 
 PR de validación técnica [#31](https://github.com/ALDO5412/FABLE-RAZONA/pull/31), ejecución GitHub Actions [#267](https://github.com/ALDO5412/FABLE-RAZONA/actions/runs/41650441863): job `typecheck` `completed/success` sobre commit `1464a9c6f728be80cef0c4401c5f2abc1742781b`. Incluye las pruebas locales sintéticas de revisión nativa Google Docs, recibo HMAC y denegación sin autorización, además de la suite existente. **No ejecuta E2E productivo real ni verifica cifrado en reposo**. Las evidencias funcionales y la firma final permanecen **PENDIENTES**.
+
+## 11. Alineación de IDs FableGuard–D07 — 2026-11-03
+
+Por instrucción expresa del Fiscal se selecciona **exclusivamente** el par `FABLE-TEST-PROD-2026` y `FABLE-TEST-STATE-2026`. La expresión Python `CASE_RE` permite el `case_id`. D07 Gateway, proveedor Drive y ejecutor Node se alinearon para aceptar únicamente dicho par durante la política productiva sintética; la ACL y el documento deben actualizarse. Véase `docs/FASE7_AUTOMATED_E2E_RUNBOOK.md` sección 7.
+
+El `envelope` propuesto contiene hashes sintéticos calculados, útiles para la validación estructural de FableGuard; **no demuestra aprobación por el servicio Python remoto ni identidad de release real**. El cambio de código debe superar CI y ser desplegado en producción antes de modificar el Doc y la ACL. Se conserva el rechazo de expedientes reales. **No se emite certificación de E2E ni firma de Fase 7 por este cambio**.
