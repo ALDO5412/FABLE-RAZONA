@@ -9,7 +9,7 @@ const result=await build({entryPoints:['src/d07-drive-gateway.ts'],bundle:true,p
 const {handleD07Drive}=await import('data:text/javascript;base64,'+
  Buffer.from(result.outputFiles[0].contents).toString('base64'));
 const origin='https://fable-razona-prod.aldofloresp.workers.dev';
-const request=()=>new Request(origin+'/api/d07/memory?case_id=TEST-PROD-PILOT01&state_id=TEST-PROD-STATE01');
+const request=()=>new Request(origin+'/api/d07/memory?case_id=FABLE-TEST-PROD-2026&state_id=FABLE-TEST-STATE-2026');
 const base=()=>({
  D07_STORAGE_KIND:'GOOGLE_DRIVE',D07_DRIVE_POLICY:'PRODUCTION_SYNTHETIC_DRIVE_V1',
  GOOGLE_OAUTH_ORIGIN:origin,D07_GOOGLE_ACCESS_SUB:'new-prod-sub-0001',
@@ -17,7 +17,7 @@ const base=()=>({
  D07_PROD_SYNTHETIC_DOC_ID:'NEW_PROD_DOC_ID',
  D07_PROD_SYNTHETIC_ACCESS_SUB:'new-prod-sub-0001',
  D07_PROD_SYNTHETIC_CASE_ACL:JSON.stringify([{
-  case_id:'TEST-PROD-PILOT01',state_id:'TEST-PROD-STATE01',storage_kind:'GOOGLE_DRIVE',
+  case_id:'FABLE-TEST-PROD-2026',state_id:'FABLE-TEST-STATE-2026',storage_kind:'GOOGLE_DRIVE',
   file_id:'NEW_PROD_DOC_ID',tab_id:'t.0',principals:['new-prod-sub-0001']
  }]),
  D07_PROD_SYNTHETIC_RECEIPT_KEY:'x'.repeat(40),
@@ -53,11 +53,18 @@ test('non production synthetic namespace is rejected before Google access',async
  const env=base();
  const res=await handleD07Drive(new Request(origin+'/api/d07/memory?case_id=TEST-OLD&state_id=TEST-OLD'),env,'new-prod-sub-0001');
  assert.equal(res.status,403);
- assert.equal((await res.json()).denial_gate,'PRODUCTION_TEST_NAMESPACE');
+ assert.equal((await res.json()).denial_gate,'TEST_REFERENCE');
 });
 test('mismatched private ACL Doc identity fails closed',async()=>{
  const env=base();env.D07_PROD_SYNTHETIC_DOC_ID='OTHER_PROD_DOC';
  const res=await handleD07Drive(request(),env,'new-prod-sub-0001');
  assert.equal(res.status,403);
  assert.equal((await res.json()).denial_gate,'ACL_FILE');
+});
+
+test('production policy refuses older TEST-PROD namespace',async()=>{
+ const env=base();
+ const res=await handleD07Drive(new Request(origin+'/api/d07/memory?case_id=TEST-PROD-FASE7-PILOT01&state_id=TEST-PROD-FASE7-STATE01'),env,'new-prod-sub-0001');
+ assert.equal(res.status,403);
+ assert.equal((await res.json()).denial_gate,'TEST_REFERENCE');
 });
