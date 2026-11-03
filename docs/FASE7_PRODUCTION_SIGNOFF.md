@@ -132,3 +132,7 @@ Tras concluir todos los gates con evidencia y **firma expresa**, elaborar un cam
 ## 7. Estado de ejecución
 
 Implementación de código incorporada. La configuración de política está seleccionada pero falla cerrada sin los secretos exclusivos y el Doc nuevo, cuya existencia no consta en este proceso. Despliegue y E2E remoto **NO CERTIFICADOS**. El acta permanece SIN FIRMA.
+
+## Registro de CI
+
+Validación técnica de la política D07 segregada solicitada vía PR. No representa autorización E2E productiva.
