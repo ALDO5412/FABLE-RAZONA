@@ -13,9 +13,9 @@ const fail=reason=>{console.error('FAIL: '+reason);process.exitCode=1;};
 const mode=process.argv[2];
 if(mode==='--plan'){
   console.log(JSON.stringify({mode:'PLAN_ONLY',endpoint:ENDPOINT,
-    contract:'D07 Drive v2; two separately signed D06 v2 requests; isolated TEST case/state and precreated authorized Drive Doc',
+    contract:'D07 production policy PRODUCTION_SYNTHETIC_DRIVE_V1; two separately signed D06 v2 requests; isolated TEST-PROD case/state and precreated authorized new production Drive Doc',
     required:'private JSON with {post:{url,headers,body},get:{url,headers}}; fresh tokens x-fable-verification, authenticated Access identity',
-    write_gate:'requires explicit FABLE_FASE7_E2E_APPROVED environment phrase and --execute; PRODUCTION_DISABLED remains unchanged until separately reviewed',
+    write_gate:'requires dedicated production synthetic Doc/ACL/principal/receipt key and an explicit FABLE_FASE7_E2E_APPROVED phrase; no D1 synthetic endpoint',
     checksum:'SHA-256 of canonical JSON content, compared with receipt.payload.content_sha256 and Chat B GET content',
     limitation:'does not verify receipt HMAC or encrypted-at-rest bytes; these require independent trusted checks'}));
   process.exit(0);
@@ -30,9 +30,10 @@ if(process.env.FABLE_FASE7_E2E_APPROVED!=='SYNTHETIC_DRIVE_TEST_ONLY'){
 let cfg;
 try{cfg=JSON.parse(await readFile(process.argv[3],'utf8'));}catch{console.error('DENIED: unreadable request input');process.exit(3);}
 const p=cfg?.post,g=cfg?.get;
-const id=x=>typeof x==='string'&&/^TEST-[A-Za-z0-9_-]{8,100}$/.test(x);
+const id=x=>typeof x==='string'&&/^TEST-PROD-[A-Za-z0-9_-]{4,100}$/.test(x);
+const operationId=x=>typeof x==='string'&&/^TEST-[A-Za-z0-9_-]{8,100}$/.test(x);
 if(!p||!g||p.url!==ENDPOINT||!g.url?.startsWith(ENDPOINT+'?')||!id(p.body?.case_id)||!id(p.body?.state_id)||
-   !id(p.body?.operation_id)||p.body?.storage_kind!=='GOOGLE_DRIVE'||
+   !operationId(p.body?.operation_id)||p.body?.storage_kind!=='GOOGLE_DRIVE'||
    !Number.isSafeInteger(p.body?.expected_revision)||p.body.expected_revision<0||
    typeof p.body.expected_native_revision!=='string'||!p.body.expected_native_revision||
    p.body?.content?.marker!=='Prueba de producción FASE 7'||
