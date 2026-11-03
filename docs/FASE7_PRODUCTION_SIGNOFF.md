@@ -6,7 +6,7 @@
 - Fase 6.2: infraestructura desplegada y pantalla de Cloudflare Access constatadas por el titular; ver `docs/FASE6_2_PRODUCTION_CERTIFIED.md`.
 - URL: `https://fable-razona-prod.aldofloresp.workers.dev`.
 - Entornos privados D06/D07: configurados sin `workers.dev` ni preview URLs.
-- Estado operativo vigente: `READY_FOR_CASES="false"`; `D07_DRIVE_POLICY="PRODUCTION_DISABLED"`; `ENABLE_SYNTHETIC_TESTS="false"`; `PROMOTE=false`, `readyForCases=false`.
+- Estado operativo vigente: `READY_FOR_CASES="false"`; `D07_DRIVE_POLICY="PRODUCTION_SYNTHETIC_DRIVE_V1"` (fail-closed si faltan secretos); `ENABLE_SYNTHETIC_TESTS="false"`; `PROMOTE=false`, `readyForCases=false`.
 - Una pantalla de login Access **no demuestra** cifrado de datos, integridad de recibos, inexistencia de bypass ni capacidad operativa.
 
 ## 2. Hallazgo previo bloqueante (corregido en código; pendiente de provisionar secretos)
@@ -132,3 +132,19 @@ Tras concluir todos los gates con evidencia y **firma expresa**, elaborar un cam
 ## 7. Estado de ejecución
 
 Implementación de código incorporada. La configuración de política está seleccionada pero falla cerrada sin los secretos exclusivos y el Doc nuevo, cuya existencia no consta en este proceso. Despliegue y E2E remoto **NO CERTIFICADOS**. El acta permanece SIN FIRMA.
+
+## 8. Simplificación de alta manual (2026-11-03)
+
+**Cuatro secretos nuevos obligatorios:** `D07_PROD_SYNTHETIC_DOC_ID`, `D07_PROD_SYNTHETIC_ACCESS_SUB`, `D07_PROD_SYNTHETIC_CASE_ACL`, `D07_PROD_SYNTHETIC_RECEIPT_KEY`. `D07_STAGING_DOC_ID` es opcional y `D07_STAGING_ACCESS_SUB` se eliminó de los requisitos de código. Permite el mismo `sub` Access si es real y verificado. Continúan los requisitos independientes ya existentes de OAuth, `D07_GOOGLE_ACCESS_SUB`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, cifrado y clave D06.
+
+Inicialización de un **Google Doc nuevo de una sola pestaña**, como texto puro, sin tablas ni formato rico, con un JSON **en una sola línea** (no `{}`):
+
+```json
+{"schema_version":2,"case_id":"TEST-PROD-FASE7-PILOT01","state_id":"TEST-PROD-FASE7-STATE01","logical_revision":0,"created_at":"2026-11-03T12:00:00.000Z","updated_at":"2026-11-03T12:00:00.000Z","content":{},"operations":[]}
+```
+
+Google Docs termina su texto con un salto de línea natural. No agregar títulos, tablas, contenido fuera del JSON ni pestañas adicionales. El `tab_id` debe extraerse del propio documento/API y no inventarse; `expected_native_revision` se obtendrá de Docs API antes del POST, no de la URL ni de este acta. La ACL debe ser una matriz de un único objeto y contener el **sub** de Access, no el correo (aunque ambos representen al mismo usuario).
+
+Configurar con Cloudflare Dashboard → Workers & Pages → Worker frontal `fable-razona-prod` → Settings → Variables and Secrets → Add → Type `Secret`, ingresar name/value para cada uno y seleccionar Deploy. No incluir esos valores en GitHub. `D07_PROD_SYNTHETIC_RECEIPT_KEY` requiere 32 bytes de aleatoriedad criptográfica, preferentemente guardados directamente en el Dashboard.
+
+**Requisito pendiente importante:** el método `gdOrigin` de `src/google-drive.js` debe admitir el origen productivo para que OAuth pueda funcionar. Su lista de orígenes se actualizó en la rama junto con esta corrección; verificar nuevo deploy antes de usarlo.
