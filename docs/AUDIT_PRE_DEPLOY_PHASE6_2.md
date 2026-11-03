@@ -42,7 +42,7 @@ Esta NO es una auditoría exhaustiva de todo el árbol, toda la historia Git ni 
 | Búsqueda del repositorio completo por patrones de credenciales | ND | La búsqueda de código disponible cubre rama predeterminada y no garantiza cobertura de `feature/production-ready`, archivos ocultos ni historial. Un patrón de PEM produjo error de parser. |
 | Dependencias exactas registradas | PASS estático | `wrangler 4.154.0`, `esbuild 0.28.2`, `jose ^5.10.0`, `typescript ^5.8.3`. Lockfile presente. |
 | Auditoría de vulnerabilidades de TODO el árbol npm | **ND / PENDIENTE** | Fuentes públicas indican que Wrangler 4.154.0 no está afectado por el aviso del comando Pages desplegado en versiones anteriores; jose 5.10.0 no presenta vulnerabilidades directas conocidas en fuentes consultadas. Esto no sustituye `npm audit --audit-level=high` en lockfile actual. |
-| Guía productiva actualizada para workers.dev | **FAIL documental** | `docs/PRODUCTION_DEPLOYMENT_GUIDE.md` todavía exige `workers_dev=false` para los 3 Workers y refiere dominio no controlado `fable-razona.cl`. Debe armonizarse antes del despliegue. |
+| Guía productiva actualizada para workers.dev | **CORREGIDO (documentación)** | Ajustada para distinguir frontal público potencial y privados; informa que no se posee `fable-razona.cl` y que el origen OAuth debe corregirse tras confirmar hostname. Commit `9ec182c0`. |
 | Secretos de Worker, migraciones D1 y compatibilidad D06/D07 remotas | **ND** | No acreditados para este corte. No ejecutar migraciones por este informe. |
 | CI tras última corrección de workflow | **ND** | Los runs offline anteriores PASS no prueban el commit de aprobación `187c5512` ni la configuración Access real. |
 
@@ -59,7 +59,7 @@ Esta NO es una auditoría exhaustiva de todo el árbol, toda la historia Git ni 
 2. **Pendiente (bloqueante)**: demostrar que Cloudflare Access protege el hostname workers.dev del frontal (incluidos accesos sin identidad), sin rutas alternativas, política Bypass ni endpoint expuesto.
 3. **Pendiente**: verificar ausencia de secretos en todo el árbol e historial con escáner dedicado y revisar reportes de GitHub secret scanning; los ocho diffs inspeccionados no bastan.
 4. **Pendiente**: correr pruebas de CI/dry-run y `npm audit` sobre la versión definitiva.
-5. **Pendiente**: corregir guía obsoleta y confirmar ruta OAuth real y las credenciales del Worker; `GOOGLE_OAUTH_ORIGIN` todavía usa `https://fable-razona.cl` aunque el dominio no pertenece al proyecto.
+5. **Guía corregida en GitHub** (commit `9ec182c0`). **Pendiente**: confirmar ruta OAuth real y credenciales del Worker; `GOOGLE_OAUTH_ORIGIN` todavía usa `https://fable-razona.cl` aunque el dominio no pertenece al proyecto.
 6. **Pendiente**: atestiguar permisos del token Cloudflare y protección de environment `production`. No consta verificación administrativa desde este conector.
 
 ## 5. Dictamen de despliegue
@@ -67,3 +67,7 @@ Esta NO es una auditoría exhaustiva de todo el árbol, toda la historia Git ni 
 **NO-GO**: no se alcanza PASS global. Por tanto NO se creó commit de despliegue ni se reactivó `push`. El workflow permanece exclusivamente manual; no se ha autorizado `PROMOTE=true` ni `readyForCases=true` ni escrituras de expedientes reales.
 
 Gates mínimos: CI actual PASS, secret scan real, Access comprobado para hostname exacto, OAuth y guía reconciliados, credenciales/privilegios remotos verificados, E2E sintético negativo y aprobación de despliegue no automática.  
+
+## 6. Actualización documental
+
+La guía fue corregida después de la primera emisión del informe: commit `9ec182c05feebe8c3204b2de6df89895beaeffbe`. Se mantiene el dictamen NO-GO por las restantes condiciones no acreditadas.
