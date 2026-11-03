@@ -10,10 +10,10 @@ preview_urls = false
 
 [vars]
 D07_STORAGE_KIND = "GOOGLE_DRIVE"
-D07_DRIVE_POLICY = "PRODUCTION_DISABLED"
+D07_DRIVE_POLICY = "PRODUCTION_SYNTHETIC_DRIVE_V1"
 READY_FOR_CASES = "false" # Administrative guard; does not replace runtime checks.
 GOOGLE_OAUTH_ORIGIN = "https://fable-razona-prod.aldofloresp.workers.dev"
-ENABLE_SYNTHETIC_TESTS = "false"
+ENABLE_SYNTHETIC_TESTS = "false" # D1 synthetic endpoint remains disabled; this policy affects only D07 Drive TEST-PROD.
 ACCESS_TEAM_DOMAIN = "odd-hat-efa1.cloudflareaccess.com"
 ACCESS_AUD = "746e01835ab7b930c69e6a285fbe5ecce2c79f1f27475d65d64205cb58a33fe2"
 
@@ -36,7 +36,12 @@ service = "fable-razona-d06-prod"
 binding = "D07_STORAGE"
 service = "fable-razona-d07-prod"
 
-# D07_CASE_ACL and D07_RECEIPT_KEY must be configured for this Worker only.
+# FASE7 PRODUCTION SYNTHETIC: required dedicated Worker secrets (not TOML values):
+# D07_PROD_SYNTHETIC_DOC_ID, D07_PROD_SYNTHETIC_ACCESS_SUB,
+# D07_PROD_SYNTHETIC_CASE_ACL, D07_PROD_SYNTHETIC_RECEIPT_KEY.
+# Separate secrets GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, D07_GOOGLE_ACCESS_SUB and
+# OAuth vault must also be correctly configured. Missing secrets fail closed (503).
+# D07_CASE_ACL and D07_RECEIPT_KEY remain staging-only and must not be reused.
 # Missing configuration keeps the adapter fail-closed. Never add test signing keys here.
 
 # The backend Workers are named environments in this file. Bindings are not inherited.
