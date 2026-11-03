@@ -84,3 +84,5 @@ Si falla la emisión/autorización D06 o el acceso Google, el programa debe fall
 - Google Docs (lectura por conector, 2026-11-03): ID concreto encontrado, título `FABLE_FASE7_PRODUCTION_SYNTHETIC`, pestaña `t.0`, estado inicial lógico cero y `revisionId` nativo existente. No se copia el revisionId al repositorio porque cambia.
 - La compilación, tests y despliegue del nuevo script **requieren CI actualizado**; el script no se ha ejecutado contra sistemas reales en este registro.
 - Los gates adicionales de recuperación, accesos no autorizados y cifrado en reposo siguen abiertos. `PROMOTE=false`, `readyForCases=false`, `READY_FOR_CASES="false"`.
+
+CI: PR de validación técnica del runner, sin tráfico remoto E2E ni secrets productivos.
