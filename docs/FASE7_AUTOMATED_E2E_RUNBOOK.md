@@ -90,3 +90,29 @@ Si falla la emisión/autorización D06 o el acceso Google, el programa debe fall
 Para peticiones protegidas por Cloudflare Access, el emisor utiliza el **token de aplicación** `CF_Authorization` del hostname `fable-razona-prod.aldofloresp.workers.dev`; no utilizar el token de sesión global de `odd-hat-efa1.cloudflareaccess.com`. Enviar cookie `CF_Authorization=<jwt>` y cabecera `cf-access-jwt-assertion` con el mismo JWT. Desde la aplicación navegador: Herramientas del desarrollador → Application → Storage → Cookies → hostname frontal → `CF_Authorization`; copiar solo a un archivo local protegido, nunca a chat, ticket, repo o captura. El Worker verifica el JWT. El emisor extrae el sujeto para ligar la atestación.
 
 **El valor exacto de `FABLE_D06_APPROVED_ENVELOPE_JSON` no se obtiene ni deduce del código del emisor; depende de los campos y reglas de FableGuard en el verificador Python privado.** No utilizar `{}` ni `{"approved":true}` ni otro objeto inventado. Recuperar el JSON aprobado por el host emisor de staging/producción o por documentación formal de su política, con validación de correspondencia a método, caso, estado, operación y principal antes de ejecutar. La existencia de HMAC no implica aprobación FableGuard.
+
+## 7. FASE7 — Reconciliación de identificadores FableGuard y D07 (2026-11-03)
+
+**IDs únicos del piloto:** `case_id=FABLE-TEST-PROD-2026`, `state_id=FABLE-TEST-STATE-2026`. El validador Python `CASE_RE` permite el primero; se actualizó D07 (`src/d07-drive-gateway.ts` y `src/d07-google-drive.mjs`) para admitir **solo ese par** en producción sintética. Los antiguos `TEST-PROD-FASE7-*` dejan de estar autorizados. **Es imprescindible desplegar esta versión antes de cambiar la ACL**; una modificación solo del Doc/ACL provocaría `CASE_ACCESS_DENIED`.
+
+Google Doc único: `1yRckAaH3vcFSzTJJm5yFrZnF_xqlMoiSfluEVoABVEc` (pestaña `t.0`). Sustituir todo su contenido de estado inicial por esta **línea JSON** sin formato ni tablas, manteniendo el salto de línea final:
+
+```json
+{"schema_version":2,"case_id":"FABLE-TEST-PROD-2026","state_id":"FABLE-TEST-STATE-2026","logical_revision":0,"created_at":"2026-11-03T12:00:00.000Z","updated_at":"2026-11-03T12:00:00.000Z","content":{},"operations":[]}
+```
+
+ACL productiva, con el `sub` Access informado **pero sujeto a comprobación criptográfica por el Worker**:
+
+```json
+[{"case_id":"FABLE-TEST-PROD-2026","state_id":"FABLE-TEST-STATE-2026","storage_kind":"GOOGLE_DRIVE","file_id":"1yRckAaH3vcFSzTJJm5yFrZnF_xqlMoiSfluEVoABVEc","tab_id":"t.0","principals":["4e87e47e-a3b2-54c3-8ffd-df782970832b"]}]
+```
+
+Sobre **sintético de prueba, NO constancia de autorización del verificador remoto**:
+
+```json
+{"case_id":"FABLE-TEST-PROD-2026","state_id":"FABLE-TEST-STATE-2026","action_type":"ANALISIS","release_status":"CANDIDATE","product_hash":"35a516c32dbb2808290416c92e882c1982c761396627b683565835a1580ffed3","output":{"claims":[]},"output_sha256":"9ab10f0f885c9c17b9bb160e685330f8e0891ef8f13bba2ae0d86091e62bb844","evidence":[],"legal_citations":[],"documents":[],"external_destinations":[],"final":false}
+```
+
+El `product_hash` anterior es únicamente `SHA256(UTF8("FABLE-RAZONA-FASE7-SYNTHETIC-PRODUCT-2026-11-03"))`, **no** identifica un artefacto RC real ni certifica una versión. El `output_sha256` es `SHA256` del JSON canónico Python `{"claims":[]}`. El runtime Python de referencia comprueba `CASE_RE`, `action_type`, `release_status` y hash de salida; el verificador remoto D06 **podría imponer controles adicionales**. Ninguna ejecución local debe pretender forzar un PASS del remoto.
+
+**Comandos:** usar `node scripts/run-e2e-automated.js --plan` y `--execute` con `.env` privado, claves y JWT auténticos y frescos. No reutilizar una operación ya escrita: el runner detiene solicitudes cuando la revisión lógica no es cero. El estado `READY_FOR_CASES="false"` no cambia. El cifrado en reposo del JSON Google Doc permanece sin acreditar.
