@@ -43,3 +43,5 @@ solo ChatGPT → Worker → Drive remoto ni habilita expedientes reales.
 <!-- production one-shot after environment secret was configured, 2026-11-03; no case activation -->
 
 <!-- FASE7: one-shot deploy of fail-closed PRODUCTION_SYNTHETIC_DRIVE_V1 policy on 2026-11-03; real cases disabled -->
+
+<!-- FASE7 one-shot deployment of exact FABLE-TEST-PROD-2026 pilot IDs; readyForCases=false; 2026-11-03 -->
