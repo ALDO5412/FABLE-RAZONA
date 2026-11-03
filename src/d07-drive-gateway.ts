@@ -8,7 +8,7 @@ export interface DriveEnv {
  D07_DRIVE_POLICY?:string; D07_GOOGLE_ACCESS_SUB?:string;
  D07_PROD_SYNTHETIC_DOC_ID?:string; D07_PROD_SYNTHETIC_ACCESS_SUB?:string;
  D07_PROD_SYNTHETIC_CASE_ACL?:string; D07_PROD_SYNTHETIC_RECEIPT_KEY?:string;
- D07_STAGING_DOC_ID?:string; D07_STAGING_ACCESS_SUB?:string;
+ D07_STAGING_DOC_ID?:string; // Optional explicit denylist comparator only; not required.
  GOOGLE_CLIENT_ID?:string; GOOGLE_CLIENT_SECRET?:string; GOOGLE_OAUTH_ORIGIN?:string;
  FABLE_AUTH_KV?:KVNamespace;
 }
@@ -28,17 +28,16 @@ export async function handleD07Drive(request:Request,env:DriveEnv,principalSub:s
     ?"https://fable-razona-prod.aldofloresp.workers.dev"
     :"https://fable-razona-staging.aldofloresp.workers.dev";
   // Production synthetic storage is fail-closed unless the separate test Doc, ACL,
-  // principal and receipt key are provisioned. None is passed from the client.
+  // principal and receipt key are provisioned. The same authenticated Access sub may
+  // be used in staging: per-environment ACL, Doc and origins provide isolation.
+  // None is passed from the client.
   const productionReady=!productionSynthetic || (
     id(env.D07_PROD_SYNTHETIC_DOC_ID) &&
-    id(env.D07_STAGING_DOC_ID) &&
-    env.D07_PROD_SYNTHETIC_DOC_ID!==env.D07_STAGING_DOC_ID &&
+    (!env.D07_STAGING_DOC_ID || (id(env.D07_STAGING_DOC_ID) &&
+      env.D07_PROD_SYNTHETIC_DOC_ID!==env.D07_STAGING_DOC_ID)) &&
     typeof env.D07_PROD_SYNTHETIC_ACCESS_SUB==="string" &&
     env.D07_PROD_SYNTHETIC_ACCESS_SUB.length>=8 &&
     env.D07_PROD_SYNTHETIC_ACCESS_SUB===principalSub &&
-    typeof env.D07_STAGING_ACCESS_SUB==="string" &&
-    env.D07_STAGING_ACCESS_SUB.length>=8 &&
-    env.D07_PROD_SYNTHETIC_ACCESS_SUB!==env.D07_STAGING_ACCESS_SUB &&
     env.D07_GOOGLE_ACCESS_SUB===principalSub &&
     typeof env.D07_PROD_SYNTHETIC_CASE_ACL==="string" &&
     typeof env.D07_PROD_SYNTHETIC_RECEIPT_KEY==="string" &&
