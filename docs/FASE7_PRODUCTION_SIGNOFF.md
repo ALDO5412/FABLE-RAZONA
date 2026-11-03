@@ -154,3 +154,7 @@ Configurar con Cloudflare Dashboard → Workers & Pages → Worker frontal `fabl
 Se incorporó `scripts/run-e2e-automated.js`, con procedimiento técnico en `docs/FASE7_AUTOMATED_E2E_RUNBOOK.md`. Obtiene la revisión nativa de Google Docs por OAuth, solicita atestaciones D06-2 frescas para cada método desde el emisor privado, ejecuta POST y GET y verifica SHA-256 y HMAC del recibo con la clave productiva local. No se publica una solicitud firmada ni credenciales en GitHub.
 
 **Estado:** IMPLEMENTADO EN CÓDIGO; prueba remota NO EJECUTADA / SIN EVIDENCIA. El documento de firma permanece PENDIENTE. Un eventual `PASS_CONTENT_HASH_AND_HMAC` **no acredita cifrado de Google Docs en reposo**, porque el proveedor `src/d07-google-drive.mjs` escribe JSON de estado en texto al Doc. La fila de cifrado del gate 3 no debe pasar a verde sin evidencia e implementación separadas. No cambiar `PROMOTE=false` ni `readyForCases=false`.
+
+## 10. CI del ejecutor automatizado — verificado 2026-11-03
+
+PR de validación técnica [#31](https://github.com/ALDO5412/FABLE-RAZONA/pull/31), ejecución GitHub Actions [#267](https://github.com/ALDO5412/FABLE-RAZONA/actions/runs/41650441863): job `typecheck` `completed/success` sobre commit `1464a9c6f728be80cef0c4401c5f2abc1742781b`. Incluye las pruebas locales sintéticas de revisión nativa Google Docs, recibo HMAC y denegación sin autorización, además de la suite existente. **No ejecuta E2E productivo real ni verifica cifrado en reposo**. Las evidencias funcionales y la firma final permanecen **PENDIENTES**.
