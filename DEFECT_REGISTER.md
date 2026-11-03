@@ -111,3 +111,18 @@ La política productiva sintética permite ahora **la misma identidad Access ver
 Implementado `scripts/run-e2e-automated.js` y `docs/FASE7_AUTOMATED_E2E_RUNBOOK.md`: lectura Google Docs API con OAuth local, revisión nativa/estado inicial, firma D06-2 por solicitud mediante emisor privado aprobado, POST/GET a D07 sintético `TEST-PROD-*`, comparación de SHA-256 y verificación local HMAC-SHA-256 del recibo. El script exige JWT Access humano vigente, clave D06 administrada por Python y `envelope` aprobado, sin fabricar atestaciones ni identidades. **Sin ejecución remota acreditada**; no se modificaron expedientes reales ni `READY_FOR_CASES="false"`.
 
 **Hallazgo independiente bloqueante:** `src/d07-google-drive.mjs` persiste JSON de estado legible en Google Docs; no hay evidencia de cifrado AES-256-GCM de ese contenido. Un `PASS_CONTENT_HASH_AND_HMAC` no certificará cifrado en reposo ni habilitará Fase 7. D05/D06/D07 conservan el cierre parcial de infraestructura y TEST; gates productivos sin cierre. `PROMOTE=false`, `readyForCases=false`.
+
+
+## Cierre de infraestructura Fase 6.2 — 2026-11-03 (decisión actual)
+
+**DECISIÓN DEL TITULAR:** cierre del hito de **infraestructura** exclusivamente. Documentos de control: [certificación Fase 6.2](docs/FASE6_2_PRODUCTION_CERTIFIED.md) y [acta de cierre](docs/FASE6_2_FINAL_CLOSURE_ACT.md). El titular informa frontal desplegado, pantalla Cloudflare Access en producción, D06/D07 privados desplegados, cuatro secretos sintéticos cargados y workflow productivo verde para el commit `684ed538`. En esta consulta no consta ID de run de despliegue confirmado independientemente; sí consta CI de alineación de IDs [#277](https://github.com/ALDO5412/FABLE-RAZONA/actions/runs/41663567873), completed/success.
+
+**D05 (P0):** cierre **solo de infraestructura frontal/Access por aceptación del titular**. Permanecen abiertos la prueba independiente de alcance total de Access, ausencia de bypass y runtime funcional productivo.
+
+**D06 (P0):** presencia del Worker privado **por declaración del titular**; verificación firmada Python/D06 v2, JWT, controles anti-replay y envelope en producción **PENDIENTES**. El CI de contrato no sustituye el ensayo remoto.
+
+**D07 (P0):** presencia del Worker privado y cuatro secretos nuevos **por declaración del titular**. Configuración actual `D07_DRIVE_POLICY="PRODUCTION_SYNTHETIC_DRIVE_V1"`, no `PRODUCTION_DISABLED`; `READY_FOR_CASES="false"`, `ENABLE_SYNTHETIC_TESTS="false"`. Los IDs sintéticos permitidos por código son únicamente `FABLE-TEST-PROD-2026` y `FABLE-TEST-STATE-2026`. **E2E real de Google Docs, readback y HMAC diferidos**, no PASS. Falta evidencia de cifrado del documento en reposo: el adaptador Docs persiste JSON legible.
+
+**Gobierno:** `VALIDATION_PENDING`, `PROMOTE=false`, `readyForCases=false` como decisión de no promoción; `READY_FOR_CASES="false"` consta en TOML. **NO-GO para expedientes reales.** No se ejecutaron hoy scripts E2E, ni migraciones, ni modificación de main o expedientes reales.
+
+**Siguiente hito separado:** Fase 7 de ingeniería; recopilar evidencia de despliegue y reglas Access, ejecutar E2E con autorización y credenciales privadas, verificar rechazo de casos no autorizados, integridad y cifrado, recuperación y firma operativa. El aplazamiento no se interpreta como aprobación funcional.
