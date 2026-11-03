@@ -22,7 +22,6 @@ const base=()=>({
  }]),
  D07_PROD_SYNTHETIC_RECEIPT_KEY:'x'.repeat(40),
  D07_STAGING_DOC_ID:'STAGING_DOC_ID',
- D07_STAGING_ACCESS_SUB:'staging-sub-0001',
  FABLE_AUTH_KV:{get:()=>null,put:()=>null,delete:()=>null}
 });
 test('missing private production fixture secrets fail closed without network',async()=>{
@@ -34,10 +33,16 @@ test('production Doc must differ from staging Doc',async()=>{
  const res=await handleD07Drive(request(),env,'new-prod-sub-0001');
  assert.equal(res.status,503);
 });
-test('production principal must differ from staging principal',async()=>{
- const env=base();env.D07_STAGING_ACCESS_SUB=env.D07_PROD_SYNTHETIC_ACCESS_SUB;
+test('same authenticated Access principal as staging is allowed up to Drive validation',async()=>{
+ const env=base(); // No staging principal secret is required.
  const res=await handleD07Drive(request(),env,'new-prod-sub-0001');
- assert.equal(res.status,503);
+ // Missing real OAuth/Google transport still fails; it must not fail the policy setup gate.
+ assert.notEqual((await res.json()).error,'DRIVE_SETUP_REQUIRED');
+});
+test('staging Doc comparator is optional when production Doc and exclusive ACL are configured',async()=>{
+ const env=base(); delete env.D07_STAGING_DOC_ID;
+ const res=await handleD07Drive(request(),env,'new-prod-sub-0001');
+ assert.notEqual((await res.json()).error,'DRIVE_SETUP_REQUIRED');
 });
 test('staging Origin cannot be accepted for production policy',async()=>{
  const env=base();env.GOOGLE_OAUTH_ORIGIN='https://fable-razona-staging.aldofloresp.workers.dev';
