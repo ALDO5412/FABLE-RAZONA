@@ -1400,7 +1400,7 @@ var GD_RELEASE = "2026-10-20.6";
 var GD_ORIGIN = "https://fable-razona.aldofloresp.workers.dev";
 function gdOrigin(env) {
   const origin = env.GOOGLE_OAUTH_ORIGIN || GD_ORIGIN;
-  if (![GD_ORIGIN, "https://fable-razona-staging.aldofloresp.workers.dev"].includes(origin)) throw Error("INVALID_OAUTH_ORIGIN");
+  if (![GD_ORIGIN, "https://fable-razona-staging.aldofloresp.workers.dev", "https://fable-razona-prod.aldofloresp.workers.dev"].includes(origin)) throw Error("INVALID_OAUTH_ORIGIN");
   return origin;
 }
 var GD_SCOPE = "https://www.googleapis.com/auth/drive.file";
