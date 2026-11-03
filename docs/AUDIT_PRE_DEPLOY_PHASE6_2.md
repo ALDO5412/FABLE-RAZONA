@@ -71,3 +71,12 @@ Gates mínimos: CI actual PASS, secret scan real, Access comprobado para hostnam
 ## 6. Actualización documental
 
 La guía fue corregida después de la primera emisión del informe: commit `9ec182c05feebe8c3204b2de6df89895beaeffbe`. Se mantiene el dictamen NO-GO por las restantes condiciones no acreditadas.
+
+## 7. Actualización 2026-11-03 — corrección OAuth y revisión parcial de secretos
+
+- **[V]** Commit `dfc70233da649d709d5c31de8adff79a3b8ff15a`: `GOOGLE_OAUTH_ORIGIN` se cambió al valor declarado `https://fable-razona-prod.aldofloresp.workers.dev`. **[ND]** La existencia del hostname y coincidencia de redirect URI autorizado de Google Cloud no están verificadas.
+- El conector de búsqueda GitHub consultó por `api_key`, `secret`, `password`, `token` y `private_key` en el repositorio y devolvió cero resultados. **[ND]** No constituye `git grep` exhaustivo: su índice puede estar limitado a la rama predeterminada y omitir rutas o commits. No se ejecutó `git grep` local.
+- Los identificadores Access AUD, Team Domain, D1/KV son configuraciones visibles, no claves privadas. Referencias a `secrets.CLOUDFLARE_PROD_API_TOKEN` son nombres de variables de GitHub Actions, no valores de token.
+- **Pendiente**: scanner completo tipo `gitleaks`/GitHub secret scanning y `git grep` sobre el checkout objetivo, comprobando hallazgos sin publicar contenido secreto. Revisión del historial completo todavía no acreditada.
+- **Pendiente**: `npm audit --audit-level=high` y suite CI sobre HEAD. No declarar PASS sin run asociado y conclusión `success`.
+- La comprobación de Cloudflare Access en `workers.dev` permanece sin evidencia remota; abrir el frontal podría exponer endpoints. El bloqueo NO-GO se mantiene.
