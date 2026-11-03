@@ -80,3 +80,9 @@ La guía fue corregida después de la primera emisión del informe: commit `9ec1
 - **Pendiente**: scanner completo tipo `gitleaks`/GitHub secret scanning y `git grep` sobre el checkout objetivo, comprobando hallazgos sin publicar contenido secreto. Revisión del historial completo todavía no acreditada.
 - **Pendiente**: `npm audit --audit-level=high` y suite CI sobre HEAD. No declarar PASS sin run asociado y conclusión `success`.
 - La comprobación de Cloudflare Access en `workers.dev` permanece sin evidencia remota; abrir el frontal podría exponer endpoints. El bloqueo NO-GO se mantiene.
+
+## 9. Resultado CI de postcorrección
+
+**[V] PASS**: PR #28, run GitHub Actions `41632669979` (Validación técnica FABLE RAZONA, job `typecheck` `completed/success`), sobre commit `ed60a76ce039a4788da125893a6d1ac7ba4aa692`. Incluyó script `scripts/audit-secret-markers.sh` con resultado de ejecución satisfactorio; `npm audit --audit-level=high`, tests Node/Python, recuperación y navegador concluyeron. El script detecta patrones de secretos sin mostrar valores; la ausencia de coincidencias fuertes NO certifica el historial completo. La PR #28 está en Draft y ese script no se ha fusionado todavía en `feature/production-ready`.
+
+**Bloqueo remoto subsistente:** no se acreditó la asociación Cloudflare Access con el hostname real `workers.dev`. El titular asume la verificación inmediatamente después de crear el endpoint. Un PASS de CI no confirma accesibilidad ni autenticación remotas.
