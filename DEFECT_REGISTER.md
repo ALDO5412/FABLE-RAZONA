@@ -105,3 +105,9 @@ Se incorporó `PRODUCTION_SYNTHETIC_DRIVE_V1` en el gateway D07 productivo. La s
 ## Fase 7 — Simplificación de identidad Access (2026-11-03)
 
 La política productiva sintética permite ahora **la misma identidad Access verificada** para staging y producción. Se retiró la comparación obligatoria de `D07_STAGING_ACCESS_SUB`, y `D07_STAGING_DOC_ID` es opcional. Permanecen obligatorios un documento de producción nuevo, la ACL exclusiva vinculada al `sub` firmado, la clave HMAC exclusiva, la restricción TEST-PROD, el origen productivo y la validación D06. Se actualizó el origen permitido en `src/google-drive.js` y el bundle versionado. Sin recursos de Google, OAuth y secretos productivos acreditados, no se declara E2E PASS ni se habilitan casos reales.
+
+## Fase 7 — Ejecutor E2E automatizado, 2026-11-03
+
+Implementado `scripts/run-e2e-automated.js` y `docs/FASE7_AUTOMATED_E2E_RUNBOOK.md`: lectura Google Docs API con OAuth local, revisión nativa/estado inicial, firma D06-2 por solicitud mediante emisor privado aprobado, POST/GET a D07 sintético `TEST-PROD-*`, comparación de SHA-256 y verificación local HMAC-SHA-256 del recibo. El script exige JWT Access humano vigente, clave D06 administrada por Python y `envelope` aprobado, sin fabricar atestaciones ni identidades. **Sin ejecución remota acreditada**; no se modificaron expedientes reales ni `READY_FOR_CASES="false"`.
+
+**Hallazgo independiente bloqueante:** `src/d07-google-drive.mjs` persiste JSON de estado legible en Google Docs; no hay evidencia de cifrado AES-256-GCM de ese contenido. Un `PASS_CONTENT_HASH_AND_HMAC` no certificará cifrado en reposo ni habilitará Fase 7. D05/D06/D07 conservan el cierre parcial de infraestructura y TEST; gates productivos sin cierre. `PROMOTE=false`, `readyForCases=false`.
