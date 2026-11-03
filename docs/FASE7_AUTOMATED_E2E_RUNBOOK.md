@@ -84,3 +84,9 @@ Si falla la emisión/autorización D06 o el acceso Google, el programa debe fall
 - Google Docs (lectura por conector, 2026-11-03): ID concreto encontrado, título `FABLE_FASE7_PRODUCTION_SYNTHETIC`, pestaña `t.0`, estado inicial lógico cero y `revisionId` nativo existente. No se copia el revisionId al repositorio porque cambia.
 - La compilación, tests y despliegue del nuevo script **requieren CI actualizado**; el script no se ha ejecutado contra sistemas reales en este registro.
 - Los gates adicionales de recuperación, accesos no autorizados y cifrado en reposo siguen abiertos. `PROMOTE=false`, `readyForCases=false`, `READY_FOR_CASES="false"`.
+
+## 6. Sesión Access del navegador y origen de la política D06
+
+Para peticiones protegidas por Cloudflare Access, el emisor utiliza el **token de aplicación** `CF_Authorization` del hostname `fable-razona-prod.aldofloresp.workers.dev`; no utilizar el token de sesión global de `odd-hat-efa1.cloudflareaccess.com`. Enviar cookie `CF_Authorization=<jwt>` y cabecera `cf-access-jwt-assertion` con el mismo JWT. Desde la aplicación navegador: Herramientas del desarrollador → Application → Storage → Cookies → hostname frontal → `CF_Authorization`; copiar solo a un archivo local protegido, nunca a chat, ticket, repo o captura. El Worker verifica el JWT. El emisor extrae el sujeto para ligar la atestación.
+
+**El valor exacto de `FABLE_D06_APPROVED_ENVELOPE_JSON` no se obtiene ni deduce del código del emisor; depende de los campos y reglas de FableGuard en el verificador Python privado.** No utilizar `{}` ni `{"approved":true}` ni otro objeto inventado. Recuperar el JSON aprobado por el host emisor de staging/producción o por documentación formal de su política, con validación de correspondencia a método, caso, estado, operación y principal antes de ejecutar. La existencia de HMAC no implica aprobación FableGuard.
