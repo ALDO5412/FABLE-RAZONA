@@ -23,12 +23,12 @@ for(const [label,pattern] of Object.entries({
   bridge:/^name\s*=\s*"fable-razona-d06-prod"\s*$/m,
   storage:/^name\s*=\s*"fable-razona-d07-prod"\s*$/m,
   no_cases:/READY_FOR_CASES\s*=\s*"false"/,
-  no_drive:/D07_DRIVE_POLICY\s*=\s*"PRODUCTION_DISABLED"/,
+  prod_synthetic_drive:/D07_DRIVE_POLICY\s*=\s*"PRODUCTION_SYNTHETIC_DRIVE_V1"/,
   no_synthetic_http:/ENABLE_SYNTHETIC_TESTS\s*=\s*"false"/,
   database:/database_id\s*=\s*"3c85254a-9c3e-4916-b026-a3ed065fc423"/,
   kv:/id\s*=\s*"93237581603641f889cc3521884dfb4a"/
 })) assert.match(s,pattern,label);
-console.log('PASS configuration guard: frontend workers.dev enabled; D06/D07 private; cases disabled');
+console.log('PASS configuration guard: frontend workers.dev enabled; private D06/D07; production synthetic Drive selected; D1 synthetic and real cases disabled');
 NODE
 # In execute mode verify credentials before costly tests/dry-runs.
 # GitHub Actions maps secrets.CLOUDFLARE_PROD_API_TOKEN from environment: production.
