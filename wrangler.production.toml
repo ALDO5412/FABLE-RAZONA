@@ -41,6 +41,8 @@ service = "fable-razona-d07-prod"
 # D07_PROD_SYNTHETIC_CASE_ACL, D07_PROD_SYNTHETIC_RECEIPT_KEY.
 # Separate secrets GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, D07_GOOGLE_ACCESS_SUB and
 # OAuth vault must also be correctly configured. Missing secrets fail closed (503).
+# Production secrets: DOC_ID, ACCESS_SUB, CASE_ACL, RECEIPT_KEY. Staging Doc comparator optional.
+# Staging and production MAY use the same verified Access sub; never reuse the same Doc or ACL.
 # D07_CASE_ACL and D07_RECEIPT_KEY remain staging-only and must not be reused.
 # Missing configuration keeps the adapter fail-closed. Never add test signing keys here.
 
