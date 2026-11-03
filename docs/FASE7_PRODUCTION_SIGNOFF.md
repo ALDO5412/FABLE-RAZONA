@@ -9,8 +9,8 @@
 - Estado operativo vigente: `READY_FOR_CASES="false"`; `D07_DRIVE_POLICY="PRODUCTION_DISABLED"`; `ENABLE_SYNTHETIC_TESTS="false"`; `PROMOTE=false`, `readyForCases=false`.
 - Una pantalla de login Access **no demuestra** cifrado de datos, integridad de recibos, inexistencia de bypass ni capacidad operativa.
 
-## 2. Hallazgo previo bloqueante
-`src/d07-drive-gateway.ts` solo acepta `D07_DRIVE_POLICY="TEST_DRIVE_DOCS_V1"` **Y** `GOOGLE_OAUTH_ORIGIN="https://fable-razona-staging.aldofloresp.workers.dev"`. Por ello, no existe actualmente una política compatible con el origen productivo. Cambiar solamente `D07_DRIVE_POLICY` a TEST en producción NO permite el flujo. En cambio, `ENABLE_SYNTHETIC_TESTS="true"` activa el endpoint `/api/tests/synthetic-memory` que puede escribir en D1 productivo: no prueba Drive y aumenta su superficie de escritura. **No cambiar estas dos variables en producción hasta implementar y revisar una política FASE7 segregada**, con ACL de únicamente identificadores TEST y Docs exclusivos, restricciones por usuario, D06, revocación, expiración y desactivación posterior.
+## 2. Hallazgo previo bloqueante (corregido en código; pendiente de provisionar secretos)
+`src/d07-drive-gateway.ts` solo acepta `D07_DRIVE_POLICY="TEST_DRIVE_DOCS_V1"` **Y** `GOOGLE_OAUTH_ORIGIN="https://fable-razona-staging.aldofloresp.workers.dev"`. Se implementó una nueva política productiva compatible con su origen en el código actual; NO se debe sustituir la política TEST de staging en producción. Cambiar solamente `D07_DRIVE_POLICY` a TEST en producción NO permite el flujo. En cambio, `ENABLE_SYNTHETIC_TESTS="true"` activa el endpoint `/api/tests/synthetic-memory` que puede escribir en D1 productivo: no prueba Drive y aumenta su superficie de escritura. **No cambiar estas dos variables en producción hasta implementar y revisar una política FASE7 segregada**, con ACL de únicamente identificadores TEST y Docs exclusivos, restricciones por usuario, D06, revocación, expiración y desactivación posterior.
 
 ## 2A. Implementación de política sintética productiva (2026-11-03)
 
@@ -19,7 +19,7 @@ Cambios versionados:
 - `src/d07-drive-gateway.ts` reconoce `PRODUCTION_SYNTHETIC_DRIVE_V1` y exige origen HTTPS exacto `https://fable-razona-prod.aldofloresp.workers.dev`. Conserva JWT Access verificado y mediación D06 v2 antes de entrar al gateway, y reutiliza la implementación existente de CAS, recibo HMAC-SHA-256 y lectura posterior.
 - `wrangler.production.toml` selecciona `D07_DRIVE_POLICY="PRODUCTION_SYNTHETIC_DRIVE_V1"`, conserva `READY_FOR_CASES="false"` y `ENABLE_SYNTHETIC_TESTS="false"`. Este último mantiene deshabilitado el endpoint D1 sintético: **la política nueva solo abarca D07 Drive**.
 - La entrada requiere, como secretos exclusivos del Worker frontal: `D07_PROD_SYNTHETIC_DOC_ID`, `D07_PROD_SYNTHETIC_ACCESS_SUB`, `D07_PROD_SYNTHETIC_CASE_ACL`, `D07_PROD_SYNTHETIC_RECEIPT_KEY`. Nunca utilizar IDs/credenciales de staging. `D07_GOOGLE_ACCESS_SUB` debe corresponder al principal autorizado en producción. El ACL productivo debe contener exactamente **una** fila, con un Doc previamente creado, un tab válido, el único principal permitido y par caso/estado `TEST-PROD-*`.
-- No se acepta el ID del Doc desde la solicitud; se usa el secreto del servidor y se exige concordancia con el ACL privado. El gateway da **503 DRIVE_SETUP_REQUIRED** cuando falta configuración. Un token/secret de staging no debe usarse para completar los requisitos.
+- Adicionalmente, el Worker exige \`D07_STAGING_DOC_ID\` y \`D07_STAGING_ACCESS_SUB\` como secretos de comparación: rechazará la activación si el Doc o principal productivo coincide con staging. No copiar otros secretos, tokens ni permisos de staging.\n- No se acepta el ID del Doc desde la solicitud; se usa el secreto del servidor y se exige concordancia con el ACL privado. El gateway da **503 DRIVE_SETUP_REQUIRED** cuando falta configuración. Un token/secret de staging no debe usarse para completar los requisitos.
 - Los campos `case_id` y `state_id` deben comenzar por `TEST-PROD-`. La firma D06 se emite por el servicio autorizado para cada solicitud y no se omite.
 
 **Pendientes reales para prueba productiva:** crear y acreditar Doc/tab exclusivos, configurar secretos sin divulgarlos, autenticar un principal Access exclusivo para esta política, conceder OAuth en producción, verificar protección Access para toda la URL, verificar hash y firma HMAC por un segundo procedimiento. Un principal distinto no se puede inventar ni deducir de un correo. Hasta contar con esos recursos, la política produce denegación; **no existe PASS E2E**.
@@ -30,7 +30,7 @@ Comandos para cargar los secretos desde una consola privada autenticada (solicit
 npx wrangler secret put D07_PROD_SYNTHETIC_DOC_ID --config wrangler.production.toml --env=""
 npx wrangler secret put D07_PROD_SYNTHETIC_ACCESS_SUB --config wrangler.production.toml --env=""
 npx wrangler secret put D07_PROD_SYNTHETIC_CASE_ACL --config wrangler.production.toml --env=""
-npx wrangler secret put D07_PROD_SYNTHETIC_RECEIPT_KEY --config wrangler.production.toml --env=""
+npx wrangler secret put D07_PROD_SYNTHETIC_RECEIPT_KEY --config wrangler.production.toml --env=""\nnpx wrangler secret put D07_STAGING_DOC_ID --config wrangler.production.toml --env=""\nnpx wrangler secret put D07_STAGING_ACCESS_SUB --config wrangler.production.toml --env=""
 ```
 
 El formato ACL de producción es un **esquema**, no un dato autorizado:
