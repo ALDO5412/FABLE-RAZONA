@@ -62,7 +62,7 @@ $prodKeyHex | npx wrangler secret put ENCRYPTION_MASTER_KEY --config wrangler.pr
 $env:ENCRYPTION_MASTER_KEY = $prodKeyB64
 ```
 
-El comando `secret put` puede crear un Worker vacío si todavía no existe. Mantén sin rutas el frontal y `workers_dev=false`. La clave maestra se carga solo en el frontal; no se entrega a los servicios privados ni a Python. Si se usa CI posteriormente, configura el formato hexadecimal como secreto del Worker y el formato base64 únicamente para el paso de migración; nunca intercambies representaciones sin convertir.
+El comando `secret put` puede crear un Worker vacío si todavía no existe. No ejecutes `secret put` antes de verificar el destino y la configuración del Worker. El frontal actualmente está configurado con `workers_dev=true` y los privados D06/D07 con `workers_dev=false`; **eso habilita una URL potencialmente pública en el frontal**, no acredita protección de Cloudflare Access. La clave maestra se carga solo en el frontal; no se entrega a los servicios privados ni a Python. Si se usa CI posteriormente, configura el formato hexadecimal como secreto del Worker y el formato base64 únicamente para el paso de migración; nunca intercambies representaciones sin convertir.
 
 ## 4. Aplicar las migraciones y cifrar una importación revisada
 
@@ -137,17 +137,16 @@ npx wrangler deploy --config wrangler.production.toml --env d07_storage
 npx wrangler deploy --config wrangler.production.toml
 ```
 
-Los privados usan service bindings. `workers_dev=false` y `preview_urls=false` evitan endpoints alternativos en los tres Workers. La política `PRODUCTION_DISABLED` mantiene Drive rechazando operaciones: el gateway actual valida explícitamente una política y origen de otro entorno. Cambiar un nombre TOML no implementa soporte de Drive en producción. `READY_FOR_CASES="false"` es un marcador administrativo, no un interruptor de seguridad universal; los bloqueos efectivos son la política denegada, ausencia de ACL/vault, pruebas deshabilitadas y memoria de expedientes deshabilitada. No actives la política de TEST en producción.
+Los privados usan service bindings. D06 y D07 mantienen `workers_dev=false` y `preview_urls=false`; el frontal tiene `workers_dev=true` y `preview_urls=false` para evaluar la URL gratuita. Esta preparación **requiere verificación remota de Access antes de considerarla segura**. La política `PRODUCTION_DISABLED` mantiene Drive rechazando operaciones: el gateway actual valida explícitamente una política y origen de otro entorno. Cambiar un nombre TOML no implementa soporte de Drive en producción. `READY_FOR_CASES="false"` es un marcador administrativo, no un interruptor de seguridad universal; los bloqueos efectivos son la política denegada, ausencia de ACL/vault, pruebas deshabilitadas y memoria de expedientes deshabilitada. No actives la política de TEST en producción.
 
-## 7. Preparar el dominio `fable-razona.cl`
+## 7. Verificación del subdominio gratuito `workers.dev` (sin dominio propio)
 
-1. En [Cloudflare](https://dash.cloudflare.com/), agrega la zona `fable-razona.cl` y completa la delegación DNS si aún no existe. El dominio es un ejemplo: debes ser su titular o estar autorizado.
-2. En [Zero Trust](https://one.dash.cloudflare.com/), crea una aplicación **Access → Applications → Self-hosted** para el hostname exacto. Configura el acceso exclusivo autorizado y denegación por defecto. Copia AUD y team domain al TOML.
-3. Comprueba la aplicación Access **antes** de asociar el hostname al Worker. No habilites reglas de bypass públicas.
-4. Cuando vayas a exponer solo la infraestructura, descomenta la línea `routes` del TOML (`custom_domain=true`) y ejecuta de nuevo `npx wrangler deploy --config wrangler.production.toml`. Alternativa: **Workers & Pages → fable-razona-prod → Settings → Domains & Routes → Add → Custom Domain**. Mantén el TOML sincronizado para no perder la ruta en el siguiente despliegue.
-5. Espera DNS/TLS activos y verifica que Access exige identidad. No consideres `/healthz` como prueba de permisos de expedientes.
-6. El cliente OAuth de producción requerirá el callback HTTPS exacto `/oauth/google/callback`, credenciales propias y un bootstrap de vault diseñado para producción. No lo conectes todavía: esta tarea deja `readyForCases=false`.
-
+1. El usuario ha declarado que no posee el dominio `fable-razona.cl`. No crear rutas ni callbacks para ese hostname sin control de la zona. La referencia `GOOGLE_OAUTH_ORIGIN="https://fable-razona.cl"` está **obsoleta para un flujo OAuth productivo**; actualizarla únicamente después de verificar el hostname real y el proveedor OAuth, mediante PR separada.
+2. En el dashboard de Cloudflare, confirmar el subdominio `*.workers.dev` real del Worker frontal, sin presumir el nombre a partir del Team Domain de Access.
+3. En Zero Trust, confirmar aplicación Access que cubra el destino exacto del Worker frontal y la URL `workers.dev`, política que permita solo la identidad autorizada y ausencia de Bypass. Comprobarlo con una solicitud anónima y con la identidad esperada; la presencia de AUD en Wrangler no demuestra que Access intercepte.
+4. El frontend tiene `workers_dev=true` para pruebas, D06/D07 permanecen privados, y no debe activarse ninguna `routes` personalizada. No utilizar pruebas E2E con expedientes reales.
+5. Mantener `READY_FOR_CASES="false"`, `D07_DRIVE_POLICY="PRODUCTION_DISABLED"`; una escritura Drive productiva debe seguir denegada. Preparar las pruebas sintéticas segregadas y la validación de cifrado según sus propios gates, sin relajar bloqueos.
+6. Certificar rutas, secretos, denegación de identidades no autorizadas, privacidad, rollback y estado de CI antes de abrir cualquier uso operativo.
 ## 8. Comprobación final
 
 Confirma nombres `fable-razona-prod`, `fable-razona-d06-prod`, `fable-razona-d07-prod`; D1/KV nuevos; privados sin URL pública; acceso sin identidad denegado; memoria de expedientes deshabilitada; Drive denegado por la política de preparación. No realices escrituras de expedientes como verificación de infraestructura. Conserva el hash del commit y los resultados de las migraciones sin secretos. Esto prepara producción, no la certifica ni habilita expedientes.
