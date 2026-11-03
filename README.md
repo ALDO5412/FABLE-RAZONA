@@ -41,3 +41,5 @@ solo ChatGPT → Worker → Drive remoto ni habilita expedientes reales.
 <!-- Fase 6.2 authorized one-shot provisioning trigger 2026-11-03; cases remain disabled. -->
 
 <!-- production one-shot after environment secret was configured, 2026-11-03; no case activation -->
+
+<!-- FASE7: one-shot deploy of fail-closed PRODUCTION_SYNTHETIC_DRIVE_V1 policy on 2026-11-03; real cases disabled -->
