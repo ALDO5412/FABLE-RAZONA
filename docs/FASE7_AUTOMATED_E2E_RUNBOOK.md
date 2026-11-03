@@ -116,3 +116,5 @@ Sobre **sintético de prueba, NO constancia de autorización del verificador rem
 El `product_hash` anterior es únicamente `SHA256(UTF8("FABLE-RAZONA-FASE7-SYNTHETIC-PRODUCT-2026-11-03"))`, **no** identifica un artefacto RC real ni certifica una versión. El `output_sha256` es `SHA256` del JSON canónico Python `{"claims":[]}`. El runtime Python de referencia comprueba `CASE_RE`, `action_type`, `release_status` y hash de salida; el verificador remoto D06 **podría imponer controles adicionales**. Ninguna ejecución local debe pretender forzar un PASS del remoto.
 
 **Comandos:** usar `node scripts/run-e2e-automated.js --plan` y `--execute` con `.env` privado, claves y JWT auténticos y frescos. No reutilizar una operación ya escrita: el runner detiene solicitudes cuando la revisión lógica no es cero. El estado `READY_FOR_CASES="false"` no cambia. El cifrado en reposo del JSON Google Doc permanece sin acreditar.
+
+Validación CI: rama de comprobación sin despliegue; el origen productivo requiere despliegue controlado posterior.
