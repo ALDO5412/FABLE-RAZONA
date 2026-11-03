@@ -86,3 +86,13 @@ La guía fue corregida después de la primera emisión del informe: commit `9ec1
 **[V] PASS**: PR #28, run GitHub Actions `41632669979` (Validación técnica FABLE RAZONA, job `typecheck` `completed/success`), sobre commit `ed60a76ce039a4788da125893a6d1ac7ba4aa692`. Incluyó script `scripts/audit-secret-markers.sh` con resultado de ejecución satisfactorio; `npm audit --audit-level=high`, tests Node/Python, recuperación y navegador concluyeron. El script detecta patrones de secretos sin mostrar valores; la ausencia de coincidencias fuertes NO certifica el historial completo. La PR #28 está en Draft y ese script no se ha fusionado todavía en `feature/production-ready`.
 
 **Bloqueo remoto subsistente:** no se acreditó la asociación Cloudflare Access con el hostname real `workers.dev`. El titular asume la verificación inmediatamente después de crear el endpoint. Un PASS de CI no confirma accesibilidad ni autenticación remotas.
+
+## 10. Incidencia de despliegue por credenciales productivas (2026-11-03)
+
+**Evidencia del job aportada por el titular:** tres `wrangler deploy --dry-run` llegaron a completarse, pero el script terminó con `Missing dedicated production Cloudflare credentials` y código de salida 3. Como `CLOUDFLARE_ACCOUNT_ID` figura asignado explícitamente en el workflow, el indicio principal es un `CLOUDFLARE_API_TOKEN` vacío/no disponible. Esto **no acredita** que el token almacenado sea inválido: puede no existir en el entorno `production`, tener otro nombre, o no estar accesible para ese job.
+
+**Corrección de diagnóstico:** commit `0d75566186a9185e948dd9ea6a580f5d04100f5e`, `scripts/provision-prod-workers-no-routes.sh`: comprobación temprana para `--execute` con mensaje inequívoco y sin registrar el secreto; Worker frontal despliega y simula explícitamente el entorno raíz (`--env=""`). Los entornos D06 y D07 siguen invocándose por su nombre. El script conserva la negativa a desplegar sin credenciales, aprobación y cuenta esperada.
+
+**Pendiente externo BLOQUEANTE:** verificar en GitHub → Settings → Environments → `production` → Environment secrets que existe una entrada **exactamente** `CLOUDFLARE_PROD_API_TOKEN`, con token Cloudflare Worker Scripts Edit y permisos de recursos necesarios. La herramienta de repositorio disponible no permite leer o escribir secretos de Actions ni demostrar su disponibilidad. No agregar credenciales a TOML, script, commit, workflow, conversación o logs. El workflow permanece manual; la corrección del script no ejecuta despliegues.
+
+**Resultado:** falla por variable de entorno no resuelta; no certificada como fallo de tests ni de infraestructura Cloudflare. Reintento solo después de confirmar la configuración secreta y registrar la ejecución con conclusión verificable.
