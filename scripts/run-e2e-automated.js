@@ -15,8 +15,8 @@ import {issueD06} from './issue_d06.js';
 export const DOC_ID='1yRckAaH3vcFSzTJJm5yFrZnF_xqlMoiSfluEVoABVEc';
 export const ORIGIN='https://fable-razona-prod.aldofloresp.workers.dev';
 export const ENDPOINT=ORIGIN+'/api/d07/memory';
-export const CASE='TEST-PROD-FASE7-PILOT01';
-export const STATE='TEST-PROD-FASE7-STATE01';
+export const CASE='FABLE-TEST-PROD-2026';
+export const STATE='FABLE-TEST-STATE-2026';
 export const OPERATION='TEST-PROD-FASE7-OPERATION01';
 const EXPECTED='Prueba de producción FASE 7';
 const sha256=async value=>{
