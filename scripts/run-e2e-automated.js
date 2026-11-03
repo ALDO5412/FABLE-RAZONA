@@ -158,8 +158,11 @@ export async function execute(env=process.env,{onEvent=()=>{}}={}){
   expected_revision:0,expected_native_revision:revisionId,
   content:{marker:EXPECTED},storage_kind:'GOOGLE_DRIVE'};
  const body=JSON.stringify(payload);
- const baseHeaders={'content-type':'application/json','cf-access-jwt-assertion':accessJwt};
- const getHeaders={'cf-access-jwt-assertion':accessJwt};
+ // Cloudflare Access authenticates the browser/application cookie before reaching the Worker.
+ // The verified application JWT is also provided to the Worker for its explicit JWT check.
+ const accessHeaders={'cookie':'CF_Authorization='+accessJwt,'cf-access-jwt-assertion':accessJwt};
+ const baseHeaders={'content-type':'application/json',...accessHeaders};
+ const getHeaders={...accessHeaders};
  const issue=async(method,uri,headers,data,envelope)=>{
   const req=new Request(uri,{method,headers,...(data?{body:data}:{})});
   const signed=await issueD06(req,{principalSub:sub,envelope,signingKey,ttl:30});
