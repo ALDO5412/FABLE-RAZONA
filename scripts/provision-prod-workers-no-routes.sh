@@ -30,11 +30,19 @@ for(const [label,pattern] of Object.entries({
 })) assert.match(s,pattern,label);
 console.log('PASS configuration guard: frontend workers.dev enabled; D06/D07 private; cases disabled');
 NODE
+# In execute mode verify credentials before costly tests/dry-runs.
+# GitHub Actions maps secrets.CLOUDFLARE_PROD_API_TOKEN from environment: production.
+if [[ "$MODE" == "--execute" ]]; then
+  [[ "${FABLE_PROD_APPROVAL:-}" == "CREATE_THREE_WORKERS_WITHOUT_ROUTES_ONLY" ]] || { echo 'ERROR: Missing explicit deployment approval' >&2; exit 3; }
+  [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]] || { echo 'ERROR: CLOUDFLARE_API_TOKEN is empty. Check GitHub Actions environment production secret CLOUDFLARE_PROD_API_TOKEN and its access rules. Never print the token.' >&2; exit 3; }
+  [[ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]] || { echo 'ERROR: CLOUDFLARE_ACCOUNT_ID is empty' >&2; exit 3; }
+  [[ "${CLOUDFLARE_ACCOUNT_ID}" == "3543787b81dd7a1931a127706f3b1848" ]] || { echo 'ERROR: Cloudflare account mismatch' >&2; exit 3; }
+fi
 npm run check
 npm test
 npx wrangler deploy --dry-run --config "$CONFIG" --env d06_bridge
 npx wrangler deploy --dry-run --config "$CONFIG" --env d07_storage
-npx wrangler deploy --dry-run --config "$CONFIG"
+npx wrangler deploy --dry-run --config "$CONFIG" --env=""
 if [[ "$MODE" == "--plan" ]]; then
   echo "PLAN PASS; no remote provisioning performed."
   exit 0
@@ -45,5 +53,5 @@ fi
 # Deliberately no D1 migrations, secret put, DNS, routes or public health probes.
 npx wrangler deploy --config "$CONFIG" --env d06_bridge
 npx wrangler deploy --config "$CONFIG" --env d07_storage
-npx wrangler deploy --config "$CONFIG"
+npx wrangler deploy --config "$CONFIG" --env=""
 echo 'PROVISIONING COMMANDS FINISHED. Verify frontend workers.dev is protected by Access; D06/D07 must have no public URLs.'
