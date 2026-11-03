@@ -6,6 +6,8 @@ import {boundedText,MemoryError} from "./d07-storage.js";
 export interface DriveEnv {
  D07_STORAGE_KIND?:string; D07_CASE_ACL?:string; D07_RECEIPT_KEY?:string;
  D07_DRIVE_POLICY?:string; D07_GOOGLE_ACCESS_SUB?:string;
+ D07_PROD_SYNTHETIC_DOC_ID?:string; D07_PROD_SYNTHETIC_ACCESS_SUB?:string;
+ D07_PROD_SYNTHETIC_CASE_ACL?:string; D07_PROD_SYNTHETIC_RECEIPT_KEY?:string;
  GOOGLE_CLIENT_ID?:string; GOOGLE_CLIENT_SECRET?:string; GOOGLE_OAUTH_ORIGIN?:string;
  FABLE_AUTH_KV?:KVNamespace;
 }
@@ -19,9 +21,28 @@ export async function handleD07Drive(request:Request,env:DriveEnv,principalSub:s
  try{
   if(!["GET","POST"].includes(request.method))throw new MemoryError(405,"METHOD_NOT_ALLOWED");
   const url=new URL(request.url);
-  if(env.D07_STORAGE_KIND!=="GOOGLE_DRIVE" || env.D07_DRIVE_POLICY!=="TEST_DRIVE_DOCS_V1" ||
-    env.GOOGLE_OAUTH_ORIGIN!=="https://fable-razona-staging.aldofloresp.workers.dev" ||
-    url.origin!==env.GOOGLE_OAUTH_ORIGIN || !env.D07_RECEIPT_KEY || new TextEncoder().encode(env.D07_RECEIPT_KEY).length<32 ||
+  const productionSynthetic=env.D07_DRIVE_POLICY==="PRODUCTION_SYNTHETIC_DRIVE_V1";
+  const staging=env.D07_DRIVE_POLICY==="TEST_DRIVE_DOCS_V1";
+  const expectedOrigin=productionSynthetic
+    ?"https://fable-razona-prod.aldofloresp.workers.dev"
+    :"https://fable-razona-staging.aldofloresp.workers.dev";
+  // Production synthetic storage is fail-closed unless the separate test Doc, ACL,
+  // principal and receipt key are provisioned. None is passed from the client.
+  const productionReady=!productionSynthetic || (
+    id(env.D07_PROD_SYNTHETIC_DOC_ID) &&
+    typeof env.D07_PROD_SYNTHETIC_ACCESS_SUB==="string" &&
+    env.D07_PROD_SYNTHETIC_ACCESS_SUB.length>=8 &&
+    env.D07_PROD_SYNTHETIC_ACCESS_SUB===principalSub &&
+    env.D07_GOOGLE_ACCESS_SUB===principalSub &&
+    typeof env.D07_PROD_SYNTHETIC_CASE_ACL==="string" &&
+    typeof env.D07_PROD_SYNTHETIC_RECEIPT_KEY==="string" &&
+    new TextEncoder().encode(env.D07_PROD_SYNTHETIC_RECEIPT_KEY).length>=32
+  );
+  // Staging retains its existing receipt key/ACL, and prod never falls back to them.
+  const receiptSecret=productionSynthetic?env.D07_PROD_SYNTHETIC_RECEIPT_KEY:env.D07_RECEIPT_KEY;
+  if(env.D07_STORAGE_KIND!=="GOOGLE_DRIVE" || (!productionSynthetic&&!staging) ||
+    env.GOOGLE_OAUTH_ORIGIN!==expectedOrigin || url.origin!==expectedOrigin ||
+    !productionReady || !receiptSecret || new TextEncoder().encode(receiptSecret).length<32 ||
     !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || env.D07_GOOGLE_ACCESS_SUB!==principalSub ||
     !env.FABLE_AUTH_KV?.get || !env.FABLE_AUTH_KV?.put || !env.FABLE_AUTH_KV?.delete)
    throw new MemoryError(503,"DRIVE_SETUP_REQUIRED");
@@ -41,16 +62,21 @@ export async function handleD07Drive(request:Request,env:DriveEnv,principalSub:s
   if(typeof input.case_id!=="string" || !/^TEST-[A-Za-z0-9_-]{1,150}$/.test(input.case_id) ||
      typeof input.state_id!=="string" || !/^TEST-[A-Za-z0-9_-]{1,150}$/.test(input.state_id))
    throw new CaseAclError("TEST_REFERENCE");
+  if(productionSynthetic && (!input.case_id.startsWith("TEST-PROD-") ||
+     !input.state_id.startsWith("TEST-PROD-")))
+   throw new CaseAclError("PRODUCTION_TEST_NAMESPACE");
   let acl:any;
-  try{acl=JSON.parse(env.D07_CASE_ACL||"");}catch{throw new CaseAclError("ACL_PARSE");}
+  const aclSource=productionSynthetic?env.D07_PROD_SYNTHETIC_CASE_ACL:env.D07_CASE_ACL;
+  try{acl=JSON.parse(aclSource||"");}catch{throw new CaseAclError("ACL_PARSE");}
   if(!Array.isArray(acl))throw new CaseAclError("ACL_SHAPE");
   const matches=acl.filter((r:any)=>r?.case_id===input.case_id && r?.state_id===input.state_id);
   const row=matches[0];
-  if(matches.length!==1)throw new CaseAclError("ACL_MATCH");
+  if(matches.length!==1 || (productionSynthetic && acl.length!==1))throw new CaseAclError("ACL_MATCH");
   if(row.storage_kind!=="GOOGLE_DRIVE")throw new CaseAclError("ACL_STORAGE");
-  if(!id(row.file_id))throw new CaseAclError("ACL_FILE");
+  if(!id(row.file_id) || (productionSynthetic && row.file_id!==env.D07_PROD_SYNTHETIC_DOC_ID))throw new CaseAclError("ACL_FILE");
   if(!validDocsTabId(row.tab_id))throw new CaseAclError("ACL_TAB");
-  if(!Array.isArray(row.principals)||!row.principals.includes(principalSub))throw new CaseAclError("ACL_PRINCIPAL");
+  if(!Array.isArray(row.principals)||!row.principals.includes(principalSub) ||
+     (productionSynthetic && (row.principals.length!==1 || row.principals[0]!==env.D07_PROD_SYNTHETIC_ACCESS_SUB)))throw new CaseAclError("ACL_PRINCIPAL");
   if(acl.filter((r:any)=>r?.file_id===row.file_id).length!==1)throw new CaseAclError("ACL_FILE_REUSED");
   // Check the whole write before any Google request or credential decryption.
   if(request.method==="POST" && (!id(input.operation_id) || !Number.isSafeInteger(input.expected_revision) ||
@@ -60,7 +86,7 @@ export async function handleD07Drive(request:Request,env:DriveEnv,principalSub:s
    throw new MemoryError(400,"INVALID_INPUT");
   let token:Promise<string>|undefined;
   const transport=new GoogleDriveTransport({accessToken:()=>token??=getGoogleDriveAccessToken(env,principalSub)});
-  const receiptKey=await crypto.subtle.importKey("raw",new TextEncoder().encode(env.D07_RECEIPT_KEY),
+  const receiptKey=await crypto.subtle.importKey("raw",new TextEncoder().encode(receiptSecret),
    {name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
   const provider=new GoogleDriveMemoryStorage({transport,receiptKey,binding:{
    case_id:input.case_id,state_id:input.state_id,file_id:row.file_id,tab_id:row.tab_id,actor_sub:principalSub}});
