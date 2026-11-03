@@ -152,3 +152,5 @@ Configurar con Cloudflare Dashboard → Workers & Pages → Worker frontal `fabl
 ## Registro de revisión de identidad
 
 Cambios de una sola identidad Access sujetos a validación técnica en CI, sin aprobación automática de expedientes reales.
+
+CI retry: regenerated dashboard bundle aligned with production OAuth allowlist; no production deployment in this PR.
