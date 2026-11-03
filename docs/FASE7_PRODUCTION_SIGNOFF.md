@@ -1,0 +1,94 @@
+# FABLE RAZONA — Fase 7: autorización operativa y cierre E2E productivo
+
+**Estado documental: PENDIENTE DE ENSAYO Y FIRMA.** Este archivo es una plantilla de acta; su incorporación a GitHub NO constituye autorización ni certificación. Fecha de preparación: 2026-11-03.
+
+## 1. Antecedentes
+- Fase 6.2: infraestructura desplegada y pantalla de Cloudflare Access constatadas por el titular; ver `docs/FASE6_2_PRODUCTION_CERTIFIED.md`.
+- URL: `https://fable-razona-prod.aldofloresp.workers.dev`.
+- Entornos privados D06/D07: configurados sin `workers.dev` ni preview URLs.
+- Estado operativo vigente: `READY_FOR_CASES="false"`; `D07_DRIVE_POLICY="PRODUCTION_DISABLED"`; `ENABLE_SYNTHETIC_TESTS="false"`; `PROMOTE=false`, `readyForCases=false`.
+- Una pantalla de login Access **no demuestra** cifrado de datos, integridad de recibos, inexistencia de bypass ni capacidad operativa.
+
+## 2. Hallazgo previo bloqueante
+`src/d07-drive-gateway.ts` solo acepta `D07_DRIVE_POLICY="TEST_DRIVE_DOCS_V1"` **Y** `GOOGLE_OAUTH_ORIGIN="https://fable-razona-staging.aldofloresp.workers.dev"`. Por ello, no existe actualmente una política compatible con el origen productivo. Cambiar solamente `D07_DRIVE_POLICY` a TEST en producción NO permite el flujo. En cambio, `ENABLE_SYNTHETIC_TESTS="true"` activa el endpoint `/api/tests/synthetic-memory` que puede escribir en D1 productivo: no prueba Drive y aumenta su superficie de escritura. **No cambiar estas dos variables en producción hasta implementar y revisar una política FASE7 segregada**, con ACL de únicamente identificadores TEST y Docs exclusivos, restricciones por usuario, D06, revocación, expiración y desactivación posterior.
+
+## 3. Gates y evidencia requerida para firma
+| Gate | Resultado | Identificador de evidencia / responsable |
+|---|---|---|
+| GitHub CI y despliegue Fase 7 controlado | PENDIENTE | __________________ |
+| Access para URL exacta; pruebas de identidad autorizada y no autorizada, sin bypass | PENDIENTE | __________________ |
+| D06 v2 Python firmado, emisión separada por solicitud, anti-replay y rechazo de token inválido | PENDIENTE | __________________ |
+| Policy Drive FASE7 segregada, secretos de producción exclusivos, ACL/Doc/Tab TEST | PENDIENTE | __________________ |
+| POST Chat A y GET Chat B independientes, CAS y continuidad | PENDIENTE | __________________ |
+| Recibo: HMAC verificado con material de confianza; SHA-256 contenido y snapshot | PENDIENTE | __________________ |
+| Cifrado AES-256-GCM en reposo: inspección autorizada del material persistido, descifrado probado | PENDIENTE | __________________ |
+| Recuperación/rollback y controles de denegación | PENDIENTE | __________________ |
+| `PROMOTE=false` y `readyForCases=false` hasta firma y comprobación | VIGENTE POR INSTRUCCIÓN | __________________ |
+
+**Ninguna celda PENDIENTE se considera PASS por silencio ni por el hito Fase 6.2.** Las credenciales, recibos firmados o documentos con datos personales no deben adjuntarse a este archivo.
+
+## 4. Instrucciones para E2E sintético después de reparar y desplegar la policy
+El harness `scripts/e2e-production-synthetic.js` consume dos peticiones HTTP exactas ya firmadas por un emisor D06 v2 de confianza, con sesiones Access autorizadas. El comando `--plan` **no ejecuta red**.
+
+```bash
+node scripts/e2e-production-synthetic.js --plan
+```
+
+El archivo privado `/private/fase7-requests.json` se prepara **fuera de Git**, con la forma:
+
+```json
+{
+  "post": {
+    "url": "https://fable-razona-prod.aldofloresp.workers.dev/api/d07/memory",
+    "headers": {
+      "content-type": "application/json",
+      "cookie": "<COOKIE_ACCESS_AUTORIZADA>",
+      "x-fable-verification": "<ATESTACION_D06_V2_EXACTA_PARA_POST>"
+    },
+    "body": {
+      "case_id": "TEST-FASE7-PILOT01",
+      "state_id": "TEST-FASE7-STATE01",
+      "operation_id": "TEST-FASE7-OPERATION01",
+      "expected_revision": 0,
+      "expected_native_revision": "<REVISION_REAL_DOC_TEST_EXISTENTE>",
+      "content": {"marker": "Prueba de producción FASE 7"},
+      "storage_kind": "GOOGLE_DRIVE"
+    }
+  },
+  "get": {
+    "url": "https://fable-razona-prod.aldofloresp.workers.dev/api/d07/memory?case_id=TEST-FASE7-PILOT01&state_id=TEST-FASE7-STATE01",
+    "headers": {
+      "cookie": "<COOKIE_ACCESS_AUTORIZADA>",
+      "x-fable-verification": "<ATESTACION_D06_V2_EXACTA_PARA_GET>"
+    }
+  }
+}
+```
+
+Nota: los marcadores son intencionales, **no credenciales utilizables**. La firma D06 v2 depende de método, URL, bytes de body, `principal_sub` autorizado y headers funcionales efectivos. Usar `scripts/issue_d06.js` exclusivamente en el host emisor privado, con el `D06_SIGNING_KEY` y `envelope` aprobados; generar **dos** tokens diferentes con expiración corta y nonce único, uno para POST y otro para GET. No registrar tokens ni cookies en CI/archivos compartidos. La evidencia de Chat A y Chat B con sesiones independientes exige una segunda ejecución/cliente autenticado; el harness por sí solo **no la acredita**.
+
+Una vez concluida la revisión de Fase 7, preparado el Doc autorizado y abiertas exclusivamente las pruebas sintéticas:
+
+```bash
+FABLE_FASE7_E2E_APPROVED=SYNTHETIC_DRIVE_TEST_ONLY \
+node scripts/e2e-production-synthetic.js --execute /private/fase7-requests.json
+```
+
+El script compara `SHA-256(JSON canónico(content))` contra `receipt.payload.content_sha256` y contra la lectura GET. **No valida la firma HMAC del recibo ni el cifrado at-rest**; sus resultados requieren pruebas independientes en gates anteriores. Si la política Drive permanece deshabilitada, debe fallar cerrado y **no se debe modificarla para forzar PASS**.
+
+## 5. Activación futura de expedientes (no autorizada en esta acta)
+Tras concluir todos los gates con evidencia y **firma expresa**, elaborar un cambio separado de configuración, sujeto a revisión y despliegue controlado. Para el guard conocido, la modificación sería `READY_FOR_CASES = "true"` en `wrangler.production.toml`, seguida del workflow autorizado; **NO ejecutarlo actualmente**.
+
+`PROMOTE` y `readyForCases` no están definidos como variables mutables en este TOML: verificar sus fuentes maestras y mecanismo de autorización antes de cambiarlas. No equivale a ejecutar `wrangler secret put` ni a cambiar un valor de dashboard. La activación real requiere comprobar gates efectivos en código/ACL/Drive, no solo marcar booleanos.
+
+## 6. Declaración del Fiscal Instructor (SIN FIRMA)
+«Declaro haber examinado los resultados individualizados de Access, D06, D07, integridad de recibos, cifrado, recuperación y controles de autorización documentados en esta acta. Reconozco que cualquier activación de expedientes reales requiere una orden expresa y comprobación técnica posterior al cambio».
+
+- Fiscal Instructor: **Aldo Enrique Flores Puentes**
+- Fecha y hora de firma: **____________________**
+- Identificador del expediente/acta de autorización: **____________________**
+- Evidencias adjuntas, hashes de informes saneados: **____________________**
+- Firma: **____________________**
+- Decisión de habilitar operación real: **NO EMITIDA / PENDIENTE**
+
+**No se presume ni simula la firma. La Fase 7 continúa NO-GO para expedientes reales.**
