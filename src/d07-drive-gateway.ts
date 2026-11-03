@@ -64,12 +64,13 @@ export async function handleD07Drive(request:Request,env:DriveEnv,principalSub:s
   if(!input || Array.isArray(input) || typeof input!=="object" || Object.keys(input).some(k=>!fields.includes(k)) ||
      (Object.hasOwn(input,"storage_kind") && input.storage_kind!=="GOOGLE_DRIVE"))
    throw new MemoryError(400,"INVALID_INPUT");
-  if(typeof input.case_id!=="string" || !/^TEST-[A-Za-z0-9_-]{1,150}$/.test(input.case_id) ||
-     typeof input.state_id!=="string" || !/^TEST-[A-Za-z0-9_-]{1,150}$/.test(input.state_id))
+  if(typeof input.case_id!=="string" ||
+     !(productionSynthetic?input.case_id==="FABLE-TEST-PROD-2026":/^TEST-[A-Za-z0-9_-]{1,150}$/.test(input.case_id)) ||
+     typeof input.state_id!=="string" ||
+     !(productionSynthetic?input.state_id==="FABLE-TEST-STATE-2026":/^TEST-[A-Za-z0-9_-]{1,150}$/.test(input.state_id)))
    throw new CaseAclError("TEST_REFERENCE");
-  if(productionSynthetic && (!input.case_id.startsWith("TEST-PROD-") ||
-     !input.state_id.startsWith("TEST-PROD-")))
-   throw new CaseAclError("PRODUCTION_TEST_NAMESPACE");
+  // FABLE-TEST-PROD-2026 is the single pilot ID approved by the fiscal;
+  // a general FABLE-TEST-* allowance would unnecessarily widen production access.
   let acl:any;
   const aclSource=productionSynthetic?env.D07_PROD_SYNTHETIC_CASE_ACL:env.D07_CASE_ACL;
   try{acl=JSON.parse(aclSource||"");}catch{throw new CaseAclError("ACL_PARSE");}
