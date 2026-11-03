@@ -1,62 +1,56 @@
-# FABLE RAZONA — Certificación de infraestructura de producción, Fase 6.2
+# FABLE RAZONA — Certificación acotada del hito de infraestructura de producción (Fase 6.2)
 
-**Fecha:** 2026-11-03 (Chile)  
-**Estado:** **CERTIFICACIÓN DE DESPLIEGUE E INTERCEPCIÓN DE ACCESS — POR DECLARACIÓN DEL TITULAR**. No constituye certificación funcional E2E ni autorización de expedientes reales.  
-**Rama:** `feature/production-ready`  
-**Referencia de despliegue solicitado:** `dd339bef9fff2f26aa746741fc33f784257897b8` (commit que disparó el workflow de aprovisionamiento).  
-**Referencia de limpieza:** `0932935cb44e94141be91af2c0dfcf5c63a918ed` (eliminación del disparador `push`).
+**Fecha de cierre:** 2026-11-03 (Chile)  
+**Emisor de la declaración de aceptación:** Fiscal Instructor / titular del proyecto  
+**Estado del hito:** **CERRADO POR ACEPTACIÓN DEL TITULAR — INFRAESTRUCTURA Y ACCESO**.  
+**Estado del producto:** **VALIDATION_PENDING / NO-GO para expedientes reales**.  
+**Rama de trabajo:** `feature/production-ready`.
 
-## 1. Declaración y alcance de la evidencia
+> **Alcance probatorio:** Este certificado registra la aceptación formal del titular y contrasta las configuraciones versionadas en GitHub. No equivale a un certificado de seguridad emitido por Cloudflare, a una auditoría independiente de reglas Access ni a una certificación E2E. La ausencia de bypass en todas las rutas, la integridad HMAC, la disponibilidad continua y el cifrado de datos Drive en reposo no se han comprobado de forma independiente en este cierre.
 
-El Fiscal Instructor/titular declaró expresamente, el 2026-11-03, haber verificado en una ventana de incógnito:
+## 1. Objeto y criterio de cierre
 
-1. Existencia y acceso a `https://fable-razona-prod.aldofloresp.workers.dev`.
-2. Intercepción por Cloudflare Access, con pantalla **«Log in to FABLE RAZONA PRODUCCION»** en el Team Domain `odd-hat-efa1.cloudflareaccess.com`.
-3. Despliegue de los tres Workers: `fable-razona-prod` (frontal, con URL), `fable-razona-d06-prod` y `fable-razona-d07-prod` (privados).
+Se da por concluida **exclusivamente la Fase 6.2**, entendida como habilitación de la infraestructura frontal y de sus dependencias privadas, configuración básica de Cloudflare Access y aprovisionamiento declarado de cuatro secretos destinados al ensayo sintético de Drive. El sistema queda **preparado para futuras pruebas controladas**, sujeto a sus gates, pero **no autorizado para expedientes reales ni operación funcional de producción**.
 
-**Fuente de estos tres hechos:** declaración del titular en la conversación, no un acta independiente ni un volcado firmado de Cloudflare/GitHub Actions. **No se han obtenido aquí capturas, ID/conclusión del run productivo, script version ID de cada Worker ni inventario remoto de rutas.** La certificación se limita a registrar formalmente la constatación efectuada por el titular, no a sustituir auditoría técnica externa.
+## 2. Componentes y evidencias
 
-## 2. Matriz de certificación
-
-| Criterio | Resultado | Fundamento / límite |
+| Criterio | Situación al cierre | Fuente o limitación |
 |---|---|---|
-| URL frontal en `workers.dev` | **CONFIRMADO POR EL TITULAR** | Navegación privada declarada; no se ha realizado sondeo HTTP independiente en este cierre. |
-| Cloudflare Access intercepta acceso anónimo | **CONFIRMADO POR EL TITULAR** | Pantalla de autenticación identificada con aplicación y Team Domain. No acredita ausencia de reglas Bypass en otras rutas ni pruebas de otras identidades. |
-| Tres Workers presentes en producción | **CONFIRMADO POR EL TITULAR** | Frontal y dos servicios privados declarados presentes; sin inventario administrativo exportado. |
-| Privacidad de D06 y D07 | **CONFIRMADA POR EL TITULAR / CONFIGURADA ESTÁTICAMENTE** | `workers_dev=false`, `preview_urls=false` y sin rutas en TOML; falta verificación externa de ausencia de otros disparadores. |
-| `READY_FOR_CASES="false"` | **VERIFICADO EN CONFIGURACIÓN** | Es una guarda administrativa; no habilita expedientes. |
-| `D07_DRIVE_POLICY="PRODUCTION_DISABLED"` | **VERIFICADO EN CONFIGURACIÓN** | Las operaciones Drive de producción deben permanecer denegadas. |
-| `preview_urls=false` | **VERIFICADO EN CONFIGURACIÓN** | Frontal y privados. |
-| Ruta de dominio propio | **NO ACTIVADA EN TOML** | `fable-razona.cl` se mantiene comentado; se usa `workers.dev`. |
-| Disparador automático `push` | **RETIRADO Y REVISADO EN GITHUB** | Se conserva `workflow_dispatch` con autorización explícita. |
-| `PROMOTE=false`, `readyForCases=false` | **POLÍTICA DE CIERRE** | No autorizados a cambiar; `READY_FOR_CASES="false"` y política Drive deshabilitada sí constan en TOML. El estado de `PROMOTE` externo requiere lectura independiente de su fuente. |
-| E2E autorizado, D06 firmado, D07 escritura/lectura, recibo, AES-256-GCM | **NO PROBADO EN PRODUCCIÓN** | Los resultados TEST previos no acreditan producción. No se marca PASS funcional. |
-| GitHub Actions productivo en SUCCESS | **NO CONSTA EN ESTA CERTIFICACIÓN** | El titular informa despliegue, pero no aportó run ID o conclusión firmada. |
+| Worker frontal `fable-razona-prod` | **Desplegado según constatación del titular** | URL `https://fable-razona-prod.aldofloresp.workers.dev`; `workers_dev=true` en `wrangler.production.toml`. No consta sondeo independiente de disponibilidad sostenida |
+| Cloudflare Access | **Pantalla de autenticación constatada por el titular** | Aplicación productiva y team domain `odd-hat-efa1.cloudflareaccess.com`. No equivale a auditoría íntegra de reglas, exclusiones ni bypass |
+| Dependencia `fable-razona-d06-prod` | **Presencia/despliegue declarado** | Binding de servicio privado; `workers_dev=false`, `preview_urls=false` configurados. Sin verificación funcional D06 productiva |
+| Dependencia `fable-razona-d07-prod` | **Presencia/despliegue declarado** | Binding de servicio privado; `workers_dev=false`, `preview_urls=false` configurados. Sin E2E remoto de Docs |
+| D1 y KV productivos | **Configurados en el manifiesto** | `FABLE_DB` y `FABLE_AUTH_KV` vinculados en `wrangler.production.toml`; no se certifica contenido ni migraciones |
+| Cuatro secretos Drive sintéticos | **Cargados, según declaración del titular** | `D07_PROD_SYNTHETIC_DOC_ID`, `D07_PROD_SYNTHETIC_ACCESS_SUB`, `D07_PROD_SYNTHETIC_CASE_ACL`, `D07_PROD_SYNTHETIC_RECEIPT_KEY`. No se lee ni exporta su valor desde Cloudflare |
+| Despliegue de política sintética | **GitHub Actions verde según declaración del titular** | Commit `684ed538c6b6f793dd0d9bba3dccc16688ee1db4`; consulta de runs asociados no entregó run ID. No se inventa evidencia ni versión efectiva de Worker |
+| CI contrato de IDs | **Verificado en GitHub** | Run [#277](https://github.com/ALDO5412/FABLE-RAZONA/actions/runs/41663567873), `completed/success`: valida código, no sustituye despliegue ni E2E |
+| Disparador `push` de despliegue | **Retirado en la rama** | `.github/workflows/provision-prod-workers-no-routes.yml` mantiene solo `workflow_dispatch`; commit `79af3a8f541d149c957a7a6649ffd8039d1dfeb4` |
+| `READY_FOR_CASES` / tests D1 | **Deshabilitados en configuración** | `READY_FOR_CASES="false"`, `ENABLE_SYNTHETIC_TESTS="false"` |
+| Política D07 | **Sintética acotada, no deshabilitada** | `D07_DRIVE_POLICY="PRODUCTION_SYNTHETIC_DRIVE_V1"`. Solo identifica un flujo de prueba potencial; no existe PASS E2E productivo |
+| `PROMOTE` y `readyForCases` | **Sin autorización para elevar** | Condición explícita de gobierno: `PROMOTE=false`, `readyForCases=false`; la fuente externa no ha sido comprobada en este documento |
 
-## 3. Situación de defectos D05, D06 y D07
+## 3. Alcance técnico y límites de certificación
 
-- **D05:** despliegue del Worker frontal y pantalla Access **validados en producción por el titular, solo en infraestructura**. Instalación/operación de runtime GPT extremo a extremo no probada.
-- **D06:** Worker privado desplegado **según titular**, sin ensayo funcional de verificación firmada, JWT, anti-replay o servicio Python productivo; **no certificar funcionamiento D06**.
-- **D07:** Worker privado desplegado **según titular**, sin ensayo funcional de memoria Drive, recuperación Chat A → Chat B, recibo firmado o cifrado productivo. La política `PRODUCTION_DISABLED` impide certificar escrituras Drive en este estado.
+**Certificado por aceptación:** se deja constancia de que el titular declaró infraestructura activa, Access configurado y cuatro secretos presentes en el Dashboard. La configuración versionada respalda la topología y los controles administrativos previstos. **No se declara acreditado mediante prueba independiente** que todas las URL estén protegidas frente a bypass ni que las operaciones de aplicación funcionen.
 
-Estos registros conservan el cierre TEST previo y añaden un hito de infraestructura productiva, sin reemplazar los criterios de aceptación funcional.
+El texto anterior que indicaba `D07_DRIVE_POLICY="PRODUCTION_DISABLED"` queda **sustituido** por el estado actual del manifiesto: `PRODUCTION_SYNTHETIC_DRIVE_V1`, con `READY_FOR_CASES="false"` y únicamente los identificadores sintéticos fijados por código `FABLE-TEST-PROD-2026` / `FABLE-TEST-STATE-2026`.
 
-## 4. Controles y prohibiciones vigentes
+Esta aceptación de infraestructura **no acredita** verificación D06 v2 en producción, rechazo de replay, continuidad POST/GET de Docs, readback, verificación independiente de recibos, cifrado AES-256-GCM del contenido persistido, restauración integral, ni autorización para incorporar expedientes reales.
 
-- `PROMOTE=false` y `readyForCases=false`: condición explícita del Fiscal para esta fase.
-- `READY_FOR_CASES="false"`, `D07_DRIVE_POLICY="PRODUCTION_DISABLED"`, `ENABLE_SYNTHETIC_TESTS="false"`.
-- Sin expedientes reales, importaciones, cambios de ACL productivas ni rutas personalizadas.
-- Sin cambio en `main` ni en maestros o expedientes Drive.
-- La firma de Fase 7 es una autorización **futura e independiente**; no se presume por este documento.
+## 4. Pendientes derivados a ingeniería posterior (Fase 7)
 
-## 5. Evidencias faltantes para Fase 7
+1. Ejecutar con autorización y credenciales privadas el E2E sintético de `scripts/run-e2e-automated.js`: revisión nativa Docs, emisión de atestaciones D06 v2, POST, GET, SHA-256 y recibo HMAC.
+2. Verificar políticas Cloudflare Access, cobertura del hostname y rutas, sesiones autorizadas/no autorizadas, ausencia de bypass y privacidad efectiva de D06/D07.
+3. Verificar versión del despliegue, metadatos y conclusión del workflow productivo con evidencia exportable.
+4. Resolver y probar el tratamiento del contenido de Google Docs en reposo: el proveedor D07 actual escribe JSON legible y no permite afirmar cifrado AES-256-GCM del documento.
+5. Completar recuperación/rollback, controles de denegación, revisión independiente y el acta de decisión operativa de Fase 7.
 
-1. Identificador y conclusión del run GitHub Actions de despliegue; nombres/versions/URLs registrados en Cloudflare.
-2. Export de configuración de la política Access asociada al hostname exacto y pruebas positivas/negativas de identidades y ausencia de Bypass.
-3. E2E sintético D06/D07 mediante política de ensayo segregada, sin levantar la prohibición de expedientes reales.
-4. Verificación de integridad de recibos, cifrado en reposo y recuperación del material sintético; auditoría de secretos productivos.
-5. Firma expresa y comprobación de todos los gates de la Fase 7.
+## 5. Decisión de cierre
 
-## 6. Dictamen
+**DECISIÓN:** **CERRAR FASE 6.2 SOLO COMO HITO DE INFRAESTRUCTURA, POR ACEPTACIÓN DEL TITULAR.** Se registra que la plataforma se encuentra **preparada para pruebas controladas**, no que las haya superado.
 
-**Se documenta el hito de despliegue de infraestructura Fase 6.2 y la intercepción de Cloudflare Access, ambos acreditados por declaración expresa del titular.** No se certifica E2E productivo ni se autoriza el manejo de expedientes reales. El estado de liberación se mantiene **VALIDATION_PENDING**, `PROMOTE=false`, `readyForCases=false`.
+El E2E de Google Docs **se posterga expresamente** a una fase posterior de ingeniería. No se ejecuta en este cierre, no se promueve la aplicación y no se incorporan expedientes reales.
+
+**Estado de liberación:** `VALIDATION_PENDING`; `PROMOTE=false`; `readyForCases=false`; `READY_FOR_CASES="false"`.
+
+**Naturaleza de la certificación:** documental de hito y alcance delimitado; no auditoría independiente ni habilitación funcional.
