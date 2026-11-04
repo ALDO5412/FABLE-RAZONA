@@ -24,7 +24,7 @@ y `docs/evidence/` conservan su valor histórico; no son certificaciones de esta
 
 ## Remediación de seguridad (4 de noviembre de 2026)
 
-Consultar [REMEDIATION.md](REMEDIATION.md) para el contrato offline, pruebas negativas y certificaciones externas pendientes. Esta rama no despliega ni habilita expedientes reales.
+Consultar [REMEDIATION.md](REMEDIATION.md) para el contrato offline, [MEMORIAS.md](MEMORIAS.md) para persistencia sintética y [VERIFICATION.md](VERIFICATION.md) para la matriz de certificación externa pendiente. Esta rama no despliega ni habilita expedientes reales.
 
 ## Verificación
 `npm ci`, `npm run check`, `npm test`, `npm audit`,
