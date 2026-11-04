@@ -11,12 +11,14 @@ import {issueD06 as alias} from "../scripts/issue_d06_v2.js";
 import {issueD06,canonical} from "../scripts/issue_d06.js";
 import {requestDigest} from "../src/d06-context.mjs";
 import {MockGoogle} from "./fixtures/google-drive-api.mjs";
+import {openAtRest} from "../src/at-rest.js";
 import {GoogleDriveMemoryStorage,GoogleDriveTransport,validDocsTabId} from "../src/d07-google-drive.mjs";
 
 const values=Object.fromEntries(secretNames.map(n=>[n,"synthetic:"+n]));
 for(const [i,n]of ["D06_BRIDGE_TOKEN","D06_TRANSPORT_TOKEN","D06_SIGNING_KEY","D07_STORAGE_TOKEN","D07_RECEIPT_KEY"].entries())values[n]=String(i+1).repeat(64);
 values.PYTHON_VERIFIER_URL="https://synthetic-host.onrender.com/verify";
 values.ENCRYPTION_MASTER_KEY="66".repeat(32);
+values.D07_MEMORY_ENCRYPTION_KEY="77".repeat(32);
 const c=config(values),binding={case_id:"TEST-ACTIONS-1-1",state_id:"TEST-STATE",file_id:"doc1",tab_id:"t1",actor_sub:"owner"};
 const key=await crypto.subtle.importKey("raw",Buffer.from(c.D07_RECEIPT_KEY),{name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
 function googleStub(g=new MockGoogle()){
@@ -36,14 +38,16 @@ function googleStub(g=new MockGoogle()){
   }
   if(empty&&url.endsWith("/documents/doc1:batchUpdate")){
    const b=JSON.parse(init.body);assert.equal(b.writeControl.requiredRevisionId,"r1");
-   g.state=JSON.parse(b.requests[0].insertText.text);g.revision=2;empty=false;return Response.json({});
+   g.state=await openAtRest(b.requests[0].insertText.text,c.D07_MEMORY_ENCRYPTION_KEY,`D07_GOOGLE_DOCS_V2:${binding.case_id}:${binding.state_id}:doc1:${g.tabId||"t1"}`);
+   g.cachedPlain=JSON.stringify(g.state);g.cachedCipher=b.requests[0].insertText.text;
+   g.revision=2;empty=false;return Response.json({});
   }
   return g.fetch(url,init);
  };
  return {fetcher,calls,g,vault:()=>stored};
 }
 test("remote deployment config requires every secret, distinct keys and exact HTTPS verifier path",()=>{
- assert.equal(secretNames.length,12);
+ assert.equal(secretNames.length,13);
  for(const name of secretNames)assert.throws(()=>config({...values,[name]:""}),new RegExp("MISSING_"+name));
  for(const url of ["http://synthetic-host/verify","https://synthetic-host/other","https://synthetic-host/verify?leak=yes"])
   assert.throws(()=>config({...values,PYTHON_VERIFIER_URL:url}));
@@ -138,7 +142,7 @@ test("step evidence records safe failure, run and commit without serializing pro
 });
 function e2e(corrupt=false){
  const mock=googleStub(),g=mock.g;g.state.case_id=binding.case_id;g.state.state_id=binding.state_id;
- const provider=new GoogleDriveMemoryStorage({transport:new GoogleDriveTransport({accessToken:async()=>"synthetic-access",fetcher:mock.fetcher}),binding,receiptKey:key});
+ const provider=new GoogleDriveMemoryStorage({transport:new GoogleDriveTransport({accessToken:async()=>"synthetic-access",fetcher:mock.fetcher}),binding,receiptKey:key,encryptionKey:c.D07_MEMORY_ENCRYPTION_KEY});
  const fetcher=async(url,init={})=>{
   if(!String(url).startsWith(ORIGIN))return mock.fetcher(url,init);
   const request=new Request(url,init),identity=request.headers.get("cf-access-jwt-assertion"),raw=request.headers.get("x-fable-verification");
@@ -198,7 +202,7 @@ test("real Docs dotted tab ID survives TEST bootstrap, secret binding and provid
   const b=await prepare(c,{actor:"owner",runId:binding.case_id,privateDir:dir,fetcher:mock.fetcher});
   assert.equal(b.tab_id,"t.0");
   assert.equal(JSON.parse(workerSecrets(c,b).frontal.D07_CASE_ACL)[0].tab_id,"t.0");
-  const provider=new GoogleDriveMemoryStorage({transport:new GoogleDriveTransport({accessToken:async()=>"synthetic-access",fetcher:mock.fetcher}),binding:b,receiptKey:key});
+  const provider=new GoogleDriveMemoryStorage({transport:new GoogleDriveTransport({accessToken:async()=>"synthetic-access",fetcher:mock.fetcher}),binding:b,receiptKey:key,encryptionKey:c.D07_MEMORY_ENCRYPTION_KEY});
   const before=await provider.read();
   const receipt=await provider.write({operation_id:"TEST-DOTTED",expected_native_revision:before.native_revision,expected_logical_revision:0,content:{synthetic:true}});
   assert.equal(receipt.payload.tab_id,"t.0");assert.equal(g.writes,1);
