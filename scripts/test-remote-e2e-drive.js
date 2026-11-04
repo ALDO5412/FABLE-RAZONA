@@ -8,7 +8,7 @@ import {spawnSync} from "node:child_process";
 import {createRemoteJWKSet,jwtVerify} from "jose";
 import {issueD06,canonical} from "./issue_d06.js";
 import {D06_POLICY_VERSION,D06_POLICY_SHA256,D06_VERIFIER_VERSION} from "../src/d06-context.mjs";
-import {sealAtRest,requireMasterKey} from "../src/at-rest.js";
+import {sealAtRest,openAtRest,requireMasterKey} from "../src/at-rest.js";
 import {validDocsTabId} from "../src/d07-google-drive.mjs";
 import {ACCOUNT,STAGING_KV} from "./cloudflare-staging-client.js";
 
@@ -17,7 +17,7 @@ export const TEAM="odd-hat-efa1.cloudflareaccess.com";
 export const AUD="2fa6ba23fcf7a22cede5d167e5b1f474c0ced3d9bee57589723da2b6b803a521";
 export const secretNames=["CLOUDFLARE_API_TOKEN","D06_BRIDGE_TOKEN","D06_TRANSPORT_TOKEN","D06_SIGNING_KEY",
  "D07_STORAGE_TOKEN","D07_RECEIPT_KEY","GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","GOOGLE_REFRESH_TOKEN",
- "STAGING_ACCESS_JWT","PYTHON_VERIFIER_URL","ENCRYPTION_MASTER_KEY"];
+ "STAGING_ACCESS_JWT","PYTHON_VERIFIER_URL","ENCRYPTION_MASTER_KEY","D07_MEMORY_ENCRYPTION_KEY"];
 export class RemoteError extends Error {constructor(code){super(code);this.code=code;}}
 const check=(ok,code)=>{if(!ok)throw new RemoteError(code);};
 const sha=v=>createHash("sha256").update(v).digest("hex");
@@ -28,6 +28,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 export function config(env=process.env){
  for(const name of secretNames)check(typeof env[name]==="string"&&env[name].trim().length>0,"MISSING_"+name);
  requireMasterKey(env.ENCRYPTION_MASTER_KEY);
+ requireMasterKey(env.D07_MEMORY_ENCRYPTION_KEY);
  const keys=["D06_BRIDGE_TOKEN","D06_TRANSPORT_TOKEN","D06_SIGNING_KEY","D07_STORAGE_TOKEN","D07_RECEIPT_KEY"].map(n=>{
   check(/^[a-f0-9]{64}$/.test(env[n]),"INVALID_"+n);return env[n];
  });
@@ -140,9 +141,9 @@ export async function prepare(c,{actor,runId,privateDir,publicDir,bootstrap=fals
   operations:[],created_at:new Date().toISOString(),content:{}};
  await googleRequest(access,"https://docs.googleapis.com/v1/documents/"+binding.file_id+":batchUpdate",{
   method:"POST",body:json({writeControl:{requiredRevisionId:empty.revision},
-   requests:[{insertText:{location:{tabId:binding.tab_id,index:1},text:json(state)}}]})},fetcher);
+   requests:[{insertText:{location:{tabId:binding.tab_id,index:1},text:await sealAtRest(state,c.D07_MEMORY_ENCRYPTION_KEY,`D07_GOOGLE_DOCS_V2:${binding.case_id}:${binding.state_id}:${binding.file_id}:${binding.tab_id}`)}}]})},fetcher);
  const after=docSnapshot(await googleRequest(access,"https://docs.googleapis.com/v1/documents/"+binding.file_id+"?includeTabsContent=true",{},fetcher),binding);
- assert.deepEqual(JSON.parse(after.text),state);
+ assert.deepEqual(await openAtRest(after.text.trimEnd(),c.D07_MEMORY_ENCRYPTION_KEY,`D07_GOOGLE_DOCS_V2:${binding.case_id}:${binding.state_id}:${binding.file_id}:${binding.tab_id}`),state);
  check(after.revision!==empty.revision,"BOOTSTRAP_READBACK_REVISION");
  if(bootstrap){
   // Existing OAuth grant is checked with Google above. Never store plaintext refresh tokens.
@@ -171,7 +172,7 @@ export function workerSecrets(c,binding,{rotateReceipt=false}={}){
  return {
   d06_bridge:{D06_BRIDGE_TOKEN:c.D06_BRIDGE_TOKEN,PYTHON_VERIFIER_TOKEN:c.D06_TRANSPORT_TOKEN,PYTHON_VERIFIER_URL:c.PYTHON_VERIFIER_URL},
   d07_storage:{D07_STORAGE_TOKEN:c.D07_STORAGE_TOKEN},
-  frontal:{ENCRYPTION_MASTER_KEY:c.ENCRYPTION_MASTER_KEY,D06_BRIDGE_TOKEN:c.D06_BRIDGE_TOKEN,D07_STORAGE_TOKEN:c.D07_STORAGE_TOKEN,GOOGLE_CLIENT_ID:c.GOOGLE_CLIENT_ID,
+  frontal:{ENCRYPTION_MASTER_KEY:c.ENCRYPTION_MASTER_KEY,D07_MEMORY_ENCRYPTION_KEY:c.D07_MEMORY_ENCRYPTION_KEY,D06_BRIDGE_TOKEN:c.D06_BRIDGE_TOKEN,D07_STORAGE_TOKEN:c.D07_STORAGE_TOKEN,GOOGLE_CLIENT_ID:c.GOOGLE_CLIENT_ID,
    GOOGLE_CLIENT_SECRET:c.GOOGLE_CLIENT_SECRET,D07_GOOGLE_ACCESS_SUB:binding.actor_sub,
    D07_CASE_ACL:json([{case_id:binding.case_id,state_id:binding.state_id,file_id:binding.file_id,tab_id:binding.tab_id,
     storage_kind:"GOOGLE_DRIVE",principals:[binding.actor_sub]}]),
