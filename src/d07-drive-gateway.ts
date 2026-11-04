@@ -85,10 +85,13 @@ export async function handleD07Drive(request:Request,env:DriveEnv,principalSub:s
      (productionSynthetic && (row.principals.length!==1 || row.principals[0]!==env.D07_PROD_SYNTHETIC_ACCESS_SUB)))throw new CaseAclError("ACL_PRINCIPAL");
   if(acl.filter((r:any)=>r?.file_id===row.file_id).length!==1)throw new CaseAclError("ACL_FILE_REUSED");
   // Check the whole write before any Google request or credential decryption.
-  if(request.method==="POST" && (!id(input.operation_id) || !Number.isSafeInteger(input.expected_revision) ||
+  if(request.method==="POST" && (
+     !["case_id","state_id","operation_id","expected_revision","expected_native_revision","content"].every(k=>Object.hasOwn(input,k)) ||
+     !id(input.operation_id) || !Number.isSafeInteger(input.expected_revision) ||
      input.expected_revision<0 || input.expected_revision>=Number.MAX_SAFE_INTEGER ||
      typeof input.expected_native_revision!=="string" || !input.expected_native_revision ||
-     !input.content || typeof input.content!=="object" || Array.isArray(input.content)))
+     !input.content || typeof input.content!=="object" || Array.isArray(input.content) ||
+     new TextEncoder().encode(JSON.stringify(input.content)).length>65536))
    throw new MemoryError(400,"INVALID_INPUT");
   let token:Promise<string>|undefined;
   const transport=new GoogleDriveTransport({accessToken:()=>token??=getGoogleDriveAccessToken(env,principalSub)});
