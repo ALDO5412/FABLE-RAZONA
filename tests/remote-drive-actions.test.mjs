@@ -23,6 +23,8 @@ const c=config(values),binding={case_id:"TEST-ACTIONS-1-1",state_id:"TEST-STATE"
 const key=await crypto.subtle.importKey("raw",Buffer.from(c.D07_RECEIPT_KEY),{name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
 function googleStub(g=new MockGoogle()){
  const calls=[],vaults=new Map();let empty=false,stored;
+ g.encryptionKey=c.D07_MEMORY_ENCRYPTION_KEY;
+ g.encryptionContext=`D07_GOOGLE_DOCS_V2:${binding.case_id}:${binding.state_id}:doc1:${g.tabId||'t1'}`;
  const fetcher=async(url,init={})=>{
   url=String(url);calls.push({url,init});assert.equal(init.redirect,"manual");
   if(url==="https://oauth2.googleapis.com/token")return Response.json({access_token:"synthetic-access",scope:"openid https://www.googleapis.com/auth/drive.file"});
@@ -38,7 +40,7 @@ function googleStub(g=new MockGoogle()){
   }
   if(empty&&url.endsWith("/documents/doc1:batchUpdate")){
    const b=JSON.parse(init.body);assert.equal(b.writeControl.requiredRevisionId,"r1");
-   g.state=await openAtRest(b.requests[0].insertText.text,c.D07_MEMORY_ENCRYPTION_KEY,`D07_GOOGLE_DOCS_V2:${binding.case_id}:${binding.state_id}:doc1:${g.tabId||"t1"}`);
+   g.state=await openAtRest(b.requests[0].insertText.text,g.encryptionKey,g.encryptionContext);
    g.cachedPlain=JSON.stringify(g.state);g.cachedCipher=b.requests[0].insertText.text;
    g.revision=2;empty=false;return Response.json({});
   }
