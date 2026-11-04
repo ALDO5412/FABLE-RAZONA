@@ -24,7 +24,14 @@ async function fixture(overrides={}){
   D07_GOOGLE_ACCESS_SUB:sub,D07_RECEIPT_KEY:"synthetic-receipt-key-at-least-32-bytes",
   D07_CASE_ACL:JSON.stringify([{...ref,file_id:"doc1",tab_id:"t1",storage_kind:"GOOGLE_DRIVE",principals:[sub]}]),...overrides};
  g.encryptionKey=env.D07_MEMORY_ENCRYPTION_KEY;
- g.encryptionContext=`D07_GOOGLE_DOCS_V2:${ref.case_id}:${ref.state_id}:doc1:${JSON.parse(env.D07_CASE_ACL)[0]?.tab_id||"t1"}`;
+ // The fixture must not parse an intentionally malformed ACL before the Worker rejects it.
+ // Use a valid tab identifier only for mock encryption context; ACL validation remains in D07.
+ let fixtureTabId="t1";
+ try {
+  const entries=JSON.parse(env.D07_CASE_ACL);
+  if(Array.isArray(entries)&&typeof entries[0]?.tab_id==="string")fixtureTabId=entries[0].tab_id;
+ } catch { /* Deliberately malformed ACL: exercise the Worker's ACL_PARSE denial. */ }
+ g.encryptionContext=`D07_GOOGLE_DOCS_V2:${ref.case_id}:${ref.state_id}:doc1:${fixtureTabId}`;
  let mf;
  const open=async()=>{
   mf=new Miniflare(convertV4MiniflareOptions({modules:true,cf:false,compatibilityDate:"2026-10-01",script:source,
