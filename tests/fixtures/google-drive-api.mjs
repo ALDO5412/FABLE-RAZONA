@@ -11,7 +11,16 @@ export class MockGoogle {
   state={schema_version:2,case_id:'TEST-CASE',state_id:'TEST-STATE',logical_revision:0,created_at:'2026-10-23T00:00:00Z',content:{},operations:[],preserve:'keep'};
   async docText(){
     const current=JSON.stringify(this.state);
-    if(this.cachedPlain!==current){this.cachedPlain=current;this.cachedCipher=await sealAtRest(this.state,encryptionKey,context);}
+    if(this.cachedPlain!==current){
+      if(!this.pendingCipher || this.pendingPlain!==current){
+        this.pendingPlain=current;
+        this.pendingCipher=sealAtRest(this.state,encryptionKey,context).then(cipher=>{
+          if(this.pendingPlain===current){this.cachedPlain=current;this.cachedCipher=cipher;}
+          return cipher;
+        });
+      }
+      return this.pendingCipher;
+    }
     return this.cachedCipher;
   }
   async fetch(url, options={}) {
