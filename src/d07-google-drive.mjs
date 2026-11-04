@@ -126,7 +126,18 @@ export class GoogleDriveMemoryStorage {
       }
     }
     if (!text.endsWith('\n')) fail('INCOMPLETE_DOC');
-    const state = await this.decrypt(text.slice(0,-1));
+    // Detect legacy plaintext only to quarantine it. Never expose or migrate its contents.
+    const stored = text.slice(0,-1);
+    let legacy = false;
+    try {
+      const header = JSON.parse(stored);
+      legacy = header !== null && typeof header === 'object' &&
+        header.schema_version === 2 && typeof header.case_id === 'string' &&
+        typeof header.state_id === 'string' && Array.isArray(header.operations) &&
+        Object.hasOwn(header, 'content');
+    } catch { /* Ciphertext envelopes are JSON; malformed input is rejected by decrypt. */ }
+    if (legacy) fail('LEGACY_PLAINTEXT_DOC', 409);
+    const state = await this.decrypt(stored);
     if (state.schema_version !== 2 || state.case_id !== b.case_id || state.state_id !== b.state_id ||
         !Number.isSafeInteger(state.logical_revision) || state.logical_revision < 0 || !state.created_at ||
         !Array.isArray(state.operations) || !state.content || typeof state.content !== 'object') fail('STATE_IDENTITY');
