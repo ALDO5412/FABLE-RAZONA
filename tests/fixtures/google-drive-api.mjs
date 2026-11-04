@@ -33,7 +33,7 @@ export class MockGoogle {
     if(path.endsWith('/files/doc1'))return reply({id:'doc1',mimeType:'application/vnd.google-apps.document',trashed:false,capabilities:{canEdit:true}});
     if(path.endsWith('/documents/doc1')) {
       assert.equal(u.searchParams.get('includeTabsContent'),'true');
-      const text=(await this.docText())+'\n';
+      // Synthetic legacy/invalid Docs read fixture; no write or remote Google mutation.\n      const text=(this.rawDocumentText ?? await this.docText())+'\n';
       const tabs=[{tabProperties:{tabId:this.tabId||'t1'},documentTab:{body:{content:[{endIndex:1,sectionBreak:{}},{startIndex:1,endIndex:text.length+1,paragraph:{elements:[{startIndex:1,endIndex:text.length+1,textRun:{content:text}}]}}]}}}];
       if(this.extraTab)tabs.push(tabs[0]);
       if(this.partial)tabs[0].documentTab.body.content[1].paragraph.elements[0].endIndex++; 
