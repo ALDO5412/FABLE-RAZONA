@@ -4,10 +4,10 @@ import {GoogleDriveMemoryStorage,GoogleDriveTransport,DriveStorageError,validDoc
 import {getGoogleDriveAccessToken} from "./google-drive.js";
 import {boundedText,MemoryError} from "./d07-storage.js";
 export interface DriveEnv {
- D07_STORAGE_KIND?:string; D07_CASE_ACL?:string; D07_RECEIPT_KEY?:string;
+ D07_STORAGE_KIND?:string; D07_CASE_ACL?:string; D07_RECEIPT_KEY?:string; D07_MEMORY_ENCRYPTION_KEY?:string;
  D07_DRIVE_POLICY?:string; D07_GOOGLE_ACCESS_SUB?:string;
  D07_PROD_SYNTHETIC_DOC_ID?:string; D07_PROD_SYNTHETIC_ACCESS_SUB?:string;
- D07_PROD_SYNTHETIC_CASE_ACL?:string; D07_PROD_SYNTHETIC_RECEIPT_KEY?:string;
+ D07_PROD_SYNTHETIC_CASE_ACL?:string; D07_PROD_SYNTHETIC_RECEIPT_KEY?:string; D07_PROD_SYNTHETIC_ENCRYPTION_KEY?:string;
  D07_STAGING_DOC_ID?:string; // Optional explicit denylist comparator only; not required.
  GOOGLE_CLIENT_ID?:string; GOOGLE_CLIENT_SECRET?:string; GOOGLE_OAUTH_ORIGIN?:string;
  FABLE_AUTH_KV?:KVNamespace;
@@ -45,9 +45,11 @@ export async function handleD07Drive(request:Request,env:DriveEnv,principalSub:s
   );
   // Staging retains its existing receipt key/ACL, and prod never falls back to them.
   const receiptSecret=productionSynthetic?env.D07_PROD_SYNTHETIC_RECEIPT_KEY:env.D07_RECEIPT_KEY;
+  const encryptionKey=productionSynthetic?env.D07_PROD_SYNTHETIC_ENCRYPTION_KEY:env.D07_MEMORY_ENCRYPTION_KEY;
   if(env.D07_STORAGE_KIND!=="GOOGLE_DRIVE" || (!productionSynthetic&&!staging) ||
     env.GOOGLE_OAUTH_ORIGIN!==expectedOrigin || url.origin!==expectedOrigin ||
     !productionReady || !receiptSecret || new TextEncoder().encode(receiptSecret).length<32 ||
+    !encryptionKey || !/^[a-fA-F0-9]{64}$/.test(encryptionKey) ||
     !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || env.D07_GOOGLE_ACCESS_SUB!==principalSub ||
     !env.FABLE_AUTH_KV?.get || !env.FABLE_AUTH_KV?.put || !env.FABLE_AUTH_KV?.delete)
    throw new MemoryError(503,"DRIVE_SETUP_REQUIRED");
@@ -97,7 +99,7 @@ export async function handleD07Drive(request:Request,env:DriveEnv,principalSub:s
   const transport=new GoogleDriveTransport({accessToken:()=>token??=getGoogleDriveAccessToken(env,principalSub)});
   const receiptKey=await crypto.subtle.importKey("raw",new TextEncoder().encode(receiptSecret),
    {name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
-  const provider=new GoogleDriveMemoryStorage({transport,receiptKey,binding:{
+  const provider=new GoogleDriveMemoryStorage({transport,receiptKey,encryptionKey,binding:{
    case_id:input.case_id,state_id:input.state_id,file_id:row.file_id,tab_id:row.tab_id,actor_sub:principalSub}});
   if(request.method==="GET"){
    const snapshot=await provider.read();
