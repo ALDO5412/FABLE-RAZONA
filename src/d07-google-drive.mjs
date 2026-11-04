@@ -1,3 +1,4 @@
+import {sealAtRest,openAtRest,requireMasterKey} from './at-rest.js';
 // Private, TEST-only D07 v2 provider. Deliberately incompatible with the v1
 // bytes_base64/SQLite gateway: native Docs revisions are not blob revisions.
 export class DriveStorageError extends Error {
@@ -73,14 +74,19 @@ export class GoogleDriveTransport {
 export class GoogleDriveMemoryStorage {
   kind = 'GOOGLE_DRIVE';
   contractVersion = 2;
-  constructor({transport, binding, receiptKey, now = () => new Date().toISOString()}) {
+  constructor({transport, binding, receiptKey, encryptionKey, now = () => new Date().toISOString()}) {
     // binding is resolved by trusted Access/D06/ACL code, never request JSON.
     if (!((binding?.case_id?.startsWith('TEST-') && binding?.state_id?.startsWith('TEST-')) ||
           (binding?.case_id === 'FABLE-TEST-PROD-2026' && binding?.state_id === 'FABLE-TEST-STATE-2026')) ||
         !validId(binding.file_id) || !validDocsTabId(binding.tab_id) || !binding.actor_sub || !receiptKey) fail('INVALID_TEST_BINDING', 403);
     this.transport = transport; this.binding = Object.freeze(Object.fromEntries(['case_id','state_id','file_id','tab_id','actor_sub'].map(field => [field,binding[field]])));
+    try { requireMasterKey(encryptionKey); } catch { fail('MEMORY_ENCRYPTION_REQUIRED'); }
+    this.encryptionKey = encryptionKey;
     this.receiptKey = receiptKey; this.now = now;
   }
+  encryptionContext() { const b=this.binding; return ['D07_GOOGLE_DOCS_V2',b.case_id,b.state_id,b.file_id,b.tab_id].join(':'); }
+  async encrypt(state) { try { return await sealAtRest(state,this.encryptionKey,this.encryptionContext()); } catch { fail('MEMORY_ENCRYPTION_FAILED'); } }
+  async decrypt(text) { try { return await openAtRest(text,this.encryptionKey,this.encryptionContext()); } catch { fail('MEMORY_DECRYPTION_FAILED'); } }
   async sign(payload) {
     const signature = await crypto.subtle.sign('HMAC', this.receiptKey, utf8(json(payload)));
     return {payload, signature: Array.from(new Uint8Array(signature), n => n.toString(16).padStart(2, '0')).join('')};
@@ -120,8 +126,7 @@ export class GoogleDriveMemoryStorage {
       }
     }
     if (!text.endsWith('\n')) fail('INCOMPLETE_DOC');
-    let state;
-    try { state = JSON.parse(text); } catch { fail('INVALID_STATE'); }
+    const state = await this.decrypt(text.slice(0,-1));
     if (state.schema_version !== 2 || state.case_id !== b.case_id || state.state_id !== b.state_id ||
         !Number.isSafeInteger(state.logical_revision) || state.logical_revision < 0 || !state.created_at ||
         !Array.isArray(state.operations) || !state.content || typeof state.content !== 'object') fail('STATE_IDENTITY');
@@ -205,7 +210,7 @@ export class GoogleDriveMemoryStorage {
     const next = {...before.state, content: JSON.parse(contentText), logical_revision: op.logical_revision,
       updated_at: op.saved_at, operations: [...before.state.operations, op]};
     op.intent_signature = (await this.sign(this.intentPayload(next))).signature;
-    const text = json(next);
+    const text = await this.encrypt(next);
     if (utf8(text).length > 262144) fail('LEDGER_FULL', 413);
     // Docs offsets count UTF-16 code units; preserve the document's final newline.
     const endIndex = before.text.length; // content begins at index 1
