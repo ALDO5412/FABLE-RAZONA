@@ -93,3 +93,28 @@ Registrar resultado por prueba, versión Node/npm, SHA, código de salida y logs
 - `snapshot_sha256` y los recibos se calculan sobre el texto cifrado. La verificación de recibos antiguos contra documentos en claro no es compatible sin migración explícita.
 - El código exige una clave por entorno y no tiene fallback a texto en claro.
 - No se modificaron secretos de Cloudflare, rutas, despliegues ni `READY_FOR_CASES`.
+
+
+## Revisión de compatibilidad y ejecución — 2026-11-04 (continuación)
+
+### Resultado verificable de ejecución
+
+El contenedor no puede resolver `github.com` (`git ls-remote` devuelve `Could not resolve host: github.com`), y no dispone de un checkout completo de la rama. Por tanto, **no se ha ejecutado `npm ci`, `npm run check`, `npm test`, las pruebas de integración ni el E2E sintético**. Totales de ejecución en esta intervención: **0 pasadas, 0 fallidas, 0 omitidas por runner; suite no ejecutada**. No interpretar ese resultado como ausencia de defectos. GitHub es accesible para inspección y cambios mediante el conector, pero no como entorno Node.js de ejecución.
+
+### Recibos y compatibilidad
+
+La firma HMAC del recibo sigue calculándose sobre el payload de la operación. El campo `snapshot_sha256` es el SHA-256 de los bytes UTF-8 de la representación del documento, incluido el salto de línea final. Después del cifrado, este hash se refiere al **envelope cifrado**, no al JSON descifrado. Las pruebas existentes de recuperación, CAS y recibos se mantienen; las nuevas pruebas incluyen dos escrituras, proveedor recreado y comparación de hash del recibo. **Pendiente de ejecución**. Los recibos de documentos históricos en claro no deben reinterpretarse ni reemitirse automáticamente.
+
+### Política de documentos históricos
+
+`snapshot()` identifica un documento anterior en claro cuando su JSON contiene estructura de estado v2 (`schema_version`, `case_id`, `state_id`, `operations`, `content`) y responde con `LEGACY_PLAINTEXT_DOC` (409), **sin exponer contenido ni permitir escritura**. El JSON inválido y los envelopes manipulados se rechazan como `MEMORY_DECRYPTION_FAILED`. Se incorporaron pruebas negativas para ambas condiciones.
+
+**Migración no implementada por diseño:** una migración segura requiere autorización, inventario de documentos y recibos, copia de seguridad, lectura controlada de contenido legado por herramienta separada, cifrado con clave gestionada, actualización atómica con revisión nativa, validación de hashes y recibos, plan de reversión y destrucción segura de copias transitorias. No debe ejecutarse sobre expedientes reales ni hacerse un fallback en producción.
+
+### Pendientes críticos
+
+1. Ejecutar pruebas locales y conservar logs del SHA exacto.
+2. Resolver cualquier fallo de suite, especialmente concurrencia, recibos y representaciones cifradas.
+3. Verificar sintéticamente Google Docs y Cloudflare Access con claves provisionadas por entorno.
+4. Diseñar, probar y aprobar una migración separada para documentos históricos.
+5. Mantener `READY_FOR_CASES=false` y la PR en Draft.
