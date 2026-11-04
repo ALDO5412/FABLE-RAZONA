@@ -139,3 +139,28 @@ test('write intent uses a separate signature domain and is bound to its Drive fi
   await assert.rejects(foreign.verify({payload:foreign.intentPayload(snapshot.state),signature}),code('INVALID_RECEIPT'));
   await assert.rejects(provider.verify({payload:{...provider.intentPayload(snapshot.state),purpose:'PASS_READBACK'},signature}),code('INVALID_RECEIPT'));
 });
+
+test('Docs persistence contains only AES-GCM envelope, never synthetic plaintext',async()=>{
+  const g=new MockGoogle();
+  await g.provider().write(request('encrypted',0,{sensitive:'SYNTHETIC-CONFIDENTIAL-CONTENT'}));
+  const stored=await g.docText();
+  assert.equal(stored.includes('SYNTHETIC-CONFIDENTIAL-CONTENT'),false);
+  const envelope=JSON.parse(stored);
+  assert.equal(envelope.alg,'A256GCM');
+  assert.equal(envelope.v,1);
+  assert.equal((await g.provider().read()).state.content.sensitive,'SYNTHETIC-CONFIDENTIAL-CONTENT');
+});
+test('Docs provider refuses missing encryption key and wrong decryption key',async()=>{
+  const g=new MockGoogle();
+  assert.throws(()=>g.provider({encryptionKey:undefined}),code('MEMORY_ENCRYPTION_REQUIRED'));
+  await g.provider().write(request());
+  await assert.rejects(g.provider({encryptionKey:'8b'.repeat(32)}).read(),code('MEMORY_DECRYPTION_FAILED'));
+});
+test('tampered encrypted Docs envelope fails closed',async()=>{
+  const g=new MockGoogle();await g.provider().write(request());
+  const ciphertext=await g.docText();
+  const envelope=JSON.parse(ciphertext);
+  envelope.data=envelope.data.slice(0,-4)+'AAAA';
+  g.cachedCipher=JSON.stringify(envelope);
+  await assert.rejects(g.provider().read(),code('MEMORY_DECRYPTION_FAILED'));
+});
