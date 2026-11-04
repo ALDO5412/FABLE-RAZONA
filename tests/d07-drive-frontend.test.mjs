@@ -18,6 +18,10 @@ const {privateKey,publicKey}=await generateKeyPair("RS256");
 const jwk={...await exportJWK(publicKey),kid:"drive-v2-local",alg:"RS256",use:"sig"};
 async function fixture(overrides={}){
  const root=await mkdtemp(resolve(".test-build","drive-v2-")),g=new MockGoogle();let legacy=0,googleCalls=0;
+ // All cases below use synthetic Docs. The current ACL schema has no historical
+ // or at_rest/algorithm/key_id/status metadata; enforcement occurs at Docs read.
+ // No receipt, CAS or idempotency implementation is replaced by these fixtures.
+
  const env={ACCESS_TEAM_DOMAIN:"test.cloudflareaccess.com",ACCESS_AUD:"drive-v2-test",
   D07_STORAGE_KIND:"GOOGLE_DRIVE",D07_DRIVE_POLICY:"TEST_DRIVE_DOCS_V1",GOOGLE_OAUTH_ORIGIN:origin,
   ENCRYPTION_MASTER_KEY:"11".repeat(32),D07_MEMORY_ENCRYPTION_KEY:"22".repeat(32),GOOGLE_CLIENT_ID:"synthetic-staging-client",GOOGLE_CLIENT_SECRET:"synthetic-staging-oauth-secret",
@@ -173,4 +177,50 @@ test("authenticated TEST ACL denial exposes only a fixed gate and never configur
    assert.ok(!JSON.stringify(body).includes(acl));assert.equal(f.counts().googleCalls,0);
   }finally{await f.close();}
  }
+});
+
+const historicalAcl=principals=>JSON.stringify([{...ref,file_id:"doc1",tab_id:"t1",storage_kind:"GOOGLE_DRIVE",principals}]);
+const historicalEncryptionMetadata=Object.freeze({at_rest:true,algorithm:"A256GCM",key_id:"synthetic-test-only",status:"encrypted"});
+// Documentary fixture metadata, NOT ACL fields: the current Worker ignores these
+// attributes. Effective protection is AES-GCM authenticated decryption in D07.
+test("synthetic historical encrypted document allows authorized read",async()=>{
+ const f=await fixture({D07_CASE_ACL:historicalAcl([sub])});
+ try{
+  assert.equal(historicalEncryptionMetadata.algorithm,"A256GCM");
+  await f.connect();
+  const response=await f.call(route+"?"+new URLSearchParams(ref));
+  assert.equal(response.status,200,await response.clone().text());
+  assert.equal((await response.json()).ok,true);
+  assert.equal(f.g.writes,0);
+ }finally{await f.close();}
+});
+test("synthetic historical plaintext is quarantined, never migrated or exposed",async()=>{
+ const f=await fixture({D07_CASE_ACL:historicalAcl([sub])});
+ try{
+  await f.connect();
+  // Legacy v2 state is deliberately stored without its AES-GCM envelope.
+  f.g.rawDocumentText=JSON.stringify(f.g.state);
+  const response=await f.call(route+"?"+new URLSearchParams(ref)),body=await response.json();
+  assert.equal(response.status,409);assert.equal(body.error,"LEGACY_PLAINTEXT_DOC");
+  assert.equal(f.g.writes,0);assert.ok(!JSON.stringify(body).includes("preserve"));
+ }finally{await f.close();}
+});
+test("synthetic historical incomplete encryption envelope is rejected",async()=>{
+ const f=await fixture({D07_CASE_ACL:historicalAcl([sub])});
+ try{
+  await f.connect();
+  f.g.rawDocumentText=JSON.stringify({v:1,alg:"A256GCM",iv:"",data:""});
+  const response=await f.call(route+"?"+new URLSearchParams(ref)),body=await response.json();
+  assert.equal(response.status,503);assert.equal(body.error,"MEMORY_DECRYPTION_FAILED");
+  assert.equal(f.g.writes,0);
+ }finally{await f.close();}
+});
+test("synthetic historical encrypted document denies unauthorized ACL principal before Google",async()=>{
+ const f=await fixture({D07_CASE_ACL:historicalAcl(["OTHER-SYNTHETIC-PRINCIPAL"])});
+ try{
+  const response=await f.call(route+"?"+new URLSearchParams(ref)),body=await response.json();
+  assert.equal(response.status,403);assert.equal(body.error,"CASE_ACCESS_DENIED");
+  assert.equal(body.denial_gate,"ACL_PRINCIPAL");
+  assert.equal(f.counts().googleCalls,0);assert.equal(f.g.writes,0);
+ }finally{await f.close();}
 });
