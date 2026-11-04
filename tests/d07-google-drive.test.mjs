@@ -208,7 +208,7 @@ test('invalid encryption key fails before any Google API access',async()=>{
 test('legacy plaintext Docs state is rejected rather than silently read',async()=>{
   const g=new MockGoogle();
   g.docText=async()=>JSON.stringify(g.state);
-  await assert.rejects(g.provider().read(),code('MEMORY_DECRYPTION_FAILED'));
+  await assert.rejects(g.provider().read(),code('LEGACY_PLAINTEXT_DOC'));
   assert.equal(g.writes,0);
 });
 test('encrypted state tampering is rejected without returning memory content',async()=>{
@@ -218,4 +218,19 @@ test('encrypted state tampering is rejected without returning memory content',as
   envelope.iv='AAAAAAAAAAAAAAAA';
   g.docText=async()=>JSON.stringify(envelope);
   await assert.rejects(g.provider().read(),code('MEMORY_DECRYPTION_FAILED'));
+});
+
+test('legacy plaintext is quarantined for writes and reads without Google mutation',async()=>{
+  const g=new MockGoogle();
+  g.docText=async()=>JSON.stringify(g.state);
+  await assert.rejects(g.provider().read(),code('LEGACY_PLAINTEXT_DOC'));
+  await assert.rejects(g.provider().write(request()),code('LEGACY_PLAINTEXT_DOC'));
+  assert.equal(g.writes,0);
+  assert.equal(g.receipts.size,0);
+});
+test('malformed plaintext does not trigger legacy migration or disclosure',async()=>{
+  const g=new MockGoogle();
+  g.docText=async()=>'{not-json';
+  await assert.rejects(g.provider().read(),code('MEMORY_DECRYPTION_FAILED'));
+  assert.equal(g.writes,0);
 });
