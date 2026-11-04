@@ -1,11 +1,19 @@
 import assert from 'node:assert/strict';
 import {GoogleDriveMemoryStorage, GoogleDriveTransport} from '../../src/d07-google-drive.mjs';
+import {sealAtRest,openAtRest} from '../../src/at-rest.js';
 export const binding = {case_id:'TEST-CASE',state_id:'TEST-STATE',file_id:'doc1',tab_id:'t1',actor_sub:'access-user'};
 const key = await crypto.subtle.importKey('raw', new Uint8Array(32).fill(7), {name:'HMAC',hash:'SHA-256'}, false, ['sign','verify']);
 const clone = value => structuredClone(value);
+export const encryptionKey='7a'.repeat(32);
+const context='D07_GOOGLE_DOCS_V2:TEST-CASE:TEST-STATE:doc1:t1';
 export class MockGoogle {
   revision=1; count=0; writes=0; receipts=new Map(); calls=[];
   state={schema_version:2,case_id:'TEST-CASE',state_id:'TEST-STATE',logical_revision:0,created_at:'2026-10-23T00:00:00Z',content:{},operations:[],preserve:'keep'};
+  async docText(){
+    const current=JSON.stringify(this.state);
+    if(this.cachedPlain!==current){this.cachedPlain=current;this.cachedCipher=await sealAtRest(this.state,encryptionKey,context);}
+    return this.cachedCipher;
+  }
   async fetch(url, options={}) {
     this.calls.push({url,options});
     assert.equal(options.redirect,'manual');
@@ -15,7 +23,7 @@ export class MockGoogle {
     if(path.endsWith('/files/doc1'))return reply({id:'doc1',mimeType:'application/vnd.google-apps.document',trashed:false,capabilities:{canEdit:true}});
     if(path.endsWith('/documents/doc1')) {
       assert.equal(u.searchParams.get('includeTabsContent'),'true');
-      const text=JSON.stringify(this.state)+'\n';
+      const text=(await this.docText())+'\n';
       const tabs=[{tabProperties:{tabId:this.tabId||'t1'},documentTab:{body:{content:[{endIndex:1,sectionBreak:{}},{startIndex:1,endIndex:text.length+1,paragraph:{elements:[{startIndex:1,endIndex:text.length+1,textRun:{content:text}}]}}]}}}];
       if(this.extraTab)tabs.push(tabs[0]);
       if(this.partial)tabs[0].documentTab.body.content[1].paragraph.elements[0].endIndex++; 
@@ -29,9 +37,11 @@ export class MockGoogle {
       if(body.writeControl.requiredRevisionId!=='r'+this.revision)return reply({},400);
       if(this.beforeCasTimeout){this.beforeCasTimeout=false;throw Error('timeout');}
       const [del,insert]=body.requests;
-      assert.equal(del.deleteContentRange.range.endIndex,JSON.stringify(this.state).length+1);
+      assert.equal(del.deleteContentRange.range.endIndex,(await this.docText()).length+1);
       assert.equal(insert.insertText.location.tabId,this.tabId||'t1');
-      this.state=JSON.parse(insert.insertText.text);this.revision++;this.writes++;
+      this.state=await openAtRest(insert.insertText.text,encryptionKey,context);
+      this.cachedPlain=JSON.stringify(this.state);this.cachedCipher=insert.insertText.text;
+      this.revision++;this.writes++;
       if(this.afterCasTimeout){this.afterCasTimeout=false;throw Error('lost batch reply');}
       if(this.corruptReadback)this.state.preserve='changed';
       return reply({writeControl:{requiredRevisionId:'r'+this.revision}});
@@ -52,6 +62,6 @@ export class MockGoogle {
     throw Error('unexpected mock URL '+url);
   }
   provider(overrides={}) {
-    return new GoogleDriveMemoryStorage({transport:new GoogleDriveTransport({accessToken:async()=>'mock-token',fetcher:this.fetch.bind(this)}),binding,receiptKey:key,...overrides});
+    return new GoogleDriveMemoryStorage({transport:new GoogleDriveTransport({accessToken:async()=>'mock-token',fetcher:this.fetch.bind(this)}),binding,receiptKey:key,encryptionKey,...overrides});
   }
 }
