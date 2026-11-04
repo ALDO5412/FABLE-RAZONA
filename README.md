@@ -22,6 +22,10 @@ y `docs/evidence/` conservan su valor histórico; no son certificaciones de esta
 - Credenciales DeepSeek en secretos del servidor, nunca en GitHub ni en el navegador.
 - No almacenar en el repositorio declaraciones, expedientes, datos personales ni claves.
 
+## Remediación de seguridad (4 de noviembre de 2026)
+
+Consultar [REMEDIATION.md](REMEDIATION.md) para el contrato offline, pruebas negativas y certificaciones externas pendientes. Esta rama no despliega ni habilita expedientes reales.
+
 ## Verificación
 `npm ci`, `npm run check`, `npm test`, `npm audit`,
 `python3 scripts/verify-recovery.py` y la suite `plugin-candidate/tests`.
