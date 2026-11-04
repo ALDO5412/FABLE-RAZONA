@@ -39,6 +39,7 @@ export class MockGoogle {
       const [del,insert]=body.requests;
       assert.equal(del.deleteContentRange.range.endIndex,(await this.docText()).length+1);
       assert.equal(insert.insertText.location.tabId,this.tabId||'t1');
+      this.lastBatchText=insert.insertText.text;
       this.state=await openAtRest(insert.insertText.text,encryptionKey,context);
       this.cachedPlain=JSON.stringify(this.state);this.cachedCipher=insert.insertText.text;
       this.revision++;this.writes++;
