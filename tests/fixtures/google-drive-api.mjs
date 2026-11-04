@@ -5,16 +5,17 @@ export const binding = {case_id:'TEST-CASE',state_id:'TEST-STATE',file_id:'doc1'
 const key = await crypto.subtle.importKey('raw', new Uint8Array(32).fill(7), {name:'HMAC',hash:'SHA-256'}, false, ['sign','verify']);
 const clone = value => structuredClone(value);
 export const encryptionKey='7a'.repeat(32);
-const context='D07_GOOGLE_DOCS_V2:TEST-CASE:TEST-STATE:doc1:t1';
+const defaultContext='D07_GOOGLE_DOCS_V2:TEST-CASE:TEST-STATE:doc1:t1';
 export class MockGoogle {
   revision=1; count=0; writes=0; receipts=new Map(); calls=[];
+  encryptionKey=encryptionKey; encryptionContext=defaultContext;
   state={schema_version:2,case_id:'TEST-CASE',state_id:'TEST-STATE',logical_revision:0,created_at:'2026-10-23T00:00:00Z',content:{},operations:[],preserve:'keep'};
   async docText(){
     const current=JSON.stringify(this.state);
     if(this.cachedPlain!==current){
       if(!this.pendingCipher || this.pendingPlain!==current){
         this.pendingPlain=current;
-        this.pendingCipher=sealAtRest(this.state,encryptionKey,context).then(cipher=>{
+        this.pendingCipher=sealAtRest(this.state,this.encryptionKey,this.encryptionContext).then(cipher=>{
           if(this.pendingPlain===current){this.cachedPlain=current;this.cachedCipher=cipher;}
           return cipher;
         });
@@ -45,13 +46,17 @@ export class MockGoogle {
       if(this.externalRace){this.revision++;this.externalRace=false;}
       if(body.writeControl.requiredRevisionId!=='r'+this.revision)return reply({},400);
       if(this.beforeCasTimeout){this.beforeCasTimeout=false;throw Error('timeout');}
+      // Reserve native revision synchronously after CAS: concurrent requests cannot both win.
+      const previousText=await this.docText();
+      if(body.writeControl.requiredRevisionId!=='r'+this.revision)return reply({},400);
+      this.revision++;
       const [del,insert]=body.requests;
-      assert.equal(del.deleteContentRange.range.endIndex,(await this.docText()).length+1);
+      assert.equal(del.deleteContentRange.range.endIndex,previousText.length+1);
       assert.equal(insert.insertText.location.tabId,this.tabId||'t1');
       this.lastBatchText=insert.insertText.text;
-      this.state=await openAtRest(insert.insertText.text,encryptionKey,context);
+      this.state=await openAtRest(insert.insertText.text,this.encryptionKey,this.encryptionContext);
       this.cachedPlain=JSON.stringify(this.state);this.cachedCipher=insert.insertText.text;
-      this.revision++;this.writes++;
+      this.writes++;
       if(this.afterCasTimeout){this.afterCasTimeout=false;throw Error('lost batch reply');}
       if(this.corruptReadback)this.state.preserve='changed';
       return reply({writeControl:{requiredRevisionId:'r'+this.revision}});
