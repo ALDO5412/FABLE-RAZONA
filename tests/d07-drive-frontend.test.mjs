@@ -23,6 +23,8 @@ async function fixture(overrides={}){
   ENCRYPTION_MASTER_KEY:"11".repeat(32),D07_MEMORY_ENCRYPTION_KEY:"22".repeat(32),GOOGLE_CLIENT_ID:"synthetic-staging-client",GOOGLE_CLIENT_SECRET:"synthetic-staging-oauth-secret",
   D07_GOOGLE_ACCESS_SUB:sub,D07_RECEIPT_KEY:"synthetic-receipt-key-at-least-32-bytes",
   D07_CASE_ACL:JSON.stringify([{...ref,file_id:"doc1",tab_id:"t1",storage_kind:"GOOGLE_DRIVE",principals:[sub]}]),...overrides};
+ g.encryptionKey=env.D07_MEMORY_ENCRYPTION_KEY;
+ g.encryptionContext=`D07_GOOGLE_DOCS_V2:${ref.case_id}:${ref.state_id}:doc1:${JSON.parse(env.D07_CASE_ACL)[0]?.tab_id||"t1"}`;
  let mf;
  const open=async()=>{
   mf=new Miniflare(convertV4MiniflareOptions({modules:true,cf:false,compatibilityDate:"2026-10-01",script:source,
