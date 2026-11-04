@@ -21,6 +21,7 @@ const base=()=>({
   file_id:'NEW_PROD_DOC_ID',tab_id:'t.0',principals:['new-prod-sub-0001']
  }]),
  D07_PROD_SYNTHETIC_RECEIPT_KEY:'x'.repeat(40),
+ D07_PROD_SYNTHETIC_ENCRYPTION_KEY:'33'.repeat(32),
  D07_STAGING_DOC_ID:'STAGING_DOC_ID',
  FABLE_AUTH_KV:{get:()=>null,put:()=>null,delete:()=>null}
 });
