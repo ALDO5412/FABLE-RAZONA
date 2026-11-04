@@ -12,7 +12,7 @@ export interface DriveEnv {
  GOOGLE_CLIENT_ID?:string; GOOGLE_CLIENT_SECRET?:string; GOOGLE_OAUTH_ORIGIN?:string;
  FABLE_AUTH_KV?:KVNamespace;
 }
-const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{"cache-control":"no-store","x-content-type-options":"nosniff"}});
+const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{"cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer","content-security-policy":"default-src 'none'; frame-ancestors 'none'"}});
 const id=(v:unknown):v is string=>typeof v==="string" && /^[A-Za-z0-9_-]{1,200}$/.test(v);
 class CaseAclError extends MemoryError {
  gate:string;
