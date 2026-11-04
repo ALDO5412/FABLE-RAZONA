@@ -164,3 +164,58 @@ test('tampered encrypted Docs envelope fails closed',async()=>{
   g.cachedCipher=JSON.stringify(envelope);
   await assert.rejects(g.provider().read(),code('MEMORY_DECRYPTION_FAILED'));
 });
+
+test('outbound Google Docs batchUpdate contains ciphertext and no plaintext markers',async()=>{
+  const g=new MockGoogle();
+  const marker='SYNTHETIC-SECRET-DO-NOT-PERSIST';
+  await g.provider().write(request('ciphertext-wire',0,{marker}));
+  const batch=g.calls.find(c=>c.url.includes('documents/doc1:batchUpdate'));
+  assert.ok(batch,'Google Docs batchUpdate was called');
+  assert.ok(g.lastBatchText,'fixture captured the persisted text');
+  assert.equal(batch.options.body.includes(marker),false);
+  assert.equal(g.lastBatchText.includes(marker),false);
+  const envelope=JSON.parse(g.lastBatchText);
+  assert.deepEqual(Object.keys(envelope).sort(),['alg','data','iv','v']);
+  assert.equal(envelope.alg,'A256GCM');
+  assert.equal(typeof envelope.data,'string');
+  assert.equal((await g.provider().read()).state.content.marker,marker);
+});
+test('encrypted Docs snapshot remains bound to signed receipt after two writes and restart',async()=>{
+  const g=new MockGoogle();
+  const first=await g.provider().write(request('receipt-first',0,{value:'one'}));
+  assert.equal(first.payload.status,'PASS_READBACK');
+  assert.equal(first.payload.snapshot_sha256,(await g.provider().snapshot()).snapshot_sha256);
+  const second=await g.provider().write(request('receipt-second',1,{value:'two'}));
+  const after=await g.provider().read();
+  assert.equal(after.state.content.value,'two');
+  assert.equal(second.payload.snapshot_sha256,after.snapshot_sha256);
+  assert.equal(second.payload.snapshot_representation,'DOCS_SINGLE_TAB_TEXT_UTF8_V1');
+  assert.equal(g.receipts.size,2);
+  assert.equal(g.writes,2);
+});
+test('wrong AAD binding cannot decrypt existing Docs ciphertext',async()=>{
+  const g=new MockGoogle();
+  await g.provider().write(request('aad-bound',0,{value:'synthetic'}));
+  const foreign=g.provider({binding:{...binding,state_id:'TEST-OTHER'}});
+  await assert.rejects(foreign.read(),code('MEMORY_DECRYPTION_FAILED'));
+});
+test('invalid encryption key fails before any Google API access',async()=>{
+  const g=new MockGoogle();
+  assert.throws(()=>g.provider({encryptionKey:'not-a-hex-key'}),code('MEMORY_ENCRYPTION_REQUIRED'));
+  assert.equal(g.calls.length,0);
+  assert.equal(g.writes,0);
+});
+test('legacy plaintext Docs state is rejected rather than silently read',async()=>{
+  const g=new MockGoogle();
+  g.docText=async()=>JSON.stringify(g.state);
+  await assert.rejects(g.provider().read(),code('MEMORY_DECRYPTION_FAILED'));
+  assert.equal(g.writes,0);
+});
+test('encrypted state tampering is rejected without returning memory content',async()=>{
+  const g=new MockGoogle();
+  await g.provider().write(request('tamper-wire',0,{value:'synthetic'}));
+  const envelope=JSON.parse(g.lastBatchText);
+  envelope.iv='AAAAAAAAAAAAAAAA';
+  g.docText=async()=>JSON.stringify(envelope);
+  await assert.rejects(g.provider().read(),code('MEMORY_DECRYPTION_FAILED'));
+});
