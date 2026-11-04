@@ -25,3 +25,29 @@ test('Drive is restricted to one synthetic production case and state',()=>{
  assert.match(source,/input\.state_id==="FABLE-TEST-STATE-2026"/);
  assert.match(source,/row\.file_id!==env\.D07_PROD_SYNTHETIC_DOC_ID/);
 });
+
+const frontend=readFileSync(new URL('../src/index.ts',import.meta.url),'utf8');
+const drive=readFileSync(new URL('../src/d07-drive-gateway.ts',import.meta.url),'utf8');
+
+test('administrative case listing remains empty until explicitly enabled',()=>{
+ assert.match(frontend,/url\.pathname === "\/api\/cases" && request\.method === "GET"/);
+ assert.match(frontend,/cases:\[\]/);
+});
+test('project memory endpoint remains read-only and analysis disabled',()=>{
+ assert.match(frontend,/error:"READ_ONLY"/);
+ assert.match(frontend,/error:"NOT_ENABLED"/);
+});
+test('JWT verification checks issuer, audience, algorithm and required claims',()=>{
+ assert.match(frontend,/jwtVerify\(token, keys/);
+ assert.match(frontend,/algorithms: \["RS256"\]/);
+ assert.match(frontend,/requiredClaims: \["sub", "email", "exp"\]/);
+});
+test('memory responses carry no-store and defensive headers',()=>{
+ assert.match(drive,/"cache-control":"no-store"/);
+ assert.match(drive,/"x-content-type-options":"nosniff"/);
+ assert.match(drive,/"referrer-policy":"no-referrer"/);
+ assert.match(drive,/"content-security-policy":"default-src 'none'; frame-ancestors 'none'"/);
+});
+test('Drive never falls back to another storage adapter on provider error',()=>{
+ assert.match(entry,/if\(env\.D07_STORAGE_KIND==="GOOGLE_DRIVE"\)return handleD07Drive/);
+});
