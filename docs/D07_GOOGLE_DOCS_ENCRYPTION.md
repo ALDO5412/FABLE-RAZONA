@@ -118,3 +118,52 @@ La firma HMAC del recibo sigue calculándose sobre el payload de la operación. 
 3. Verificar sintéticamente Google Docs y Cloudflare Access con claves provisionadas por entorno.
 4. Diseñar, probar y aprobar una migración separada para documentos históricos.
 5. Mantener `READY_FOR_CASES=false` y la PR en Draft.
+
+
+## Auditoría de ejecución y decisión sobre legado — 2026-11-04
+
+### Evidencia de pruebas
+
+Se intentó obtener el repositorio desde el contenedor con `git ls-remote https://github.com/ALDO5412/FABLE-RAZONA.git HEAD`; el comando falló con `Could not resolve host: github.com`. No hay checkout completo disponible para ejecutar `npm ci`, `npm run check`, `npm test` ni E2E. La consulta de estados del commit `6815dd3b6e99c83123ff658c26b7ffa988d6f407` devolvió `statuses: []`; esto no demuestra que GitHub Actions no haya ejecutado workflows, solamente que ese endpoint no entregó evidencia de estados.
+
+**Resultado reportable:** 0 pruebas aprobadas verificadas, 0 pruebas fallidas verificadas; todas las suites solicitadas sin ejecutar. No asignar una cifra ficticia de pruebas omitidas por el runner. No certificar PASS.
+
+### Criterios de aceptación de recibos
+
+- Una escritura cifrada debe producir un recibo firmado cuyo `snapshot_sha256` coincida con SHA-256 del texto exacto del documento recuperado, incluido el salto de línea final.
+- Dos escrituras consecutivas deben mantener sus recibos anteriores y validar el recibo vigente frente al snapshot actual.
+- Un reintento de `operation_id` ya confirmado debe devolver el recibo original sin una segunda mutación.
+- La recuperación tras pérdida de respuesta de `batchUpdate` debe verificar la intención firmada antes de emitir recibo.
+- Un cambio en el ciphertext, el contexto AAD, el recibo o el contenido preservado debe impedir certificación o lectura no autorizada.
+- No se deben reemitir recibos antiguos sobre ciphertext nuevo sin un procedimiento de migración y una cadena de custodia verificables.
+
+**Estado:** pruebas de estos escenarios disponibles en código, pero ejecución y certificación independientes pendientes.
+
+### Decisión sobre documentos históricos
+
+**Decisión provisional: rechazo seguro (fail closed), no migración automática.** El error `LEGACY_PLAINTEXT_DOC` impide lectura y escritura por el adaptador normal. Este rechazo es un control de confidencialidad, pero no elimina datos legados que pudieran permanecer en Google Docs.
+
+Antes de decidir una migración, realizar un inventario autorizado de documentos **sintéticos**, identificar recibos y claves asociadas, estimar volumen y diseñar una herramienta separada con revisión nativa CAS, respaldo, registro de auditoría, cifrado, verificación criptográfica, recuperación y reversión. No utilizar expedientes reales en esta fase. La migración debe ser aprobada explícitamente; la mera presencia de un documento legado nunca debe activar descifrado, conversión ni sobreescritura.
+
+### Procedimiento reproducible pendiente
+
+```bash
+git clone https://github.com/ALDO5412/FABLE-RAZONA.git
+cd FABLE-RAZONA
+git fetch origin remediation/cloudflare-and-validation
+git checkout --detach 6815dd3b6e99c83123ff658c26b7ffa988d6f407
+git rev-parse HEAD
+node --version
+npm --version
+npm ci
+npm run check
+node --test tests/d07-google-drive.test.mjs
+node --test tests/memory-contract.test.mjs
+npm test
+node scripts/verify-production-contract.mjs
+node scripts/run-e2e-automated.js --plan
+```
+
+El modo `--plan` no equivale a E2E ejecutado. Registrar el SHA, código de salida, conteos reales y logs saneados. No ejecutar `--execute` ni usar secretos productivos o expedientes reales. Para un HEAD posterior a este documento, repetir contra el SHA exacto actualizado.
+
+**Dictamen: VALIDATION_PENDING — NO LISTO PARA PRODUCCIÓN. READY_FOR_CASES=false.**
