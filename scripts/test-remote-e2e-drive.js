@@ -239,7 +239,7 @@ export async function exerciseDrive(c,binding,{fetcher=fetch,waiter=wait}={}){
   loaded.readback.logical_revision===1&&loaded.readback.snapshot_sha256===p.snapshot_sha256,"CHAT_B_READBACK");
  const access=await google(c,fetcher);
  const snapshot=docSnapshot(await googleRequest(access,"https://docs.googleapis.com/v1/documents/"+binding.file_id+"?includeTabsContent=true",{},fetcher),binding);
- const state=JSON.parse(snapshot.text);
+ const state=await openAtRest(snapshot.text.slice(0,-1),c.D07_MEMORY_ENCRYPTION_KEY,`D07_GOOGLE_DOCS_V2:${binding.case_id}:${binding.state_id}:${binding.file_id}:${binding.tab_id}`);
  assert.deepEqual(state.content,body.content);check(state.case_id===binding.case_id&&state.state_id===binding.state_id&&state.logical_revision===1,"DIRECT_STATE");
  check(sha(snapshot.text)===p.snapshot_sha256&&snapshot.revision===p.native_revision_after,"DIRECT_DOC_SNAPSHOT");
  check(state.operations.length===1&&state.operations[0].operation_id===body.operation_id&&state.operations[0].receipt_file_id===p.receipt_file_id,"DIRECT_LEDGER");
