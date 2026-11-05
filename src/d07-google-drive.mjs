@@ -176,7 +176,13 @@ export class GoogleDriveMemoryStorage {
   }
   async finish(snapshot, op) {
     const existing = await this.receipt(op);
-    if (existing) return existing;
+    // A replay of the latest operation must not attest an externally modified Doc.
+    // Historical receipts remain valid independently of later authorized writes.
+    if (existing) {
+      if (snapshot.state.operations.at(-1)?.operation_id === op.operation_id &&
+          existing.payload.snapshot_sha256 !== snapshot.snapshot_sha256) fail('UNATTESTED_STATE');
+      return existing;
+    }
     if (snapshot.state.operations.at(-1)?.operation_id !== op.operation_id ||
         snapshot.state.logical_revision !== op.logical_revision ||
         await digest(json(snapshot.state.content)) !== op.content_sha256 ||
