@@ -120,3 +120,32 @@ test("at_rest absent, false and valid metadata continue to Drive boundary",async
     assert.deepEqual(result.counts,{tokenReads:1,remoteCalls:1});
   }
 });
+
+test("synthetic ACL rejects unauthorized principal and malformed or ambiguous bindings before credentials",async()=>{
+  const cases=[
+    {row:{...aclRow,principals:["TEST-OTHER"]},subject:principal,gate:"ACL_PRINCIPAL"},
+    {row:{...aclRow,principals:[]},subject:principal,gate:"ACL_PRINCIPAL"},
+    {row:{...aclRow,file_id:"invalid file"},subject:principal,gate:"ACL_FILE"},
+    {row:{...aclRow,tab_id:"invalid tab"},subject:principal,gate:"ACL_TAB"},
+    {row:{...aclRow,storage_kind:"LOCAL_SYNTHETIC"},subject:principal,gate:"ACL_STORAGE"}
+  ];
+  for(const {row,subject,gate} of cases){
+    const result=await invoke(row,subject);
+    assert.equal(result.status,403,gate);
+    assert.equal(result.body.error,"CASE_ACCESS_DENIED",gate);
+    assert.equal(result.body.denial_gate,gate);
+    assert.deepEqual(result.counts,{tokenReads:0,remoteCalls:0},gate);
+  }
+});
+
+test("synthetic authorized ACL permits only its configured principal",async()=>{
+  const allowed=await invoke(aclRow,principal);
+  assert.equal(allowed.status,200);
+  assert.equal(allowed.body.ok,true);
+  assert.deepEqual(allowed.counts,{tokenReads:1,remoteCalls:1});
+  const denied=await invoke(aclRow,"TEST-OTHER");
+  assert.equal(denied.status,403);
+  assert.equal(denied.body.error,"CASE_ACCESS_DENIED");
+  assert.equal(denied.body.denial_gate,"ACL_PRINCIPAL");
+  assert.deepEqual(denied.counts,{tokenReads:0,remoteCalls:0});
+});
