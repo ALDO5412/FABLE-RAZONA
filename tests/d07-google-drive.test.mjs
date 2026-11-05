@@ -234,3 +234,22 @@ test('malformed plaintext does not trigger legacy migration or disclosure',async
   await assert.rejects(g.provider().read(),code('MEMORY_DECRYPTION_FAILED'));
   assert.equal(g.writes,0);
 });
+
+test('P1: latest receipt replay rejects externally edited encrypted document after restart',async()=>{
+  const g=new MockGoogle();
+  const first=await g.provider().write(request('p1-replay',0,{value:'synthetic:original'}));
+  assert.equal(first.payload.status,'PASS_READBACK');
+  g.state.content.value='synthetic:external-edit';
+  await assert.rejects(g.provider().write(request('p1-replay',0,{value:'synthetic:original'})),code('UNATTESTED_STATE'));
+  await assert.rejects(g.provider().read(),code('UNATTESTED_STATE'));
+  assert.equal(g.writes,1);
+  assert.equal(g.receipts.size,1);
+});
+
+test('P1: historical receipt replay survives subsequent authenticated revisions',async()=>{
+  const g=new MockGoogle();
+  const first=await g.provider().write(request('p1-first',0,{value:'synthetic:first'}));
+  await g.provider().write(request('p1-second',1,{value:'synthetic:second'}));
+  assert.deepEqual(await g.provider().write(request('p1-first',0,{value:'synthetic:first'})),first);
+  assert.equal(g.writes,2);
+});
