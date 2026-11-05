@@ -48,8 +48,8 @@ const built=await build({
   plugins:[{
     name:"d07-external-boundaries",
     setup(build){
-      build.onResolve({filter:/^\\.\\/(d07-google-drive\\.mjs|google-drive\\.js|d07-storage\\.js)$/},
-        args=>({path:args.path,namespace:"d07-boundary"}));
+      build.onResolve({filter:/.*/},args=>
+        Object.hasOwn(mockModules,args.path) ? {path:args.path,namespace:"d07-boundary"} : undefined);
       build.onLoad({filter:/.*/,namespace:"d07-boundary"},
         args=>({contents:mockModules[args.path],loader:"js"}));
     }
