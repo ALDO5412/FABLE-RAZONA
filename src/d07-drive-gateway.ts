@@ -1,6 +1,7 @@
 // Private in-process Drive gateway: only the authenticated frontal imports it.
 // No public storage RPC, client-selected destination, credential or principal.
 import {GoogleDriveMemoryStorage,GoogleDriveTransport,DriveStorageError,validDocsTabId} from "./d07-google-drive.mjs";
+import {enforceAtRestPolicy,AtRestPolicyError} from "./d07-at-rest-policy.js";
 import {getGoogleDriveAccessToken} from "./google-drive.js";
 import {boundedText,MemoryError} from "./d07-storage.js";
 export interface DriveEnv {
@@ -86,6 +87,7 @@ export async function handleD07Drive(request:Request,env:DriveEnv,principalSub:s
   if(!Array.isArray(row.principals)||!row.principals.includes(principalSub) ||
      (productionSynthetic && (row.principals.length!==1 || row.principals[0]!==env.D07_PROD_SYNTHETIC_ACCESS_SUB)))throw new CaseAclError("ACL_PRINCIPAL");
   if(acl.filter((r:any)=>r?.file_id===row.file_id).length!==1)throw new CaseAclError("ACL_FILE_REUSED");
+  enforceAtRestPolicy(row);
   // Check the whole write before any Google request or credential decryption.
   if(request.method==="POST" && (
      !["case_id","state_id","operation_id","expected_revision","expected_native_revision","content"].every(k=>Object.hasOwn(input,k)) ||
@@ -112,6 +114,7 @@ export async function handleD07Drive(request:Request,env:DriveEnv,principalSub:s
    expected_logical_revision:input.expected_revision,content:input.content});
   return json({ok:true,storage_kind:"GOOGLE_DRIVE",contract_version:2,receipt,readyForCases:false});
  }catch(e){
+  if(e instanceof AtRestPolicyError)return json({ok:false,error:e.code},e.status);
   if(e instanceof CaseAclError)return json({ok:false,error:e.code,denial_gate:e.gate},e.status);
   if(e instanceof MemoryError || e instanceof DriveStorageError)return json({ok:false,error:e.code},e.status);
   // Provider/OAuth responses and exception text can contain secrets. Never reflect.
