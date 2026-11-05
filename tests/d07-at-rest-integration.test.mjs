@@ -64,21 +64,21 @@ const aclRow={
   case_id:"TEST-CASE",state_id:"TEST-STATE",storage_kind:"GOOGLE_DRIVE",
   file_id:"synthetic-doc",tab_id:"tab-1",principals:[principal]
 };
-const envFor=row=>({
+const envFor=(row,subject=principal)=>({
   D07_STORAGE_KIND:"GOOGLE_DRIVE",
   D07_DRIVE_POLICY:"TEST_DRIVE_DOCS_V1",
   GOOGLE_OAUTH_ORIGIN:origin,
   D07_MEMORY_ENCRYPTION_KEY:"22".repeat(32),
   D07_RECEIPT_KEY:"synthetic-receipt-secret-at-least-32-bytes",
   GOOGLE_CLIENT_ID:"synthetic-client",GOOGLE_CLIENT_SECRET:"synthetic-secret",
-  D07_GOOGLE_ACCESS_SUB:principal,
+  D07_GOOGLE_ACCESS_SUB:subject,
   FABLE_AUTH_KV:{get:async()=>null,put:async()=>{},delete:async()=>{}},
   D07_CASE_ACL:JSON.stringify([row])
 });
 async function invoke(row,subject=principal){
   globalThis.__d07AtRestCounts={tokenReads:0,remoteCalls:0};
   const url=origin+"/?case_id=TEST-CASE&state_id=TEST-STATE";
-  const response=await handleD07Drive(new Request(url),envFor(row),subject);
+  const response=await handleD07Drive(new Request(url),envFor(row,subject),subject);
   return {status:response.status,body:await response.json(),
     counts:{...globalThis.__d07AtRestCounts}};
 }
