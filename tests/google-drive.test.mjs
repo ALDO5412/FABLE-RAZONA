@@ -353,3 +353,33 @@ test("Review cannot bypass selection, CSRF or source identifier validation",asyn
     assert.ok(!JSON.stringify(r).includes("PRIVATE_DETAIL"));
   });
 });
+
+test("P1 KV: encrypted OAuth state survives handler restart and tampering fails closed",async()=>{
+  const f=setup();
+  const pending=await begin(f.env);
+  const key="oauth-state:"+pending.state;
+  const stored=f.items.get(key);
+  assert.ok(stored);
+  assert.equal(stored.includes(pending.state),false);
+  // New request/handler invocation uses the same persisted KV namespace.
+  const tampered=JSON.parse(stored);
+  tampered.data=tampered.data.slice(0,-4)+"AAAA";
+  f.items.set(key,JSON.stringify(tampered));
+  const response=await handleGoogleDrive(req("/oauth/google/callback?state="+pending.state+"&code=synthetic-code","GET",pending.cookie),f.env);
+  assert.notEqual(response.status,303);
+  assert.equal(f.calls.length,0,"corrupted KV must never reach token exchange");
+});
+
+test("P1 KV: failed state persistence and missing state never authorize OAuth callback",async()=>{
+  const f=setup();
+  f.env.FABLE_AUTH_KV.put=async()=>{throw Error("synthetic KV unavailable");};
+  const failed=await submit(f.env,"/oauth/google/start");
+  assert.notEqual(failed.status,303);
+  assert.equal(f.items.size,0);
+  const other=setup();
+  const pending=await begin(other.env);
+  other.items.delete("oauth-state:"+pending.state);
+  const response=await handleGoogleDrive(req("/oauth/google/callback?state="+pending.state+"&code=synthetic-code","GET",pending.cookie),other.env);
+  assert.equal(response.status,400);
+  assert.equal(other.calls.length,0);
+});
