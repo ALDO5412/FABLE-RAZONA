@@ -47,3 +47,24 @@ Los tres pasos terminaron con éxito. Al momento de documentar, el workflow glob
 - Sin expedientes reales; pruebas con datos sintéticos.
 - `VALIDATION_PENDING` y `READY_FOR_CASES=false` se mantienen sin cambios.
 - Este cierre parcial no implica autorización para producción.
+
+## E2E sintético — validación de planificación segura
+
+**Commit de código y prueba:** `dacec5cc4e6b1ff86f28b002a13c22286cc55a7e`  
+**CI:** https://github.com/ALDO5412/FABLE-RAZONA/actions/runs/42001040809
+
+| Comprobación | Resultado observado |
+|---|---|
+| `npm ci --no-audit --no-fund` | PASS |
+| `npm run check` | PASS |
+| `npm test` | PASS |
+| Prueba de `node scripts/run-e2e-automated.js --plan` incluida en `npm test` | PASS a nivel de suite; sin desglose individual de logs |
+| Workflow completo | En ejecución al momento de la consulta |
+
+El modo `--plan` genera una descripción JSON de solo planificación (`PLAN_ONLY`) y la prueba sintética exige `network_calls=0`, `write_operations=0`, `deployments=0`, `execution_authorized=false` y `ready_for_cases=false`. No se invocó `--execute`.
+
+**Alcance:** planificación segura y cobertura sintética por componentes (ingreso, ACL, persistencia Drive/D1/DO/KV, recibos, trazabilidad y salida). **No** existe todavía certificación de un flujo E2E integral en staging.
+
+**Bloqueos:** el ejecutor histórico `--execute` apunta a producción y espera JSON inicial sin cifrar, incompatible con el adaptador actual de Google Docs cifrado. Debe prepararse y autorizarse separadamente un E2E integral de staging con identidades, políticas Access, D06, ACL, almacenamiento y recibos reales de prueba, exclusivamente sintéticos. Continúan pendientes las pruebas de recuperación ante fallos reales de infraestructura.
+
+**Estado:** P1 cerrado parcialmente a nivel de código y pruebas sintéticas; `VALIDATION_PENDING`, `READY_FOR_CASES=false`. Sin despliegues ni expedientes reales.
