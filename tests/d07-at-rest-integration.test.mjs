@@ -1,6 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {enforceAtRestPolicy,AtRestPolicyError} from '../.test-build/src/d07-at-rest-policy.js';
+import {build} from 'esbuild';
+const compiled=await build({entryPoints:['src/d07-at-rest-policy.ts'],bundle:true,write:false,format:'esm',platform:'node',target:'es2022'});
+const {enforceAtRestPolicy,AtRestPolicyError}=await import('data:text/javascript;base64,'+Buffer.from(compiled.outputFiles[0].text).toString('base64'));
 
 const denied = row => assert.throws(() => enforceAtRestPolicy(row), e =>
   e instanceof AtRestPolicyError && e.code === 'POLICY_VIOLATION' && e.status === 403);
