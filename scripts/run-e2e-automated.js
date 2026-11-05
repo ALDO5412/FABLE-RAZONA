@@ -215,13 +215,33 @@ export async function execute(env=process.env,{onEvent=()=>{}}={}){
  }
 }
 const mode=process.argv[2];
+export function syntheticPlan(){
+ return {
+  status:'PLAN_ONLY',network_calls:0,write_operations:0,deployments:0,
+  state:'VALIDATION_PENDING',ready_for_cases:false,
+  target:'LEGACY_PRODUCTION_RUNNER_NOT_APPROVED',
+  synthetic_coverage:{
+   ingress:'Covered by synthetic memory/Drive handler tests; not exercised by this plan',
+   acl:'Covered by tests/d07-at-rest-integration.test.mjs; not exercised by this plan',
+   google_drive:'Covered by tests/d07-google-drive.test.mjs (encrypted state, CAS, receipts, readback)',
+   d1:'Covered by tests/synthetic-d1-runtime.test.mjs (SQLite persistence and audit)',
+   durable_objects:'Covered by tests/d07-durable-worker.test.mjs (SQLite restart and CAS)',
+   kv:'Covered by tests/google-drive.test.mjs (OAuth state, corruption and storage failure)',
+   receipt_trace:'Covered by synthetic Drive and D1 tests; no cross-provider transaction certified',
+   output:'PLAN_ONLY JSON; no external system contacted'
+  },
+  blockers:[
+   'Legacy --execute targets a production endpoint and a fixed document; it is not a safe synthetic staging E2E',
+   'Legacy initial-document check expects plaintext JSON, whereas the current Google Docs adapter requires encrypted AES-GCM state',
+   'No complete staged Access/D06/ACL/Drive E2E has been certified by this offline plan',
+   'Cloudflare Access staging policies and infrastructure recovery remain unverified'
+  ],
+  recommended_runner:'scripts/test-remote-e2e-drive.js (separate controlled staging approval and prerequisites)',
+  execution_authorized:false
+ };
+}
 if(mode==='--plan'){
- console.log(JSON.stringify({status:'PLAN_ONLY',doc_id:DOC_ID,case_id:CASE,state_id:STATE,
-  required_local:['D06_SIGNING_KEY','CF_ACCESS_JWT_ASSERTION','D07_PROD_SYNTHETIC_ACCESS_SUB',
-   'D07_PROD_SYNTHETIC_RECEIPT_KEY','GOOGLE_ACCESS_TOKEN or GOOGLE_CLIENT_ID+GOOGLE_CLIENT_SECRET+GOOGLE_REFRESH_TOKEN',
-   'FABLE_D06_APPROVED_ENVELOPE_JSON or per-method envelopes','FABLE_FASE7_E2E_APPROVED'],
-  writes:'one synthetic POST to preauthorized Google Doc only; no retries',
-  at_rest_encryption:'NOT_IMPLEMENTED for Google Docs plaintext provider'}));
+ console.log(JSON.stringify(syntheticPlan()));
 }else if(mode==='--execute'){
  try{const result=await execute(process.env,{onEvent:label=>console.log('STEP '+label)});
   console.log(JSON.stringify(result));
