@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import {DOC_ID,CASE,STATE,checkInitialDocument,checkReceipt,verifyReceiptHmac,execute} from '../scripts/run-e2e-automated.js';
+import {spawnSync} from 'node:child_process';
+import {DOC_ID,CASE,STATE,checkInitialDocument,checkReceipt,verifyReceiptHmac,execute,syntheticPlan} from '../scripts/run-e2e-automated.js';
 
 const doc=(text=JSON.stringify({schema_version:2,case_id:CASE,state_id:STATE,
  logical_revision:0,created_at:'2026-11-03T12:00:00Z',
@@ -31,4 +32,22 @@ test('receipt HMAC independently checked using exactly JSON.stringify(payload)',
 });
 test('without approval, never attempts network or signs a request',async()=>{
  await assert.rejects(execute({}),/EXPLICIT_SYNTHETIC_APPROVAL_REQUIRED/);
+});
+
+test('P1 E2E --plan is offline, machine-readable and refuses production certification',()=>{
+ const result=spawnSync(process.execPath,['scripts/run-e2e-automated.js','--plan'],{
+  encoding:'utf8',env:{PATH:process.env.PATH,NODE_ENV:'test'},timeout:10000
+ });
+ assert.equal(result.status,0,result.stderr);
+ const plan=JSON.parse(result.stdout);
+ assert.deepEqual(plan,{...syntheticPlan()});
+ assert.equal(plan.status,'PLAN_ONLY');
+ assert.equal(plan.network_calls,0);
+ assert.equal(plan.write_operations,0);
+ assert.equal(plan.deployments,0);
+ assert.equal(plan.ready_for_cases,false);
+ assert.equal(plan.execution_authorized,false);
+ assert.ok(plan.blockers.some(x=>x.includes('plaintext JSON')));
+ for(const name of ['ingress','acl','google_drive','d1','durable_objects','kv','receipt_trace','output'])
+  assert.equal(typeof plan.synthetic_coverage[name],'string');
 });
