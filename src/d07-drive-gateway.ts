@@ -5,7 +5,7 @@ import {enforceAtRestPolicy,AtRestPolicyError} from "./d07-at-rest-policy.js";
 import {getGoogleDriveAccessToken} from "./google-drive.js";
 import {boundedText,MemoryError} from "./d07-storage.js";
 export interface DriveEnv {
- D07_STORAGE_KIND?:string; D07_CASE_ACL?:string; D07_RECEIPT_KEY?:string; D07_MEMORY_ENCRYPTION_KEY?:string;
+ D07_STORAGE_KIND?:string; D07_CASE_ACL?:string; D07_RECEIPT_KEY?:string; D07_MEMORY_ENCRYPTION_KEY?:string; D07_ENCRYPTION_KEYRING?:string;
  D07_DRIVE_POLICY?:string; D07_GOOGLE_ACCESS_SUB?:string;
  D07_PROD_SYNTHETIC_DOC_ID?:string; D07_PROD_SYNTHETIC_ACCESS_SUB?:string;
  D07_PROD_SYNTHETIC_CASE_ACL?:string; D07_PROD_SYNTHETIC_RECEIPT_KEY?:string; D07_PROD_SYNTHETIC_ENCRYPTION_KEY?:string;
@@ -88,6 +88,21 @@ export async function handleD07Drive(request:Request,env:DriveEnv,principalSub:s
      (productionSynthetic && (row.principals.length!==1 || row.principals[0]!==env.D07_PROD_SYNTHETIC_ACCESS_SUB)))throw new CaseAclError("ACL_PRINCIPAL");
   if(acl.filter((r:any)=>r?.file_id===row.file_id).length!==1)throw new CaseAclError("ACL_FILE_REUSED");
   enforceAtRestPolicy(row);
+  // Explicit per-key resolution; never accept client-supplied key material.
+  let effectiveEncryptionKey=encryptionKey;
+  if(row.at_rest===true){
+    let keyring:unknown;
+    try{keyring=JSON.parse(env.D07_ENCRYPTION_KEYRING||"");}catch{throw new AtRestPolicyError();}
+    if(!keyring || typeof keyring!=="object" || Array.isArray(keyring))throw new AtRestPolicyError();
+    const entries=keyring as Record<string,unknown>;
+    if(!Object.hasOwn(entries,row.key_id))throw new AtRestPolicyError();
+    const selected=entries[row.key_id];
+    if(!selected || typeof selected!=="object" || Array.isArray(selected))throw new AtRestPolicyError();
+    const key=selected as Record<string,unknown>;
+    if(key.status!==row.status || !["active","rotating"].includes(String(key.status)) ||
+       typeof key.material!=="string" || !/^[a-fA-F0-9]{64}$/.test(key.material))throw new AtRestPolicyError();
+    effectiveEncryptionKey=key.material;
+  }
   // Check the whole write before any Google request or credential decryption.
   if(request.method==="POST" && (
      !["case_id","state_id","operation_id","expected_revision","expected_native_revision","content"].every(k=>Object.hasOwn(input,k)) ||
@@ -101,7 +116,7 @@ export async function handleD07Drive(request:Request,env:DriveEnv,principalSub:s
   const transport=new GoogleDriveTransport({accessToken:()=>token??=getGoogleDriveAccessToken(env,principalSub)});
   const receiptKey=await crypto.subtle.importKey("raw",new TextEncoder().encode(receiptSecret),
    {name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
-  const provider=new GoogleDriveMemoryStorage({transport,receiptKey,encryptionKey,binding:{
+  const provider=new GoogleDriveMemoryStorage({transport,receiptKey,encryptionKey:effectiveEncryptionKey,binding:{
    case_id:input.case_id,state_id:input.state_id,file_id:row.file_id,tab_id:row.tab_id,actor_sub:principalSub}});
   if(request.method==="GET"){
    const snapshot=await provider.read();
