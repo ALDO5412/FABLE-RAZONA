@@ -1,3 +1,4 @@
+import {sealAtRest,openAtRest} from "../src/at-rest.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {build} from "esbuild";
@@ -174,4 +175,18 @@ test("H02 gateway rejects unknown, inactive, swapped status and malformed keyrin
     assert.equal(result.body.error,"POLICY_VIOLATION");
     assert.equal(result.counts.tokenReads,0);assert.equal(result.counts.remoteCalls,0);
   }
+});
+
+test("H02 gateway-selected key performs authenticated encryption and decryption; wrong key fails",async()=>{
+  const a=await invoke({...aclRow,at_rest:true,algorithm:"A256GCM",key_id:"synthetic-key",status:"active"});
+  const b=await invoke({...aclRow,at_rest:true,algorithm:"A256GCM",key_id:"synthetic-rotating",status:"rotating"});
+  assert.equal(a.status,200);assert.equal(b.status,200);
+  const context="D07:TEST-CASE:TEST-STATE:synthetic-doc:tab-1";
+  const payload={synthetic:true,marker:"H02_KEY_SELECTION"};
+  const encryptedA=await sealAtRest(payload,a.counts.selectedKey,context);
+  assert.deepEqual(await openAtRest(encryptedA,a.counts.selectedKey,context),payload);
+  await assert.rejects(openAtRest(encryptedA,b.counts.selectedKey,context),/AT_REST_DENIED/);
+  const encryptedB=await sealAtRest(payload,b.counts.selectedKey,context);
+  assert.deepEqual(await openAtRest(encryptedB,b.counts.selectedKey,context),payload);
+  await assert.rejects(openAtRest(encryptedB,a.counts.selectedKey,context),/AT_REST_DENIED/);
 });
