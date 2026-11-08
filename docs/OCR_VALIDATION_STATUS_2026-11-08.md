@@ -1,0 +1,45 @@
+# Estado verificable OCR, firmas y ejecución (2026-11-08)
+
+VALIDATION_PENDING; READY_FOR_CASES=false. Sin certificación, sin main/merge/deploy/expedientes reales.
+
+## Matriz de rutas y hallazgos
+| Ruta | Estado | Evidencia / limitación |
+|---|---|---|
+| src/stirling-pdf.js | PARCIAL | Emite hashes y NOT_VERIFIED; upstream simulado en pruebas. No timeout real probado. |
+| src/pdf-signature-policy.js | CERRADO (módulo) | No hereda estado de firma. |
+| src/pdf-derived-record-policy.js | CERRADO (módulo) | Normaliza DERIVED_PDF y descarta claims heredados; no conectado aún a almacenamiento/API/UI. |
+| src/pdf-derived-attestation.js | CERRADO (módulo) | ECDSA de atestación desacoplada; NO PDF/PAdES. |
+| src/pdf-pades-verifier.js | ABIERTO | Fail-closed, no proveedor criptográfico PDF/CMS configurado. |
+| src/index.ts, src/d07-worker.ts | PARCIAL | OCR protegido por Access; rutas D07 delegadas; sin verificador PDF integrado. |
+| src/d07-storage.ts | ABIERTO | Persistencia genérica sin invocar normalización de PDF derivado. |
+| src/d07-drive-gateway.ts | ABIERTO | JSON content arbitrario; no invoca normalización. |
+| src/d07-google-drive.mjs, src/google-drive.js | ABIERTO | No se ha probado cobertura transversal de metadatos PDF. |
+| deploy/worker.js, tests/browser | ABIERTO | Bundle/UI sin auditoría completa ni pruebas de visualización de firmas. |
+
+No se puede afirmar cobertura integral ni cierre global de hallazgos. No cambiar contratos D07 sin ejecutar regresión completa.
+
+## Pruebas
+Comando EJECUTADO en copia local aislada: `cd /mnt/data/fable-validation && node --test tests/*.test.mjs`. Resultado: 10 pass, 0 fail, 0 skip. NO es npm test de todo el repositorio. Las pruebas de OCR utilizan upstream simulado.
+
+## Docker: comandos preparados, NO ejecutados
+```sh
+git switch remediation/cloudflare-and-validation
+cd deploy/stirling
+cp .env.example .env
+# Completar STIRLING_IMAGE con imagen inmutable verificada y aprobada.
+docker compose --env-file .env -f docker-compose.yml config
+docker compose --env-file .env -f docker-compose.yml up -d
+docker compose --env-file .env -f docker-compose.yml ps
+docker inspect --format '{{json .State.Health}}' "$(docker compose --env-file .env -f docker-compose.yml ps -q stirling-pdf)"
+docker compose --env-file .env -f docker-compose.yml logs --tail=100
+```
+La versión exacta/digest de Stirling-PDF sigue SIN VERIFICAR. Contrato REST supuesto por el adaptador: POST /api/v1/misc/ocr-pdf, multipart fileInput + languages=spa + ocrType=skip-text + ocrRenderType=hocr, cabecera X-API-KEY, respuesta application/pdf. Este contrato debe cotejarse contra la versión fijada. El healthcheck usa wget dentro de la imagen, cuya disponibilidad tampoco se ha comprobado.
+
+## OCR E2E: NO ejecutado
+Preparar PDF sintético escaneado sin texto; disponer de gateway privado HTTPS desde Worker staging hasta Stirling, JWT Cloudflare Access y credenciales de pruebas. POST application/pdf a /api/pdf/ocr; comprobar 200, PDF con texto extraíble, hashes de original/derivado y NOT_VERIFIED. Detener upstream, verificar 503 OCR_NOT_AVAILABLE y que /healthz permanece operativo. Capturar logs y métricas externas reales. La URL localhost de Docker NO es accesible desde Worker remoto.
+
+## Aislamiento y observabilidad
+Prueba unitaria de excepción upstream aprobada: devuelve 503 y log JSON con metric=fable_ocr_failures_total. No existe evidencia de contador exportado, timeout real o continuidad en falla de contenedor. Estos requisitos siguen ABIERTOS.
+
+## Certificación
+Bloqueada por Docker/OCR real, suite completa, rutas D07 y UI, motor PDF/PAdES especializado, contrato REST versionado y observabilidad/aislamiento E2E.
