@@ -1,10 +1,11 @@
+import { UNVERIFIED_SIGNATURE, derivedSignatureMetadata } from "./pdf-signature-policy.js";
 // Stirling-PDF adapter: synthetic fixtures only until explicit production authorization.
 // Original PDF bytes are never modified; transformed output is a separate artifact.
 const MAX_BYTES = 5 * 1024 * 1024;
 const TIMEOUT_MS = 10000;
 const headers = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"};
 const reply = (data,status=200) => new Response(JSON.stringify(data),{status,headers});
-export const DERIVED_SIGNATURE_STATUS = Object.freeze({status:"NOT_VERIFIED",requiresNewVerification:true,inheritedFromOriginal:false});
+export const DERIVED_SIGNATURE_STATUS = UNVERIFIED_SIGNATURE;
 const signature = DERIVED_SIGNATURE_STATUS;
 export async function runStirling(request,env,fetcher=fetch,logger=console) {
   if(request.method!=="POST") return reply({ok:false,error:"METHOD_NOT_ALLOWED"},405);
@@ -44,10 +45,11 @@ export async function runStirling(request,env,fetcher=fetch,logger=console) {
       throw Error("OCR_INVALID_OUTPUT");
     const hash=async data=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",data))).map(x=>x.toString(16).padStart(2,"0")).join("");
     const originalHash=await hash(bytes),derivedHash=await hash(output);
+    const derivedSignature=derivedSignatureMetadata({},derivedHash);
     logger.info(JSON.stringify({event:"stirling_ocr",status:"ok",durationMs:Date.now()-started,bytesIn:bytes.length,bytesOut:output.length}));
     return new Response(output,{status:200,headers:{"content-type":"application/pdf","cache-control":"no-store",
       "x-fable-original-sha256":originalHash,"x-fable-derived-sha256":derivedHash,
-      "x-fable-signature-status":signature.status,"x-fable-signature-requires-verification":"true",
+      "x-fable-signature-status":derivedSignature.status,"x-fable-signature-requires-verification":"true",
       "x-fable-artifact-type":"DERIVED_UNVERIFIED"}});
   } catch {
     logger.error(JSON.stringify({event:"stirling_ocr",status:"OCR_NOT_AVAILABLE",durationMs:Date.now()-started,metric:"fable_ocr_failures_total",increment:1}));
