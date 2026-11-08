@@ -82,3 +82,24 @@ docker compose --env-file .env -f docker-compose.yml logs --tail=100
 No se dispone de versión/digest aprobado. La ruta REST del adaptador `POST /api/v1/misc/ocr-pdf`, con `X-API-KEY` y multipart `fileInput`, `languages=spa`, `ocrType=skip-text`, `ocrRenderType=hocr`, es expectativa de código, NO contrato verificado. Cotejar OpenAPI del release aprobado. El healthcheck usa wget dentro del contenedor; verificar disponibilidad y ruta.
 
 Para OCR E2E: producir PDF sintético escaneado, habilitar conexión HTTPS privada autenticada del Worker de staging, POST /api/pdf/ocr con JWT Access de prueba y application/pdf; comprobar PDF válido, texto reconocido, SHA-256 y NOT_VERIFIED. Para aislamiento: detener upstream, verificar 503 OCR_NOT_AVAILABLE y respuesta independiente de /healthz, con logs sanitizados y contador exportado. No ejecutar sin Docker y autorización del staging.
+
+
+## Revisión de seguridad y regresión adicional (2026-11-08)
+Cambios en rama remediation/cloudflare-and-validation:
+- src/pdf-derived-record-policy.js: lista permitida de campos para PDF derivado; rechazo de afirmaciones de firma heredada; validador recursivo de JSON de estado; validación de registro canónico (incluye metadatos de firma regenerados).
+- src/d07-drive-gateway.ts: aplica assertSafeDerivedPdfState al contenido de POST antes de escribir y a GET antes de responder; en caso de incumplimiento devuelve PDF_METADATA_UNSAFE, sin exponer estado inseguro.
+- tests/pdf-derived-record-policy.test.mjs: pruebas de registro canónico, hash inválido y firma heredada anidada.
+- tests/pdf-pades-verifier.test.mjs: confirma que un proveedor inyectado no puede forzar estado VALID en el stub.
+
+Evidencia ejecutada localmente: `cd /mnt/data/fable-validation && node --test tests/*.test.mjs`: 13 pruebas, 13 aprobadas, 0 fallidas, duración 153.110958 ms. Es una COPIA LOCAL, no la suite completa GitHub. No hay evidencia de compilación TypeScript de src/d07-drive-gateway.ts ni de tests D07 de regresión.
+
+Estado de cierre:
+- OCR + política de metadatos: mitigación local implementada.
+- D07 Drive gateway GET/POST: guardia de rechazo implementada, pendiente regresión integral.
+- D07 almacenamiento genérico, rutas alternativas, UI y bundle: ABIERTOS; no hay prueba de que todas las rutas usen la guardia.
+- Verificador PAdES: sigue NO IMPLEMENTADO. src/pdf-pades-verifier.js solo calcula hash y devuelve NOT_VERIFIED; no analiza ByteRange ni CMS. Se requiere comprobar estructura PDF y revisiones incrementales, cobertura exacta de ByteRange, contenido firmado CMS, certificados y cadena de confianza, estado de revocación (OCSP/CRL), sellos de tiempo y política de validación; vincular éxito al SHA-256 exacto del documento DERIVADO. No afirmar VALID hasta superar estas etapas.
+- Aislamiento: excepción/timeout simulado en pruebas unitarias y solicitud posterior exitosa. No timeout de 10 segundos real ni caída de contenedor. El campo de log `metric` no constituye un contador exportado.
+
+Ejecución real sigue NO REALIZADA: Docker/Podman no disponible. Imagen Stirling-PDF, versión y digest inmutable sin seleccionar/verificar. Contrato REST del adaptador `POST /api/v1/misc/ocr-pdf`, multipart `fileInput`, `languages=spa`, `ocrType=skip-text`, `ocrRenderType=hocr`, `X-API-KEY`, respuesta PDF es EXPECTATIVA, no evidencia de compatibilidad. Arranque, healthcheck y OCR sintético E2E: usar comandos de la sección anterior en staging autorizado.
+
+Certificación NO OTORGADA. VALIDATION_PENDING y READY_FOR_CASES=false; sin main, merge, producción ni expedientes reales.
