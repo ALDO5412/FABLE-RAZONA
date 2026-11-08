@@ -27,9 +27,11 @@ export function assertSafeDerivedPdfState(value,depth=0) {
  if(value===null || typeof value!=="object") return true;
  if(Array.isArray(value)){for(const item of value)assertSafeDerivedPdfState(item,depth+1);return true;}
  if(value.artifactType==="DERIVED_PDF" || value.artifactType==="DERIVED_UNVERIFIED") {
-   const normalized=normalizeDerivedPdfRecord(value);
+   const input={};
+   for(const key of allowed) if(Object.hasOwn(value,key)) input[key]=value[key];
+   const normalized=normalizeDerivedPdfRecord(input);
    // Require canonical record on ingress; normalizer is for creating new records.
-   if(JSON.stringify(value)!==JSON.stringify(normalized))
+   if(Object.keys(value).length!==Object.keys(normalized).length || Object.keys(value).some(k=>JSON.stringify(value[k])!==JSON.stringify(normalized[k])))
      throw new TypeError("NONCANONICAL_DERIVED_PDF_METADATA");
    return true;
  }
