@@ -103,3 +103,15 @@ Estado de cierre:
 Ejecución real sigue NO REALIZADA: Docker/Podman no disponible. Imagen Stirling-PDF, versión y digest inmutable sin seleccionar/verificar. Contrato REST del adaptador `POST /api/v1/misc/ocr-pdf`, multipart `fileInput`, `languages=spa`, `ocrType=skip-text`, `ocrRenderType=hocr`, `X-API-KEY`, respuesta PDF es EXPECTATIVA, no evidencia de compatibilidad. Arranque, healthcheck y OCR sintético E2E: usar comandos de la sección anterior en staging autorizado.
 
 Certificación NO OTORGADA. VALIDATION_PENDING y READY_FOR_CASES=false; sin main, merge, producción ni expedientes reales.
+
+
+## Revisión posterior: ruta sintética D07 (2026-11-08)
+- src/d07-memory.ts ahora invoca assertSafeDerivedPdfState antes de persistir content y antes de responder GET. Los metadatos derivados no canónicos se rechazan con PDF_METADATA_UNSAFE.
+- La ruta D07 Google Drive ya tenía controles GET/POST, pendientes de pruebas de regresión.
+- No se ha probado ni acreditado cobertura de todas las interfaces, bundle compilado, RPC de almacenamiento, ni rutas que eviten la capa de memoria. Estado global: ABIERTO.
+- Resultado ejecutado en copia local: `node --test tests/*.test.mjs`: 13 aprobadas, 0 fallidas, 0 omitidas, 160.454547 ms. Las pruebas NO cubren la modificación TypeScript de src/d07-memory.ts.
+- Compilación TypeScript del repositorio: NO EJECUTADA, al no disponer en el directorio local del checkout íntegro con sus dependencias. Deben ejecutarse `npm ci`, `npm run check`, `npm test`, `npm run build:dashboard` y `npx wrangler deploy --dry-run` en un checkout aislado de esta rama. El último comando es solo validación sin despliegue.
+- Verificación PDF/PAdES: módulo fail-closed, pruebas locales del rechazo aprobadas; NO hay motor especializado que verifique ByteRange, CMS, cadena de confianza, revocación y sellos de tiempo. El éxito solo podrá vincularse al hash exacto del PDF derivado después de una validación completa.
+- Aislamiento: excepción upstream y recuperación posterior simuladas; log JSON de fallo probado, pero métrica exportada y caída/timeout reales sin verificar.
+- Docker/Podman: ausentes; imagen Stirling-PDF y digest sin determinar, contrato REST sin contraste. Comandos y procedimiento OCR sintético E2E anteriores siguen preparados y NO ejecutados.
+- Sin main, merge, deploy, expedientes reales. VALIDATION_PENDING, READY_FOR_CASES=false. Certificación NO OTORGADA.
