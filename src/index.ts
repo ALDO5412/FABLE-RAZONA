@@ -1,3 +1,4 @@
+import { runStirling } from "./stirling-pdf.js";
 import { WORKER_VERSION } from "./version.js";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { PROJECT_MEMORY, memoryStatus } from "./project-memory.js";
@@ -8,6 +9,8 @@ import { mediate, type MediationEnv } from "./d06-mediation.js";
 
 export interface Env extends MediationEnv {
   ENCRYPTION_MASTER_KEY?:string;
+  STIRLING_PDF_URL?:string;
+  STIRLING_PDF_API_KEY?:string;
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
   DEEPSEEK_API_KEY?: string;
@@ -64,6 +67,7 @@ export default {
     if (!principal) return json({ok:false,error:"UNAUTHORIZED"},401);
     const mediationFailure = await mediate(request,env,principal.sub);
     if (mediationFailure) return mediationFailure;
+    if (url.pathname === "/api/pdf/ocr") return runStirling(request,env);
     if (url.pathname.startsWith("/oauth/google/") || url.pathname === "/api/drive" || url.pathname.startsWith("/api/drive/")) {
       return handleGoogleDrive(request, env, principal.sub);
     }
