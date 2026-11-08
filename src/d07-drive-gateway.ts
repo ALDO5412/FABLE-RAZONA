@@ -4,6 +4,7 @@ import {GoogleDriveMemoryStorage,GoogleDriveTransport,DriveStorageError,validDoc
 import {enforceAtRestPolicy,AtRestPolicyError} from "./d07-at-rest-policy.js";
 import {getGoogleDriveAccessToken} from "./google-drive.js";
 import {boundedText,MemoryError} from "./d07-storage.js";
+import {assertSafeDerivedPdfState} from "./pdf-derived-record-policy.js";
 export interface DriveEnv {
  D07_STORAGE_KIND?:string; D07_CASE_ACL?:string; D07_RECEIPT_KEY?:string; D07_MEMORY_ENCRYPTION_KEY?:string; D07_ENCRYPTION_KEYRING?:string;
  D07_DRIVE_POLICY?:string; D07_GOOGLE_ACCESS_SUB?:string;
@@ -120,11 +121,13 @@ export async function handleD07Drive(request:Request,env:DriveEnv,principalSub:s
    case_id:input.case_id,state_id:input.state_id,file_id:row.file_id,tab_id:row.tab_id,actor_sub:principalSub}});
   if(request.method==="GET"){
    const snapshot=await provider.read();
+   try {assertSafeDerivedPdfState(snapshot.state.content);} catch {throw new MemoryError(503,"PDF_METADATA_UNSAFE");}
    return json({ok:true,storage_kind:"GOOGLE_DRIVE",contract_version:2,content:snapshot.state.content,
     readback:{file_id:snapshot.file_id,logical_revision:snapshot.state.logical_revision,native_revision:snapshot.native_revision,
      snapshot_sha256:snapshot.snapshot_sha256,snapshot_representation:snapshot.snapshot_representation,
      readback_at:snapshot.readback_at,status:"PASS_READBACK"},readyForCases:false});
   }
+  try {assertSafeDerivedPdfState(input.content);} catch {throw new MemoryError(400,"PDF_METADATA_UNSAFE");}
   const receipt=await provider.write({operation_id:input.operation_id,expected_native_revision:input.expected_native_revision,
    expected_logical_revision:input.expected_revision,content:input.content});
   return json({ok:true,storage_kind:"GOOGLE_DRIVE",contract_version:2,receipt,readyForCases:false});
