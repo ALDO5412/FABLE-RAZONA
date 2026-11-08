@@ -1,3 +1,4 @@
+import {assertSafeDerivedPdfState} from "./pdf-derived-record-policy.js";
 import { GatewayMemoryStorage, MemoryError, boundedText, type MemoryStorage, type StoredMemory, type SignedReceipt } from "./d07-storage.js";
 
 export interface D07Env {
@@ -116,6 +117,7 @@ export async function handleD07Memory(request:Request, env:D07Env, principalSub:
       if(pins.some(k=>Object.hasOwn(input,k)) && (input.operation_id!==current.record.operation_id
         || String(current.record.logical_revision)!==input.expected_revision || input.native_revision!==current.stored.native_revision))
         throw new MemoryError(409,"REVISION_CONFLICT");
+      try {assertSafeDerivedPdfState(current.record.content);} catch {throw new MemoryError(409,"PDF_METADATA_UNSAFE");}
       return json({ok:true,content:current.record.content,receipt,readback:{
         file_id:ref.file_id,logical_revision:current.record.logical_revision,native_revision:current.stored.native_revision,
         sha256:await sha256(current.bytes),readback_at:new Date().toISOString(),status:"PASS_READBACK"}});
@@ -126,6 +128,7 @@ export async function handleD07Memory(request:Request, env:D07Env, principalSub:
       || input.expected_revision<0 || input.expected_revision>=Number.MAX_SAFE_INTEGER
       || !(input.expected_native_revision===null || (typeof input.expected_native_revision==="string" && input.expected_native_revision.length>0))
       || encoder.encode(canonical(input.content)).length>65536)throw new MemoryError(400,"INVALID_INPUT");
+    try {assertSafeDerivedPdfState(input.content);} catch {throw new MemoryError(400,"PDF_METADATA_UNSAFE");}
     const requestHash=await sha256(encoder.encode(canonical({...input,actor_sub:principalSub})));
     let previous=await storage.read(ref.file_id);
     const oldReceipt=await storage.receipt(ref.file_id,input.operation_id);
