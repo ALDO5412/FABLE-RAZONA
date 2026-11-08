@@ -9,7 +9,7 @@ const modules={
  './d07-google-drive.mjs':`export {GoogleDriveMemoryStorage,DriveStorageError,validDocsTabId} from ${JSON.stringify(real)}; export class GoogleDriveTransport {constructor(){return globalThis.__h02Transport;}}`,
  './google-drive.js':"export async function getGoogleDriveAccessToken(){throw Error('NO_REMOTE_OAUTH');}"
 };
-const built=await build({entryPoints:['src/d07-drive-gateway.ts'],bundle:true,write:false,platform:'node',format:'esm',target:'es2022',plugins:[{name:'offline',setup(b){b.onResolve({filter:/.*/},a=>Object.hasOwn(modules,a.path)?{path:a.path,namespace:'offline'}:undefined);b.onLoad({filter:/.*/,namespace:'offline'},a=>({contents:modules[a.path],loader:'js'}));}}]});
+const built=await build({entryPoints:['src/d07-drive-gateway.ts'],bundle:true,write:false,platform:'node',format:'esm',target:'es2022',plugins:[{name:'offline',setup(b){b.onResolve({filter:/.*/},a=>Object.hasOwn(modules,a.path)?{path:a.path,namespace:'offline'}:undefined);b.onLoad({filter:/.*/,namespace:'offline'},a=>({contents:modules[a.path],loader:'js',resolveDir:process.cwd()}));}}]});
 const {handleD07Drive}=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text).toString('base64'));
 const origin='https://fable-razona-staging.aldofloresp.workers.dev'; // URL string only; no HTTP
 const binding={case_id:'TEST-H02',state_id:'TEST-STATE',file_id:'synthetic-doc',tab_id:'tab-1',actor_sub:'TEST-OWNER'};
