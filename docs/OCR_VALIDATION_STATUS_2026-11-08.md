@@ -43,3 +43,13 @@ Prueba unitaria de excepción upstream aprobada: devuelve 503 y log JSON con met
 
 ## Certificación
 Bloqueada por Docker/OCR real, suite completa, rutas D07 y UI, motor PDF/PAdES especializado, contrato REST versionado y observabilidad/aislamiento E2E.
+
+
+## Actualización de integración (2026-11-08, revisión posterior)
+- src/stirling-pdf.js ahora invoca normalizeDerivedPdfRecord para generar la política de firma de la respuesta OCR. Cierre LOCAL de esta ruta, no cierre transversal.
+- src/d07-storage.ts, src/d07-drive-gateway.ts, src/d07-google-drive.mjs y UI permanecen ABIERTOS: no se ha conectado normalización ni ejecutado regresión completa. No declarar cobertura integral.
+- src/pdf-pades-verifier.js continúa como frontera fail-closed; no valida CMS/ByteRange/PAdES y no debe denominarse verificador especializado operativo.
+- Pruebas locales ejecutadas: 11 pass, 0 fail, 0 skip con node --test tests/*.test.mjs. Incluyen fallo upstream y solicitud posterior exitosa; NO prueban timeout real ni métricas exportadas. No se ejecutó npm test del repositorio.
+- Imagen Stirling-PDF: versión exacta y digest NO DETERMINADOS; no se inventa referencia. STIRLING_IMAGE debe fijarse a un digest de una versión validada.
+- Contrato REST ESPERADO NO VERIFICADO: POST /api/v1/misc/ocr-pdf; multipart fileInput, languages=spa, ocrType=skip-text, ocrRenderType=hocr; cabecera X-API-KEY; salida application/pdf. Confirmar parámetros, autenticación y healthcheck frente a la imagen elegida.
+- Docker y Podman no disponibles en este entorno. Arranque/healthcheck y OCR E2E reales NO ejecutados. Comandos y secuencia documentados arriba. No hay certificación.
