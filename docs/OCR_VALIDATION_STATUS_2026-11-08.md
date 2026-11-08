@@ -126,3 +126,13 @@ Certificación NO OTORGADA. VALIDATION_PENDING y READY_FOR_CASES=false; sin main
 [ND] Verificador PDF/PAdES sigue fail-closed; no motor de ByteRange/CMS/cadena de confianza/revocación/sellos de tiempo.
 [ND] Docker/Podman, imagen Stirling-PDF inmutable, compatibilidad del contrato REST y OCR E2E continúan pendientes. Mantener comandos documentados en este archivo.
 Restricciones intactas: VALIDATION_PENDING, READY_FOR_CASES=false; sin cambios main, merge, despliegue ni expedientes reales. Certificación NO OTORGADA.
+
+
+## Auditoría de seguimiento: compilación, RPC y PAdES
+- Pruebas EJECUTADAS en copia local aislada (Node 22): `node --test tests/*.test.mjs` => 13 passed, 0 failed, 0 skipped, 148.762601 ms. TypeScript disponible globalmente 5.8.3.
+- `npm run check`, `npm test`, `npm run build:dashboard` y regresión integral D07: NO EJECUTADOS sobre checkout completo. No existe en la copia local el repositorio íntegro con sus dependencias. No afirmar compilación satisfactoria ni errores de TypeScript inexistentes.
+- Revisión de `src/d07-storage.ts`: RPC transporta bytes_base64 y no comprueba de forma autónoma metadatos PDF; la validación en `src/d07-memory.ts` no acredita que otros consumidores del RPC estén protegidos. Hallazgo ABIERTO.
+- Interfaces y bundle: NO AUDITADOS ni reconstruidos en esta revisión. Hallazgo ABIERTO.
+- Nuevo contrato de extensión especializado: `docs/PADES_VERIFICATION_EXTENSION_CONTRACT.md`. El motor actual es fail-closed y no valida firmas PDF/PAdES. Rechazo seguro probado localmente; no prueba positiva con firmas auténticas.
+- Docker/Podman: no disponible; imagen, digest y contrato REST Stirling sin verificar. Comandos de arranque, healthcheck y OCR sintético continúan preparados en este documento; NO ejecutados.
+- Certificación NO OTORGADA. VALIDATION_PENDING; READY_FOR_CASES=false. Sin main, merge, producción ni expedientes reales.
