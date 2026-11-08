@@ -1,4 +1,5 @@
 import { UNVERIFIED_SIGNATURE, derivedSignatureMetadata } from "./pdf-signature-policy.js";
+import {normalizeDerivedPdfRecord} from "./pdf-derived-record-policy.js";
 // Stirling-PDF adapter: synthetic fixtures only until explicit production authorization.
 // Original PDF bytes are never modified; transformed output is a separate artifact.
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -45,7 +46,8 @@ export async function runStirling(request,env,fetcher=fetch,logger=console) {
       throw Error("OCR_INVALID_OUTPUT");
     const hash=async data=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",data))).map(x=>x.toString(16).padStart(2,"0")).join("");
     const originalHash=await hash(bytes),derivedHash=await hash(output);
-    const derivedSignature=derivedSignatureMetadata({},derivedHash);
+    const derivedRecord=normalizeDerivedPdfRecord({artifactType:"DERIVED_PDF",derivedSha256:derivedHash});
+    const derivedSignature=derivedRecord.signature;
     logger.info(JSON.stringify({event:"stirling_ocr",status:"ok",durationMs:Date.now()-started,bytesIn:bytes.length,bytesOut:output.length}));
     return new Response(output,{status:200,headers:{"content-type":"application/pdf","cache-control":"no-store",
       "x-fable-original-sha256":originalHash,"x-fable-derived-sha256":derivedHash,
