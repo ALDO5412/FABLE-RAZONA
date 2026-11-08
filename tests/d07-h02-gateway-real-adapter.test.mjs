@@ -22,7 +22,7 @@ function fixture(){
  const state={text:'',revision:1,receipts:new Map(),batches:0};
  const transport={
  async metadata(id){return {id,mimeType:'application/vnd.google-apps.document',trashed:false,capabilities:{canEdit:true}};},
- async doc(id){return {documentId:id,revisionId:'rev-'+state.revision,tabs:[{tabProperties:{tabId:binding.tab_id},documentTab:{body:{content:[{paragraph:{elements:[{startIndex:1,endIndex:state.text.length+2,textRun:{content:state.text+'\\n'}}]}}]}}}]};},
+ async doc(id){return {documentId:id,revisionId:'rev-'+state.revision,tabs:[{tabProperties:{tabId:binding.tab_id},documentTab:{body:{content:[{paragraph:{elements:[{startIndex:1,endIndex:state.text.length+2,textRun:{content:state.text+'\n'}}]}}]}}}]};},
  async batch(id,body){assert.equal(body.writeControl.requiredRevisionId,'rev-'+state.revision);state.text=body.requests.find(r=>r.insertText).insertText.text;state.revision++;state.batches++;},
  async reserveReceipt(){return 'synthetic-receipt-1';},
  async receipt(id){return state.receipts.get(id)??null;},
