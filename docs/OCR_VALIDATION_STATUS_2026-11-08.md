@@ -53,3 +53,32 @@ Bloqueada por Docker/OCR real, suite completa, rutas D07 y UI, motor PDF/PAdES e
 - Imagen Stirling-PDF: versión exacta y digest NO DETERMINADOS; no se inventa referencia. STIRLING_IMAGE debe fijarse a un digest de una versión validada.
 - Contrato REST ESPERADO NO VERIFICADO: POST /api/v1/misc/ocr-pdf; multipart fileInput, languages=spa, ocrType=skip-text, ocrRenderType=hocr; cabecera X-API-KEY; salida application/pdf. Confirmar parámetros, autenticación y healthcheck frente a la imagen elegida.
 - Docker y Podman no disponibles en este entorno. Arranque/healthcheck y OCR E2E reales NO ejecutados. Comandos y secuencia documentados arriba. No hay certificación.
+
+
+## Verificación actual 2026-11-08
+Comando ejecutado en el entorno local: `cd /mnt/data/fable-validation && node --test tests/*.test.mjs`.
+Resultado observado: 11 aprobadas, 0 fallidas, 0 omitidas, duración 154.887667 ms.
+La copia local no es el checkout íntegro del repositorio; no atribuir este resultado a npm test.
+
+### Hallazgos de seguridad que NO deben darse por cerrados
+- La normalización de DERIVED_PDF existe, pero solo se invoca desde src/stirling-pdf.js; no se invoca en los contratos genéricos de almacenamiento, gateway D07 ni interfaz.
+- La función normalizeDerivedPdfRecord conserva campos no reconocidos del objeto mediante rest spread; si contienen afirmaciones de firma en subobjetos o nombres alternativos, no garantiza eliminación recursiva. Requiere esquema de lista permitida, clasificación obligatoria del artefacto y pruebas adversariales antes de conectar a persistencia.
+- El endpoint OCR verifica el prefijo %PDF-, no valida estructura PDF completa; no se ha probado límite de memoria de respuesta por streaming.
+- El verificador PDF/PAdES actual es un stub de rechazo seguro. Integrar biblioteca especializada con verificación de ByteRange, CMS, política de confianza, revocación y sellos de tiempo; nunca aceptar éxito basado solo en atestación desacoplada.
+- El log `metric:fable_ocr_failures_total` es un campo JSON, NO evidencia de exportación de contador.
+
+### Secuencia exacta preparada (sin ejecución)
+```sh
+git switch remediation/cloudflare-and-validation
+cd deploy/stirling
+cp .env.example .env
+# Editar .env: STIRLING_IMAGE=<imagen aprobada>@sha256:<digest verificado>
+docker compose --env-file .env -f docker-compose.yml config
+docker compose --env-file .env -f docker-compose.yml up -d
+docker compose --env-file .env -f docker-compose.yml ps
+docker inspect --format '{{json .State.Health}}' "$(docker compose --env-file .env -f docker-compose.yml ps -q stirling-pdf)"
+docker compose --env-file .env -f docker-compose.yml logs --tail=100
+```
+No se dispone de versión/digest aprobado. La ruta REST del adaptador `POST /api/v1/misc/ocr-pdf`, con `X-API-KEY` y multipart `fileInput`, `languages=spa`, `ocrType=skip-text`, `ocrRenderType=hocr`, es expectativa de código, NO contrato verificado. Cotejar OpenAPI del release aprobado. El healthcheck usa wget dentro del contenedor; verificar disponibilidad y ruta.
+
+Para OCR E2E: producir PDF sintético escaneado, habilitar conexión HTTPS privada autenticada del Worker de staging, POST /api/pdf/ocr con JWT Access de prueba y application/pdf; comprobar PDF válido, texto reconocido, SHA-256 y NOT_VERIFIED. Para aislamiento: detener upstream, verificar 503 OCR_NOT_AVAILABLE y respuesta independiente de /healthz, con logs sanitizados y contador exportado. No ejecutar sin Docker y autorización del staging.
