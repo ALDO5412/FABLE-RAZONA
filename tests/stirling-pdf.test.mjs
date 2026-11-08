@@ -23,3 +23,17 @@ test("disabled gate prevents upstream access",async()=>{
  const result=await runStirling(request(),{...env,ENABLE_SYNTHETIC_TESTS:"false"},async()=>{called=true;});
  assert.equal(result.status,503);assert.equal(called,false);
 });
+
+test("aborted upstream returns 503, emits structured metric, and next request succeeds",async()=>{
+ const entries=[];
+ const aborting=(_url,options)=>new Promise((_resolve,reject)=>{
+  options.signal.addEventListener("abort",()=>reject(new Error("aborted")),{once:true});
+  setTimeout(()=>reject(new Error("synthetic upstream timeout")),15);
+ });
+ const failed=await runStirling(request(),env,aborting,{info(){},error(line){entries.push(JSON.parse(line));}});
+ assert.equal(failed.status,503);
+ assert.equal((await failed.json()).error,"OCR_NOT_AVAILABLE");
+ assert.equal(entries[0].metric,"fable_ocr_failures_total");
+ const healthy=await runStirling(request(),env,async()=>new Response("%PDF-1.4 recovered",{headers:{"content-type":"application/pdf"}}),logs);
+ assert.equal(healthy.status,200);
+});
