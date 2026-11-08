@@ -165,3 +165,14 @@ docker compose --env-file .env -f docker-compose.yml logs --tail=100
 OCR real: verificar primero OpenAPI del contenedor aprobado y confirmar POST /api/v1/misc/ocr-pdf con multipart fileInput, languages=spa, ocrType=skip-text, ocrRenderType=hocr y X-API-KEY. El contrato sigue [ND] sin contraste. Usar PDF sintético escaneado y gateway HTTPS privado autorizado hacia Worker staging, JWT Access de prueba; POST application/pdf a /api/pdf/ocr, comprobar PDF con texto OCR, hashes y NOT_VERIFIED. Detener servicio y comprobar 503 OCR_NOT_AVAILABLE, continuidad de /healthz y métricas exportadas. Sin Docker/Podman y autorización de staging no ejecutar.
 
 Certificación NO OTORGADA. VALIDATION_PENDING; READY_FOR_CASES=false. Sin cambios en main, merge, producción ni expedientes reales.
+
+
+## Evidencia adicional de integración sintética RPC (2026-11-08)
+- `tests/pdf-derived-record-policy.test.mjs`: se agregaron dos casos: envelope JSON codificado en base64 que conserva metadatos canónicos y rechaza una firma alterada; rechazo de firma anidada y profundidad excesiva.
+- Ejecutado sobre copia local de módulos JavaScript, incluyendo los dos casos nuevos: `node --test tests/*.test.mjs` -> **15 passed, 0 failed, 0 skipped**, 131.860498 ms. No constituye ejecución del Worker Durable Object ni regresión integral.
+- Intento `npm run check` en copia parcial -> `Missing script: "check"`; el package.json local no es el del repositorio. NO es un fallo del compilador del proyecto.
+- Intento de `git ls-remote` desde contenedor -> DNS `github.com` no resoluble. Checkout completo no disponible; `npm ci`, TypeScript del proyecto y regresión D07 siguen NO EJECUTADOS.
+- `d07-storage-worker/src/index.ts` guardia RPC implementada, no compilada ni probada con Durable Object. Interfaz navegador y bundle siguen sin cierre acreditado.
+- `docs/PADES_VERIFICATION_EXTENSION_CONTRACT.md`: contrato de verificación especializado vigente; no hay motor CMS/PKI/PAdES operativo. Fail closed.
+- Docker/Podman y OCR real siguen pendientes; verificar versión/digest inmutable y contrato REST en entorno autorizado. Mantener comandos de arranque y healthcheck de las secciones anteriores.
+- Sin main, merge, despliegue, expedientes reales. VALIDATION_PENDING; READY_FOR_CASES=false. Certificación NO OTORGADA.
