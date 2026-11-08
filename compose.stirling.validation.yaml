@@ -1,0 +1,26 @@
+# VALIDATION ONLY. Set STIRLING_IMAGE_DIGEST to a verified 64-character SHA256 hex.
+services:
+  stirling-pdf:
+    image: "stirlingtools/stirling-pdf@sha256:${STIRLING_IMAGE_DIGEST:?Set verified immutable SHA256 digest}"
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SECURITY_ENABLELOGIN: "false"
+      SYSTEM_DEFAULTLOCALE: "es-ES"
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent --show-error http://127.0.0.1:8080/api/v1/info/status >/dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    pids_limit: 256
+    networks:
+      - stirling-validation
+networks:
+  stirling-validation:
+    internal: false
+# Healthcheck endpoint and curl availability MUST be confirmed against pinned version.
