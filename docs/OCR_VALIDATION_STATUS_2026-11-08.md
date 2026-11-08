@@ -136,3 +136,32 @@ Restricciones intactas: VALIDATION_PENDING, READY_FOR_CASES=false; sin cambios m
 - Nuevo contrato de extensión especializado: `docs/PADES_VERIFICATION_EXTENSION_CONTRACT.md`. El motor actual es fail-closed y no valida firmas PDF/PAdES. Rechazo seguro probado localmente; no prueba positiva con firmas auténticas.
 - Docker/Podman: no disponible; imagen, digest y contrato REST Stirling sin verificar. Comandos de arranque, healthcheck y OCR sintético continúan preparados en este documento; NO ejecutados.
 - Certificación NO OTORGADA. VALIDATION_PENDING; READY_FOR_CASES=false. Sin main, merge, producción ni expedientes reales.
+
+
+## Última intervención: control RPC Durable Object y procedimiento operativo
+- `d07-storage-worker/src/index.ts`: guardia `assertSafeDerivedPdfState` sobre el contenido del envelope decodificado, antes de `write` y antes de responder `read`. Una carga no canónica se rechaza (400 escritura, 409 lectura). El código RPC no puede declarar una firma heredada como verificada a través de esas operaciones. Implementado, **no validado con TypeScript ni regresión del Worker**.
+- `src/d07-memory.ts` y `src/d07-drive-gateway.ts`: controles previos de lectura/escritura. Las interfaces `deploy/worker.js` y navegadores no han sido auditadas ni reconstruidas; no declarar cierre global.
+- `src/pdf-pades-verifier.js`: rechazo seguro vigente; `docs/PADES_VERIFICATION_EXTENSION_CONTRACT.md` especifica ByteRange, CMS, confianza, revocación, timestamp y hash de PDF derivado. Motor especializado ausente.
+- Pruebas realmente ejecutadas en copia local aislada: `node --test tests/*.test.mjs` -> 13 passed, 0 failed, 0 skipped, 149.567694 ms; NO incluye la nueva ruta RPC ni la suite D07.
+- TypeScript completo y `npm test` del repositorio: no ejecutados; checkout parcial sin `node_modules` ni `package-lock.json`. Docker y Podman no instalados; OCR real no ejecutado.
+
+### Ejecución autorizada pendiente (no ejecutada)
+```sh
+git switch remediation/cloudflare-and-validation
+npm ci --no-audit --no-fund
+npm run check
+npm test
+npm run build:dashboard
+npx wrangler deploy --dry-run
+cd deploy/stirling
+cp .env.example .env
+# Fijar STIRLING_IMAGE a una versión aprobada @sha256:<digest verificado>.
+docker compose --env-file .env -f docker-compose.yml config
+docker compose --env-file .env -f docker-compose.yml up -d
+docker compose --env-file .env -f docker-compose.yml ps
+docker inspect --format '{{json .State.Health}}' "$(docker compose --env-file .env -f docker-compose.yml ps -q stirling-pdf)"
+docker compose --env-file .env -f docker-compose.yml logs --tail=100
+```
+OCR real: verificar primero OpenAPI del contenedor aprobado y confirmar POST /api/v1/misc/ocr-pdf con multipart fileInput, languages=spa, ocrType=skip-text, ocrRenderType=hocr y X-API-KEY. El contrato sigue [ND] sin contraste. Usar PDF sintético escaneado y gateway HTTPS privado autorizado hacia Worker staging, JWT Access de prueba; POST application/pdf a /api/pdf/ocr, comprobar PDF con texto OCR, hashes y NOT_VERIFIED. Detener servicio y comprobar 503 OCR_NOT_AVAILABLE, continuidad de /healthz y métricas exportadas. Sin Docker/Podman y autorización de staging no ejecutar.
+
+Certificación NO OTORGADA. VALIDATION_PENDING; READY_FOR_CASES=false. Sin cambios en main, merge, producción ni expedientes reales.
