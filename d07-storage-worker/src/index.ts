@@ -1,5 +1,6 @@
 import {boundedText} from "../../src/d07-storage.js";
 import {canonical,sha256} from "../../src/d07-memory.js";
+import {assertSafeDerivedPdfState} from "../../src/pdf-derived-record-policy.js";
 
 interface Env { D07_OBJECTS:DurableObjectNamespace; D07_STORAGE_TOKEN?:string }
 interface Rpc { method:string; file_id:string; operation_id?:string; expected_native_revision?:string|null; bytes_base64?:string; receipt?:any }
@@ -38,7 +39,13 @@ export class D07StorageObject {
    if(!filePattern.test(c.file_id))return failure(400);
    const current=this.read();
    if(current && current.file_id!==c.file_id)return failure(409);
-   if(c.method==="read")return reply(current);
+   if(c.method==="read"){
+    if(current){
+     try {const decoded=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(atob(current.bytes_base64),x=>x.charCodeAt(0))));assertSafeDerivedPdfState(decoded.content);}
+     catch{return failure(409);}
+    }
+    return reply(current);
+   }
    if(c.method==="receipt.read"){
     if(!operationPattern.test(c.operation_id||""))return failure(400);
     const row=this.ctx.storage.sql.exec<{receipt_json:string}>("SELECT receipt_json FROM receipts WHERE operation_id=?",c.operation_id!).toArray()[0];
@@ -54,6 +61,7 @@ export class D07StorageObject {
       || envelope.schema_version!==1 || !operationPattern.test(envelope.operation_id||"")
       || !Number.isSafeInteger(envelope.logical_revision) || envelope.logical_revision<1
       || envelope.revision_before!==envelope.logical_revision-1 || envelope.native_revision_before!==c.expected_native_revision)return failure(400);
+    try {assertSafeDerivedPdfState(envelope.content);} catch {return failure(400);}
     const saved=this.ctx.storage.transactionSync(()=>{
      const previous=this.read();
      if((previous?.native_revision??null)!==c.expected_native_revision) return null;
