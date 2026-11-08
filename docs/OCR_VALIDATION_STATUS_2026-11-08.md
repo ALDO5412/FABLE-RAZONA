@@ -115,3 +115,14 @@ Certificación NO OTORGADA. VALIDATION_PENDING y READY_FOR_CASES=false; sin main
 - Aislamiento: excepción upstream y recuperación posterior simuladas; log JSON de fallo probado, pero métrica exportada y caída/timeout reales sin verificar.
 - Docker/Podman: ausentes; imagen Stirling-PDF y digest sin determinar, contrato REST sin contraste. Comandos y procedimiento OCR sintético E2E anteriores siguen preparados y NO ejecutados.
 - Sin main, merge, deploy, expedientes reales. VALIDATION_PENDING, READY_FOR_CASES=false. Certificación NO OTORGADA.
+
+
+## Auditoría de compilación y regresión (revisión 2026-11-08)
+[V] Ejecutado localmente sobre copia parcial: `node --test tests/*.test.mjs`; 13/13 aprobadas, 0 fallidas, duración 154.990398 ms. No es una prueba del checkout íntegro.
+[ND] Compilación `npm run check` y suite `npm test` del repositorio NO ejecutadas: la copia local contiene solamente cinco módulos de prueba, no incluye node_modules, árbol completo, package-lock ni configuraciones de subproyectos.
+[V] Revisado workflow `.github/workflows/d07-synthetic-validation.yml`: está preparado para `workflow_dispatch` con `npm ci`, `npm run check`, pruebas D07 de at-rest y `npm test`, sin deploy. No se dispone de una acción habilitada para despacharlo desde esta sesión. NO declarar éxito de CI.
+[V] Revisados `src/d07-storage.ts` y `src/d07-memory.ts`: el almacenamiento RPC genérico transporta bytes_base64 de envelopes, no documentos PDF como entidad tipada; `src/d07-memory.ts` valida content en GET/POST, pero el RPC directo no tiene guardia independiente. No se ha demostrado que todos los productores pasen por el gateway. Estado ABIERTO.
+[ND] `deploy/worker.js` e interfaces no fueron compilados ni validados en navegador. No afirmar cierre de UI.
+[ND] Verificador PDF/PAdES sigue fail-closed; no motor de ByteRange/CMS/cadena de confianza/revocación/sellos de tiempo.
+[ND] Docker/Podman, imagen Stirling-PDF inmutable, compatibilidad del contrato REST y OCR E2E continúan pendientes. Mantener comandos documentados en este archivo.
+Restricciones intactas: VALIDATION_PENDING, READY_FOR_CASES=false; sin cambios main, merge, despliegue ni expedientes reales. Certificación NO OTORGADA.
