@@ -4,7 +4,8 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const TIMEOUT_MS = 10000;
 const headers = {"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"};
 const reply = (data,status=200) => new Response(JSON.stringify(data),{status,headers});
-const signature = {status:"NOT_VERIFIED",requiresNewVerification:true,inheritedFromOriginal:false};
+export const DERIVED_SIGNATURE_STATUS = Object.freeze({status:"NOT_VERIFIED",requiresNewVerification:true,inheritedFromOriginal:false});
+const signature = DERIVED_SIGNATURE_STATUS;
 export async function runStirling(request,env,fetcher=fetch,logger=console) {
   if(request.method!=="POST") return reply({ok:false,error:"METHOD_NOT_ALLOWED"},405);
   // No real-case ingestion is authorized by this feature gate.
