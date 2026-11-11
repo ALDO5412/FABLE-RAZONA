@@ -3,6 +3,7 @@ import { PROJECT_MEMORY, memoryStatus } from "./project-memory.js";
 import { handleGoogleDrive } from "./google-drive.js";
 import { d1Diagnostics } from "./d1-diagnostics.js";
 import { syntheticMemory } from "./synthetic-memory.js";
+import { ensureMemoryReady } from "./memory-guard.js";
 
 export interface Env {
   ACCESS_TEAM_DOMAIN?: string;
@@ -13,6 +14,7 @@ export interface Env {
   FABLE_AUTH_KV?: KVNamespace;
   FABLE_DB?: D1Database;
   ENABLE_SYNTHETIC_TESTS?: string;
+  SYNTHETIC_AUTHORIZED_CASE_ID?: string;
 }
 
 const headers = {
@@ -57,6 +59,10 @@ export default {
     if (!(await authorize(request, env))) return json({ok:false,error:"UNAUTHORIZED"},401);
     if (url.pathname.startsWith("/oauth/google/") || url.pathname === "/api/drive" || url.pathname.startsWith("/api/drive/")) {
       return handleGoogleDrive(request, env);
+    }
+    if (url.pathname === "/api/health/memory" && request.method === "GET") {
+      try { await ensureMemoryReady(env); return json({ok:true,memory:"READY_SYNTHETIC_ONLY",readyForCases:false}); }
+      catch(e) { const code=e instanceof Error?e.message:"MEMORY_ERROR"; console.error("FR-MEM-FIX-001",code); return json({ok:false,memory:"UNAVAILABLE",error:code,readyForCases:false},503); }
     }
     if (url.pathname === "/api/tests/synthetic-memory") {
       return syntheticMemory(request, env);
