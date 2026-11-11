@@ -57,6 +57,12 @@ export default {
     // A public liveness probe contains no project or case details.
     if (url.pathname === "/healthz" && request.method === "GET") return json({ok:true});
     if (!(await authorize(request, env))) return json({ok:false,error:"UNAUTHORIZED"},401);
+    // Fail closed on every authenticated request when synthetic memory is enabled.
+    // Workers have no reliable process-start hook: initialize at the request entrypoint.
+    if (env.ENABLE_SYNTHETIC_TESTS === "true") {
+      try { await ensureMemoryReady(env); }
+      catch (e) { const code=e instanceof Error?e.message:"MEMORY_ERROR"; console.error("FR-MEM-FIX-001 STARTUP",code); return json({ok:false,error:"MEMORY_STARTUP_FAILED",detail:code,readyForCases:false},503); }
+    }
     if (url.pathname.startsWith("/oauth/google/") || url.pathname === "/api/drive" || url.pathname.startsWith("/api/drive/")) {
       return handleGoogleDrive(request, env);
     }
