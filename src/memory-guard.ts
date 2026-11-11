@@ -37,8 +37,16 @@ export async function writeSyntheticState(env:MemoryEnv,actor:MemoryActor,caseId
  const hash=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
  const sql=expectedVersion===0?'INSERT OR IGNORE INTO case_states(case_id,state_id,version,payload_json,payload_sha256) VALUES(?,?,1,?,?)':"UPDATE case_states SET version=?,payload_json=?,payload_sha256=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE case_id=? AND state_id=? AND version=?";
  const args=expectedVersion===0?[caseId,stateId,payload,hash]:[expectedVersion+1,payload,hash,caseId,stateId,expectedVersion];
- const r=await db.prepare(sql).bind(...args).run();
- if(!r.success||r.meta.changes!==1)throw Error('VERSION_CONFLICT');
- await audit(db,caseId,expectedVersion===0?'MEMORY_CREATE':'MEMORY_UPDATE',actor.id,'OK',stateId);
+ const eventId=crypto.randomUUID();
+ // D1 batch executes statements as a transaction; audit is committed with the state mutation.
+ // Audit is conditional on changes() from the immediately preceding mutation.
+ const results=await db.batch([
+  db.prepare(sql).bind(...args),
+  db.prepare("INSERT INTO audit_events(event_id,case_id,action,actor_sub,result,metadata_json) SELECT ?,?,?,?,?,? WHERE changes()=1")
+   .bind(eventId,caseId,expectedVersion===0?'MEMORY_CREATE':'MEMORY_UPDATE',actor.id,'OK',JSON.stringify({state_id:stateId,synthetic:true}))
+ ]);
+ if(!results[0]?.success||!results[1]?.success)throw Error('MEMORY_ATOMIC_WRITE_FAILED');
+ if(results[0].meta.changes!==1)throw Error('VERSION_CONFLICT');
+ if(results[1].meta.changes!==1)throw Error('MEMORY_AUDIT_FAILED');
  return {caseId,stateId,version:expectedVersion+1};
 }
