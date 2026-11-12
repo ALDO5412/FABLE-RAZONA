@@ -160,3 +160,38 @@ fatal: unable to access 'https://github.com/ALDO5412/FABLE-RAZONA.git/': Could n
 **Dictamen: OPERATIVIDAD INTEGRAL NO ACREDITADA.** No hay evidencia nueva que permita confirmar atomicidad ni aislamiento sobre D1. Para reanudar: ejecutar en runner aislado con checkout completo, `npm ci`, `npm run check`, `npm test`, Wrangler y D1 local, capturando stdout/stderr y resultados SQL; verificar que no se use un ID de base productiva.
 
 No se modificó main, no se desplegó a producción y no se usaron expedientes reales. Se mantienen `VALIDATION_PENDING`, `READY_FOR_CASES=false`, `CR NO ACREDITADA — EVIDENCIA INSUFICIENTE`.
+
+
+## Acta de ejecución de orden de cierre — 2026-11-11
+
+**Dictamen: OPERATIVIDAD INTEGRAL NO ACREDITADA.** Se intentó primero resolver el bloqueo de checkout mediante acceso Git; la conectividad DNS impidió continuar. No se simularon pruebas.
+
+### Evidencia directa del entorno
+```text
+$ node -v
+v22.16.0
+$ npm -v
+10.9.2
+$ command -v wrangler
+[sin salida]
+$ git ls-remote https://github.com/ALDO5412/FABLE-RAZONA.git HEAD
+fatal: unable to access 'https://github.com/ALDO5412/FABLE-RAZONA.git/': Could not resolve host: github.com
+```
+
+| Paso solicitado | Estado | Motivo / evidencia |
+|---|---|---|
+| Checkout y conectividad | FAIL | Resolución DNS GitHub fallida |
+| Instalación Wrangler | BLOQUEADA | Sin conectividad a repositorios de paquetes; binario ausente |
+| npm ci | NO EJECUTADO | No existe checkout completo local |
+| npm run check | NO EJECUTADO | Dependencias no instaladas |
+| npm test | NO EJECUTADO | Dependencias no instaladas |
+| D1 local aislada y migración | NO EJECUTADO | Wrangler ausente; no se creó instancia |
+| Arranque / health-check | NO EJECUTADO | Sin D1 de prueba |
+| Escritura y auditoría atómica | NO EJECUTADO | Sin D1 de prueba |
+| Rollback forzado | NO EJECUTADO | Sin D1 de prueba |
+| Lectura mismo expediente | NO EJECUTADO | Sin D1 de prueba |
+| Rechazo A001→B001 | NO EJECUTADO | Sin D1 de prueba |
+| SELECT de auditoría | NO EJECUTADO | Sin D1 de prueba |
+
+### Dictamen y controles
+No hay evidencia nueva para acreditar operatividad, aislamiento E2E ni atomicidad de D1.batch. El lockfile sí está versionado en la rama según lectura anterior de GitHub; no se regeneró. Esta intervención modificó únicamente este documento en `fix/fr-mem-fix-001`; no modificó `main`, no desplegó a producción, no conectó D1 ni utilizó expedientes reales. Se mantienen `VALIDATION_PENDING`, `READY_FOR_CASES=false` y `CR NO ACREDITADA — EVIDENCIA INSUFICIENTE`.
