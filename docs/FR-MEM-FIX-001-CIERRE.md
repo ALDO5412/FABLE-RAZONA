@@ -40,3 +40,26 @@ ORDER BY occurred_at DESC LIMIT 100;
 
 ## Declaración
 No se tocó main, no se desplegó a producción, no se conectó D1 real, no se usaron expedientes reales. No se declara memoria operativa en D1 ni capacidad CR acreditada. Cierre administrativo: PENDIENTE DE VERIFICACIÓN.
+
+
+## Verificación adicional — 2026-11-11 (solicitud de cierre D1 aislado)
+**Dictamen: OPERATIVIDAD INTEGRAL NO ACREDITADA.**
+
+Se comprobó en el entorno de ejecución disponible: Node.js v22.16.0, npm 10.9.2 y tsc global; Wrangler no instalado. El intento de Git remoto falló con `Could not resolve host: github.com`. GitHub conectado permitió consultar el archivo `package-lock.json` de la rama, pero no se pudo materializar un checkout integral con dependencias. Un intento de `npm ci --offline` en un directorio temporal de reconstrucción incompleta devolvió exit 1, `EUSAGE`, por ausencia de `package-lock.json` en ese directorio; **no constituye resultado de npm ci sobre el checkout real**.
+
+| Prueba requerida | Resultado | Evidencia |
+|---|---|---|
+| npm ci en checkout completo | NO EJECUTADA | Checkout completo no disponible; acceso Git por DNS fallido |
+| npm run check | NO EJECUTADA | Faltan dependencias Cloudflare en entorno local |
+| npm test | NO EJECUTADA | Faltan dependencias y checkout completo |
+| Health-check en Worker con D1 aislada | NO EJECUTADA | No hay instancia aislada accesible ni Wrangler |
+| Escritura + auditoría atómica D1.batch | NO EJECUTADA | No hubo conexión D1 aislada |
+| Lectura del mismo expediente D1 | NO EJECUTADA | No hubo conexión D1 aislada |
+| Lectura cruzada A001→B001 D1 | NO EJECUTADA | Sin respuesta HTTP ni log de D1; rechazo existe en código, no verificado E2E |
+| SELECT de auditoría D1 | NO EJECUTADA | Sin instancia D1 aislada |
+
+**Hallazgo adicional:** el script `npm test` del `package.json` consultado contiene `tsc --noEmit false --outDir .test-build && node --test tests/*.test.mjs`; se debe verificar la semántica de `--noEmit false` y la resolución de importaciones `../src/memory-guard.js` antes de aceptar resultados de CI. No se corrigió el script sin ejecución reproducible.
+
+**Aislamiento:** existe validación previa al acceso a datos, pero no se acredita comportamiento E2E. **Atomicidad:** la rama contiene `D1.batch` con auditoría condicional; no se acredita persistencia ni rollback real sin prueba D1. **Arranque:** fail-closed al ingreso de solicitud autenticada con flag sintético; no equivale a inicialización de proceso ni asegura memoria disponible cuando el flag está deshabilitado.
+
+No se tocó main, no se desplegó a producción, no se conectó a ninguna base D1 ni se utilizaron expedientes reales. VALIDATION_PENDING; READY_FOR_CASES=false; CR NO ACREDITADA — EVIDENCIA INSUFICIENTE.
