@@ -138,3 +138,25 @@ El conector GitHub permitió leer el documento y confirmar su existencia en la r
 **Bloqueos:** (1) Git por DNS; (2) Wrangler ausente; (3) sin D1 aislada; (4) sin instalación de dependencias. **Condición de reanudación:** checkout completo, `npm ci` satisfactorio, Wrangler disponible y D1 local o base aislada identificada y comprobada como no productiva.
 
 Esta actualización es exclusivamente documental en `fix/fr-mem-fix-001`. No se modificó `main`, no se desplegó, no se conectó D1 y no se utilizaron expedientes reales. `VALIDATION_PENDING`; `READY_FOR_CASES=false`; `CR NO ACREDITADA — EVIDENCIA INSUFICIENTE`.
+
+
+## Nueva ejecución de precondiciones — 2026-11-11
+
+Se ejecutaron directamente en el entorno de trabajo los siguientes comandos:
+
+```text
+$ node -v
+v22.16.0
+$ npm -v
+10.9.2
+$ command -v wrangler
+[sin salida; no encontrado]
+$ git ls-remote https://github.com/ALDO5412/FABLE-RAZONA.git HEAD
+fatal: unable to access 'https://github.com/ALDO5412/FABLE-RAZONA.git/': Could not resolve host: github.com
+```
+
+**Bloqueo previo a npm ci:** sin checkout completo accesible y sin resolución DNS de GitHub. `npm ci`, `npm run check`, `npm test` no ejecutados; no se generaron resultados de compilación. **Bloqueo previo a D1:** Wrangler ausente e instancia de prueba no disponible; migración 0001_initial.sql, health-check, escritura+auditoría, rollback, lectura autorizada, rechazo cruzado y SELECT de auditoría no ejecutados.
+
+**Dictamen: OPERATIVIDAD INTEGRAL NO ACREDITADA.** No hay evidencia nueva que permita confirmar atomicidad ni aislamiento sobre D1. Para reanudar: ejecutar en runner aislado con checkout completo, `npm ci`, `npm run check`, `npm test`, Wrangler y D1 local, capturando stdout/stderr y resultados SQL; verificar que no se use un ID de base productiva.
+
+No se modificó main, no se desplegó a producción y no se usaron expedientes reales. Se mantienen `VALIDATION_PENDING`, `READY_FOR_CASES=false`, `CR NO ACREDITADA — EVIDENCIA INSUFICIENTE`.
