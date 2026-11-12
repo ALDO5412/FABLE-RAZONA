@@ -125,3 +125,16 @@ El lockfile está presente en GitHub según lectura del conector, pero no existe
 | SELECT de auditoría | NO EJECUTADA |
 
 No se modificó `main`, no se desplegó a producción, no se conectó a D1 y no se usaron expedientes reales. `VALIDATION_PENDING`; `READY_FOR_CASES=false`; `CR NO ACREDITADA — EVIDENCIA INSUFICIENTE`.
+
+
+## Informe ejecutivo de verificación — 2026-11-11
+
+**Resultado: OPERATIVIDAD INTEGRAL NO ACREDITADA.**
+
+Nueva comprobación directa del entorno: `node -v` devolvió `v22.16.0`; `npm -v` devolvió `10.9.2`; `which wrangler` no encontró ejecutable; `git ls-remote https://github.com/ALDO5412/FABLE-RAZONA.git HEAD` devolvió `fatal: unable to access ... Could not resolve host: github.com`. Estas comprobaciones no constituyen compilación del repositorio.
+
+El conector GitHub permitió leer el documento y confirmar su existencia en la rama. No existe un checkout integral local accesible ni una instancia D1 de prueba verificable. En consecuencia, `npm ci`, `npm run check`, `npm test` y los seis casos D1 solicitados siguen **NO EJECUTADOS**. No se reportan PASS de D1 ni atomicidad confirmada.
+
+**Bloqueos:** (1) Git por DNS; (2) Wrangler ausente; (3) sin D1 aislada; (4) sin instalación de dependencias. **Condición de reanudación:** checkout completo, `npm ci` satisfactorio, Wrangler disponible y D1 local o base aislada identificada y comprobada como no productiva.
+
+Esta actualización es exclusivamente documental en `fix/fr-mem-fix-001`. No se modificó `main`, no se desplegó, no se conectó D1 y no se utilizaron expedientes reales. `VALIDATION_PENDING`; `READY_FOR_CASES=false`; `CR NO ACREDITADA — EVIDENCIA INSUFICIENTE`.
