@@ -63,3 +63,38 @@ Se comprobó en el entorno de ejecución disponible: Node.js v22.16.0, npm 10.9.
 **Aislamiento:** existe validación previa al acceso a datos, pero no se acredita comportamiento E2E. **Atomicidad:** la rama contiene `D1.batch` con auditoría condicional; no se acredita persistencia ni rollback real sin prueba D1. **Arranque:** fail-closed al ingreso de solicitud autenticada con flag sintético; no equivale a inicialización de proceso ni asegura memoria disponible cuando el flag está deshabilitado.
 
 No se tocó main, no se desplegó a producción, no se conectó a ninguna base D1 ni se utilizaron expedientes reales. VALIDATION_PENDING; READY_FOR_CASES=false; CR NO ACREDITADA — EVIDENCIA INSUFICIENTE.
+
+
+## Revisión de bloqueos de entorno — 2026-11-11 (iteración adicional)
+
+**Dictamen: OPERATIVIDAD INTEGRAL NO ACREDITADA.** No se ejecutaron pruebas contra Cloudflare D1 aislada ni compilación integral del checkout.
+
+### Dependencias
+[V] `package-lock.json` **sí existe** en la rama `fix/fr-mem-fix-001`, confirmado por lectura directa de GitHub (blob SHA `6e3ad0ba205340c36c5ab9aef8e754c9dbb6e267`). El paquete raíz del lockfile declara `jose ^5.10.0`, `typescript ^5.8.3`, `wrangler 4.151.3` y `@cloudflare/workers-types 5.20261019.1`, coincidentes con `package.json`. Esta es una comprobación de coherencia declarativa, **no** una instalación npm ni una comprobación íntegra de resolución de dependencias. No se regeneró ni modificó el lockfile. Comando de regeneración: **no aplica**.
+
+### Comandos y resultados
+- `node -v`: `v22.16.0` — PASS.
+- `npm -v`: `10.9.2` — PASS.
+- `git ls-remote https://github.com/ALDO5412/FABLE-RAZONA.git HEAD`: FAIL, `Could not resolve host: github.com`.
+- `npm ci`: NO EJECUTADO sobre checkout completo; no se cuenta con checkout ni paquetes descargables.
+- `npm run check`: NO EJECUTADO; dependencias no instaladas.
+- `npm test`: NO EJECUTADO; dependencias no instaladas.
+- `wrangler d1 execute ... --local`: NO EJECUTADO; Wrangler no instalado ni entorno D1 local preparado.
+
+### Matriz de pruebas D1 aislada
+| Caso | Resultado | Evidencia |
+|---|---|---|
+| Arranque y health-check | NO EJECUTADO | Sin Worker/D1 local |
+| Escritura estado + auditoría `D1.batch` | NO EJECUTADO | Sin D1 aislada |
+| Rollback forzado por fallo de auditoría | NO EJECUTADO | Sin D1 aislada |
+| Lectura del mismo expediente | NO EJECUTADO | Sin D1 aislada |
+| Rechazo A001 → B001 | NO EJECUTADO | Sin prueba E2E |
+| SELECT de eventos persistidos | NO EJECUTADO | Sin D1 aislada |
+
+### Advertencias técnicas
+1. La prueba `tests/fr-mem-fix-001.test.mjs` importa `../src/memory-guard.js`, pero el script `npm test` genera JS en `.test-build`; se requiere comprobar la resolución real del módulo. No declarar PASS por mera presencia del test.
+2. La atomicidad de `D1.batch` y la condición `changes()=1` deben probarse contra D1 aislada; la modificación de código no constituye prueba de persistencia.
+3. La existencia del lockfile en GitHub no resuelve por sí sola el bloqueo de conectividad DNS del entorno local.
+
+### Declaración de restricciones
+Esta iteración no modificó `main`, no realizó despliegue a producción, no conectó ninguna base D1, no utilizó expedientes reales y no alteró `READY_FOR_CASES=false`. Estado: `VALIDATION_PENDING`. Capacidad: `CR NO ACREDITADA — EVIDENCIA INSUFICIENTE`.
