@@ -6,6 +6,7 @@ from enum import Enum
 from typing import Protocol
 from uuid import uuid4
 import re
+from copy import deepcopy
 
 READY_FOR_CASES = False
 
@@ -109,13 +110,13 @@ class ProcurementPort(Protocol):
     def lookup(self, reference: str) -> dict: ...
 
 class InMemoryStorage:
-    """Adaptador exclusivo para pruebas; no aislamiento ni durabilidad productiva."""
+    """Copias defensivas sintéticas; sin transacciones ni durabilidad productiva."""
     def __init__(self):
         self.data: dict[str, Expediente] = {}
     def save(self, expediente: Expediente) -> None:
-        self.data[expediente.id] = expediente
+        self.data[expediente.id] = deepcopy(expediente)
     def get(self, id: str) -> Expediente:
-        return self.data[id]
+        return deepcopy(self.data[id])
 
 class InMemoryAudit:
     """Auditoría no inmutable, solo para pruebas."""
@@ -183,7 +184,8 @@ class Procedimientos:
         if not actor or permiso not in exp.acl.get(actor, []):
             raise PermissionError("ACL denegada")
     def _save(self, exp: Expediente, actor: str, action: str) -> None:
-        # Fail-closed si falla auditoría. En producción: transacción atómica.
+        # La copia defensiva impide mutaciones no confirmadas si falla auditoría.
+        # NO es transacción atómica: un fallo de storage puede dejar evento huérfano.
         self.audit.record({"expediente_id": exp.id, "actor": actor, "accion": action, "fecha": utcnow().isoformat()})
         self.storage.save(exp)
     def crear(self, organo: str, interesados: list[Interesado], actor: str, metadata: dict | None = None) -> Expediente:
