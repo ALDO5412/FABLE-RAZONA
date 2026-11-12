@@ -1,0 +1,22 @@
+name: FABLE Administrativo - pruebas sinteticas
+on:
+  pull_request:
+    paths:
+      - 'fable_administrativo/**'
+      - 'tests/test_fable_administrativo.py'
+      - '.github/workflows/fable-administrativo-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-python:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run isolated synthetic tests
+        run: python -m unittest discover -s tests -p 'test_fable_administrativo.py' -v
+      - name: Compile module
+        run: python -m compileall -q fable_administrativo
