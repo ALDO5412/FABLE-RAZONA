@@ -98,3 +98,30 @@ No se tocó main, no se desplegó a producción, no se conectó a ninguna base D
 
 ### Declaración de restricciones
 Esta iteración no modificó `main`, no realizó despliegue a producción, no conectó ninguna base D1, no utilizó expedientes reales y no alteró `READY_FOR_CASES=false`. Estado: `VALIDATION_PENDING`. Capacidad: `CR NO ACREDITADA — EVIDENCIA INSUFICIENTE`.
+
+
+## Verificación de precondiciones — nueva solicitud 2026-11-11
+
+**Dictamen: OPERATIVIDAD INTEGRAL NO ACREDITADA.** Se evaluaron las precondiciones antes de ejecutar las operaciones exigidas en orden.
+
+| Precondición | Evidencia | Resultado |
+|---|---|---|
+| Node.js | `node -v` → `v22.16.0` | PASS |
+| npm | `npm -v` → `10.9.2` | PASS |
+| Wrangler ejecutable | `command -v wrangler` → salida vacía | FAIL |
+| GitHub vía Git | `git ls-remote https://github.com/ALDO5412/FABLE-RAZONA.git HEAD` → `Could not resolve host: github.com` | FAIL |
+| Dependencias en caché npm | `npm cache ls '@cloudflare/workers-types'` y `npm cache ls 'wrangler'` → sin entradas | FAIL |
+| Instancia D1 aislada | No existe binding/instancia D1 de prueba disponible en este entorno | NO DISPONIBLE |
+
+El lockfile está presente en GitHub según lectura del conector, pero no existe un checkout integral local. Por tanto `npm ci`, `npm run check` y `npm test` **NO EJECUTADOS** en este turno: su precondición de checkout y dependencias descargables no se satisface. Tampoco se ejecutaron health-check, escritura, rollback, lectura, rechazo cruzado ni SELECT contra D1. No se generan logs ni respuestas ficticias.
+
+| Prueba D1 requerida | Resultado |
+|---|---|
+| Arranque / health-check | NO EJECUTADA |
+| Escritura + auditoría | NO EJECUTADA |
+| Rollback forzado del segundo statement | NO EJECUTADA |
+| Lectura del mismo expediente | NO EJECUTADA |
+| TEST-INF-A001 → TEST-INF-B001 | NO EJECUTADA |
+| SELECT de auditoría | NO EJECUTADA |
+
+No se modificó `main`, no se desplegó a producción, no se conectó a D1 y no se usaron expedientes reales. `VALIDATION_PENDING`; `READY_FOR_CASES=false`; `CR NO ACREDITADA — EVIDENCIA INSUFICIENTE`.
