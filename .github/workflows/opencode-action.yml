@@ -1,0 +1,36 @@
+name: OpenCode - isolated cloud action
+on:
+  push:
+    branches:
+      - audit/openjarvis-isolation-20261114
+    paths:
+      - .github/workflows/opencode-action.yml
+  workflow_dispatch:
+permissions: {}
+jobs:
+  verify-opencode:
+    if: github.ref == 'refs/heads/audit/openjarvis-isolation-20261114'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CI: 'true'
+      OPENCODE_DISABLE_AUTOUPDATE: 'true'
+    steps:
+      - name: Prepare Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install and verify OpenCode CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --global --no-audit --no-fund opencode-ai@latest
+          command -v opencode
+          opencode --version
+          opencode --help >/dev/null
+          {
+            echo '## OpenCode CLI smoke test'
+            echo "- Version: $(opencode --version)"
+            echo '- Installation and help checks passed.'
+            echo '- Ephemeral runner only. No checkout, credentials, model invocation, merge, or deploy.'
+          } >> "$GITHUB_STEP_SUMMARY"
