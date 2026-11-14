@@ -1,0 +1,23 @@
+name: OpenJarvis isolated synthetic validation
+on:
+  push:
+    branches:
+      - 'audit/openjarvis-isolation-*'
+  pull_request:
+    paths:
+      - 'experiments/openjarvis_adapter/**'
+      - 'tests/test_openjarvis_*.py'
+      - '.github/workflows/openjarvis-isolated-validation.yml'
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate synthetic boundary
+        run: python -m unittest discover -s tests -p 'test_openjarvis_*.py' -v
