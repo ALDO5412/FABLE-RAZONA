@@ -32,6 +32,7 @@ jobs:
           npm install --global --no-audit --no-fund opencode-ai@latest
           command -v opencode
           opencode --version
+          opencode --help >/dev/null
       - name: Record installation evidence (no repository checkout)
         shell: bash
         run: |
@@ -41,6 +42,7 @@ jobs:
             echo "- GitHub ref: ${GITHUB_REF}"
             echo "- Runner OS: ${RUNNER_OS}"
             echo "- Version: $(opencode --version)"
+            echo '- Smoke check: opencode --help succeeded.'
             echo '- No repository checkout, no secrets, no agent invocation, no model access.'
             echo '- Installation exists only for this temporary GitHub Actions job.'
           } >> "$GITHUB_STEP_SUMMARY"
