@@ -85,7 +85,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install cryptography dependency
-        run: python -m pip install 'cryptography==44.0.3'
+        run: python -m pip install 'cryptography==46.0.7'
       - name: Run synthetic-only P0 contract and negative tests
         env:
           READY_FOR_CASES: 'false'
