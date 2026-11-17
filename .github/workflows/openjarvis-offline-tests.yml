@@ -126,7 +126,9 @@ jobs:
           RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
           RUN pip install --no-cache-dir 'transformers==4.46.3' 'huggingface_hub==0.36.0'
           COPY upstream /opt/openjarvis-src
-          RUN pip install --no-cache-dir /opt/openjarvis-src && pip check
+          RUN printf 'huggingface-hub==0.36.0\n' > /tmp/constraints.txt \
+              && pip install --no-cache-dir -c /tmp/constraints.txt /opt/openjarvis-src \
+              && pip check
           USER 65534:65534
           WORKDIR /fable
           CMD ["python", "/fable/tests/openjarvis_real_model_e2e.py"]
