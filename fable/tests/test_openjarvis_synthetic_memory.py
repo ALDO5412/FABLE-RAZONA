@@ -1,12 +1,16 @@
 """No institutional data; temporary SQLite files and ephemeral keys only."""
 import os
+import importlib.util
 import sqlite3
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from experiments.openjarvis_adapter.synthetic_memory import SyntheticMemory
+_module_path = Path(__file__).resolve().parents[1] / "experiments" / "openjarvis_adapter" / "synthetic_memory.py"
+_spec = importlib.util.spec_from_file_location("openjarvis_synthetic_memory_under_test", _module_path)
+_module = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_module)
+SyntheticMemory = _module.SyntheticMemory
 from cryptography.exceptions import InvalidTag
 
 T = "SYNTHETIC_T1"
