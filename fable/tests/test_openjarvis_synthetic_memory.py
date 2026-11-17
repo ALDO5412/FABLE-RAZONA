@@ -1,31 +1,58 @@
-"""Synthetic tests only; no real files or institutional integrations."""
+"""No institutional data; temporary SQLite files and ephemeral keys only."""
+import os
+import sqlite3
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from experiments.openjarvis_adapter.synthetic_memory import SyntheticMemory
+from cryptography.exceptions import InvalidTag
+
+T = "SYNTHETIC_T1"
+U = "SYNTHETIC_U1"
+M = "SYNTHETIC_M1"
+V = "SYNTHETIC_DATA:alpha"
 
 class SyntheticMemoryTests(unittest.TestCase):
-    def test_restart_and_isolation(self):
+    def test_restart_encryption_and_isolation(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "synthetic.sqlite"
-            a = SyntheticMemory(path)
-            a.put("SYNTHETIC_T1", "SYNTHETIC_U1", "SYNTHETIC_M1", "SYNTHETIC_DATA:alpha")
+            key = os.urandom(32)
+            a = SyntheticMemory(path, test_key=key)
+            a.put(T, U, M, V)
             a.close()
-            b = SyntheticMemory(path)
-            self.assertEqual(b.get("SYNTHETIC_T1", "SYNTHETIC_U1", "SYNTHETIC_M1"), "SYNTHETIC_DATA:alpha")
-            self.assertIsNone(b.get("SYNTHETIC_T2", "SYNTHETIC_U1", "SYNTHETIC_M1"))
-            self.assertIsNone(b.get("SYNTHETIC_T1", "SYNTHETIC_U2", "SYNTHETIC_M1"))
-            self.assertEqual(b.delete("SYNTHETIC_T1", "SYNTHETIC_U1", "SYNTHETIC_M1"), 1)
-            self.assertIsNone(b.get("SYNTHETIC_T1", "SYNTHETIC_U1", "SYNTHETIC_M1"))
+            self.assertNotIn(V.encode(), path.read_bytes())
+            b = SyntheticMemory(path, test_key=key)
+            self.assertEqual(b.get(T, U, M), V)
+            self.assertIsNone(b.get("SYNTHETIC_T2", U, M))
+            self.assertIsNone(b.get(T, "SYNTHETIC_U2", M))
+            self.assertEqual(b.delete(T, U, M), 1)
+            self.assertIsNone(b.get(T, U, M))
             b.close()
+
+    def test_wrong_key_and_tampering(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "synthetic.sqlite"
+            a = SyntheticMemory(path, test_key=os.urandom(32))
+            a.put(T, U, M, V)
+            a.close()
+            b = SyntheticMemory(path, test_key=os.urandom(32))
+            with self.assertRaises(InvalidTag):
+                b.get(T, U, M)
+            b.close()
+            db = sqlite3.connect(path)
+            db.execute("UPDATE synthetic_memories SET ciphertext = X'0000'")
+            db.commit()
+            db.close()
 
     def test_reject_non_synthetic(self):
         with tempfile.TemporaryDirectory() as tmp:
-            m = SyntheticMemory(Path(tmp) / "test.sqlite")
+            m = SyntheticMemory(Path(tmp) / "test.sqlite", test_key=os.urandom(32))
             with self.assertRaises(ValueError):
-                m.put("REAL", "SYNTHETIC_U1", "SYNTHETIC_M1", "SYNTHETIC_DATA:x")
+                m.put("REAL", U, M, V)
             with self.assertRaises(ValueError):
-                m.put("SYNTHETIC_T1", "SYNTHETIC_U1", "SYNTHETIC_M1", "real payload")
+                m.put(T, U, M, "real payload")
             m.close()
 
 if __name__ == "__main__":
