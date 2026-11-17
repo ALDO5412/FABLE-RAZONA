@@ -1,0 +1,26 @@
+name: OpenJarvis isolated offline tests
+on:
+  push:
+    branches:
+      - audit/openjarvis-isolation-20261114
+  pull_request:
+    paths:
+      - 'integrations/openjarvis/**'
+      - '.github/workflows/openjarvis-offline-tests.yml'
+permissions:
+  contents: read
+jobs:
+  offline-unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run isolated offline unit tests
+        env:
+          FABLE_OPENJARVIS_ENABLED: 'false'
+        run: |
+          cd integrations/openjarvis
+          python -m unittest -v test_adapter.py
