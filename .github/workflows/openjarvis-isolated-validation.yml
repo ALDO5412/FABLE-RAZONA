@@ -23,5 +23,7 @@ jobs:
         run: python -m pip install 'cryptography==46.0.7'
       - name: Verify isolated imports
         run: python -m unittest discover -s tests -p 'test_openjarvis_imports.py' -v
+      - name: Verify institutional fail-closed contracts
+        run: python -m unittest discover -s tests -p 'test_openjarvis_institutional_contracts.py' -v
       - name: Validate synthetic boundary
         run: python -m unittest discover -s tests -p 'test_openjarvis_*.py' -v
