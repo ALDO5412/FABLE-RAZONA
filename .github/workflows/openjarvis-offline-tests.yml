@@ -43,6 +43,13 @@ jobs:
           repository: open-jarvis/OpenJarvis
           ref: 3b1aa1792af41c5dfb14b31ed15a3d4573b58067
           persist-credentials: false
+      - name: Checkout FABLE isolated branch to separate path
+        uses: actions/checkout@v4
+        with:
+          repository: ALDO5412/FABLE-RAZONA
+          ref: audit/openjarvis-isolation-20261114
+          path: fable-synthetic
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -55,3 +62,12 @@ jobs:
           /tmp/openjarvis-venv/bin/python -c "from importlib.metadata import version; print('OpenJarvis version:', version('OpenJarvis'))"
           /tmp/openjarvis-venv/bin/python -m pip show OpenJarvis
           /tmp/openjarvis-venv/bin/python -m pip check
+      - name: Run actual upstream SimpleAgent with deterministic synthetic inference
+        env:
+          FABLE_OPENJARVIS_REAL_AGENT_TEST: 'true'
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          cd fable-synthetic
+          /tmp/openjarvis-venv/bin/python tests/openjarvis_upstream_agent_smoke.py | tee /tmp/openjarvis-synthetic-evidence.json
+          test -s /tmp/openjarvis-synthetic-evidence.json
+          cat /tmp/openjarvis-synthetic-evidence.json >> "$GITHUB_STEP_SUMMARY"
