@@ -33,3 +33,5 @@ jobs:
       - name: Verify installed distribution without launching agents
         run: |
           /tmp/openjarvis-venv/bin/python -c "from importlib.metadata import version; print('OpenJarvis installed:', version('OpenJarvis'))"
+          /tmp/openjarvis-venv/bin/python -m pip show OpenJarvis
+          /tmp/openjarvis-venv/bin/python -m pip check
