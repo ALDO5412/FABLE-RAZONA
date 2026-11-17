@@ -1,0 +1,44 @@
+name: OpenJarvis ephemeral synthetic sandbox
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'audit/openjarvis-isolation-20261114'
+    paths:
+      - '.github/workflows/openjarvis-ephemeral-sandbox.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      READY_FOR_CASES: 'false'
+      OPENJARVIS_MAIN_RUNNER_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build offline sandbox image
+        run: |
+          cat > Dockerfile.openjarvis-sandbox <<'EOF'
+          FROM python:3.11-slim
+          RUN pip install --no-cache-dir 'cryptography>=42,<47'
+          WORKDIR /app
+          COPY experiments /app/experiments
+          COPY tests /app/tests
+          USER 65534:65534
+          CMD ["python", "-m", "unittest", "-v", "tests.test_openjarvis_synthetic_memory"]
+          EOF
+          docker build --network default -f Dockerfile.openjarvis-sandbox -t fable-openjarvis-synthetic:ci .
+      - name: Run ephemeral sandbox without network, privileges or institutional mounts
+        run: |
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 128 --memory 1g --cpus 1 --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            -e READY_FOR_CASES=false -e OPENJARVIS_MAIN_RUNNER_ENABLED=false \
+            fable-openjarvis-synthetic:ci
+      - name: Verify no persistent deployment
+        run: |
+          test "$READY_FOR_CASES" = false
+          test "$OPENJARVIS_MAIN_RUNNER_ENABLED" = false
+          test -z "$(docker ps --filter ancestor=fable-openjarvis-synthetic:ci --format '{{.ID}}')"
