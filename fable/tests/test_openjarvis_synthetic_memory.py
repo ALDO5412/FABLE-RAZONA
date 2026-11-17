@@ -45,6 +45,10 @@ class SyntheticMemoryTests(unittest.TestCase):
             db.execute("UPDATE synthetic_memories SET ciphertext = X'0000'")
             db.commit()
             db.close()
+            c = SyntheticMemory(path, test_key=os.urandom(32))
+            with self.assertRaises(InvalidTag):
+                c.get(T, U, M)
+            c.close()
 
     def test_reject_non_synthetic(self):
         with tempfile.TemporaryDirectory() as tmp:
