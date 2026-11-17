@@ -25,6 +25,8 @@ class SyntheticMemoryStore:
             raise PermissionError("verified server context required")
         if not ctx.case_id or not item_id or not ctx.principal.subject:
             raise ValueError("case, item and subject required")
+        if not ctx.case_id.startswith("synthetic-"):
+            raise PermissionError("synthetic fixtures only")
         # Subject binding prevents replay across different authenticated principals.
         return ("fable-openjarvis-synthetic-v1\x00" + ctx.principal.subject +
                 "\x00" + ctx.case_id + "\x00" + item_id).encode("utf-8")
