@@ -79,3 +79,32 @@ Run CI con conclusión `success` y logs de ambos módulos; prueba integrada de t
 | P0-4 aislamiento | E2E sin red run #32; nuevo test negativo codificado | Logs de ejecución nueva con syscall, filesystem y capabilities; revisión independiente | ABIERTO |
 
 **Comandos de evidencia:** `python -m unittest -v tests/test_openjarvis_p0_contracts.py tests/test_openjarvis_p0_crypto.py` (run #50: 14/14 OK); `python /fable/tests/openjarvis_isolation_negative.py` (CI nuevo, resultado pendiente). Prohibido merge/despliegue/casos reales; `READY_FOR_CASES=false` y PR #35 Draft.
+
+
+## Acreditación limitada de pruebas negativas de aislamiento — run #58 (17-11-2026)
+**[V] Run #58 COMPLETADO CON ÉXITO**: https://github.com/ALDO5412/FABLE-RAZONA/actions/runs/44105365879, commit bajo prueba `83a0462285be057c211fb8fa519d66ed6b7af342`. Los cuatro jobs terminaron `success`: `p0-contract-tests`, `offline-unit-tests`, `upstream-install-attestation`, `real-model-isolated-e2e` (job `134116131356`).
+
+**[V] Evidencia directa del log de aislamiento negativo:** `{"capabilities_zero":true,"filesystem_write_denied_errno":30,"institutional_paths_absent":true,"model_write_denied_errno":30,"network_denied_errno":101,"result":"PASS","uid_nonroot":true,"unshare_namespace_denied_errno":1}`. Interpretación: escritura a `/etc` y modelo rechazada con `EROFS=30`; conexión externa rechazada con `ENETUNREACH=101`; syscall `unshare(CLONE_NEWNS)` rechazada con `EPERM=1`; capabilities efectivas cero, usuario no privilegiado y rutas institucionales de prueba ausentes. Esto acredita **únicamente** estos escenarios negativos en el contenedor CI; no equivale a certificación de todas las syscalls, lecturas de filesystem o aislamiento institucional.
+
+**[V] E2E real en el mismo job:** `model_executed=true`, `network_blocked=true`, `institutional_case_rejected=true`, `main_runner_blocked=true`, `ready_for_cases=false`, `agent_calls=1`, `result=PASS`. El artefacto `openjarvis-real-model-e2e-evidence` ID `14337019877`, SHA256 ZIP `beb6b29053eddce585e669746972800096717f60e07a988508f691aaf9c17dc5`, fue cargado con retención hasta 2026-12-01.
+
+**Comandos ejecutados en CI:**
+```bash
+python -m unittest -v tests/test_openjarvis_p0_contracts.py tests/test_openjarvis_p0_crypto.py
+docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --pids-limit 128 --memory 4g --cpus 2 --tmpfs /tmp:rw,noexec,nosuid,size=128m \
+  --mount type=bind,source="$PWD/fable/tests",target=/fable/tests,readonly \
+  --mount type=bind,source="$PWD/fable/experiments/openjarvis_adapter",target=/fable/experiments/openjarvis_adapter,readonly \
+  --mount type=bind,source="$RUNNER_TEMP/model",target=/model,readonly \
+  --entrypoint python fable-openjarvis-real-e2e /fable/tests/openjarvis_isolation_negative.py
+```
+
+### Matriz P0 definitiva de esta iteración
+| Control | Subprueba acreditada [V] | Integración / garantía pendiente [ND] | Cierre |
+|---|---|---|---|
+| P0-1 | Contratos token/ACL sintéticos, run #58 | Identidad institucional, permisos ACL servidor, endpoints protegidos | ABIERTO |
+| P0-2 | AES-GCM y negativos de clave/AAD sintéticos, run #58 | KMS institucional, rotación, revocación y rewrap | ABIERTO |
+| P0-3 | Contratos de evento y recibo sintéticos, run #58 | Sink externo inmutable, consulta segregada, atomicidad y reconciliación | ABIERTO |
+| P0-4 | **Pruebas negativas CI acreditadas:** EROFS escritura, ENETUNREACH red, EPERM unshare, UID/capabilities y ausencia de rutas; rechazo de expediente no sintético | Integración institucional, evaluación ampliada de sandbox/seccomp, pruebas negativas de lectura y revisión de seguridad | ABIERTO |
+
+**Decisión:** cerrar exclusivamente el subhito de pruebas negativas enumeradas de P0-4; **NO cerrar P0-4 ni P0-1/P0-2/P0-3**. No se avanzó a firma electrónica, notificaciones ni Human Gate. `VALIDATION_PENDING`; `READY_FOR_CASES=false`; ejecutor principal bloqueado; PR #35 Draft; sin merge, despliegue, operación autónoma ni expedientes reales.
