@@ -43,3 +43,23 @@ P0-5: el E2E actual prueba ejecución técnica, no exactitud jurídica, confiden
 
 ## Dictamen
 **NO APTO PARA PRODUCCIÓN / NO CIERRE INTEGRAL P0.** El E2E con modelo real está acreditado en run #32 bajo un alcance sintético; no existe fundamento para declarar completados todos los P0.
+
+
+## Iteración P0 — contratos implementados, sin acreditación institucional (17-11-2026)
+**No declarar cerrados P0-1 a P0-4.** Los siguientes cambios se mantienen en rama aislada y no habilitan endpoints ni ejecutor:
+- P0-1: `experiments/openjarvis_adapter/server_gate.py`: autorización fail-closed con interfaz `InstitutionalTokenVerifier` y `ServerAuthorization`, validación de Bearer, principal y ACL antes de invocar. Tests negativos para token ausente, inválido, malformado, permisos insuficientes y expediente no sintético. **Pendiente:** localizar y conectar verificador institucional REAL y ACL del servidor existente; no se dispone de integración acreditada. Los dobles de prueba NO son autenticación institucional.
+- P0-2: `envelope_crypto.py`: AES-256-GCM, nonce aleatorio, AAD de expediente y clave de datos envuelta mediante interfaz de KMS externo; no se almacena ni configura clave en código/variables de entorno. `test_openjarvis_p0_crypto.py` verifica round-trip, clave incorrecta y AAD incorrecto con KMS efímero exclusivamente de test. **Pendiente:** adaptador KMS institucional real, políticas de identidad, rotación, revocación, registro de key_id, reenvoltura y test de integración; sin este servicio NO se acredita gestión de claves real.
+- P0-3: `audit_contract.py`: evento con `event_id`, `trace_id`, actor, caso sintético, timestamp UTC, resultado y duración; interfaz `AppendOnlyAuditSink` exige acuse durable. Tests de éxito, error y ausencia de acuse. **Pendiente:** sink remoto inmutable, permisos append-only segregados, retención/WORM, verificación de consulta por rol y pruebas de caída; el test usa un doble en memoria, NO un registro inmutable. La acción se ejecuta antes del acuse; por tanto, no hay garantía transaccional de auditoría previa a ejecución.
+- P0-4: pruebas negativas de rechazo de contenido no sintético y flags de red/herramientas en `test_openjarvis_p0_contracts.py`; prueba de socket externo del E2E anterior aprobada en run #32. **Pendiente:** negativos verificables de filesystem/capabilities/syscalls y revisión de límites del contenedor.
+- CI: job `p0-contract-tests` incorporado al workflow; comando `python -m unittest -v tests/test_openjarvis_p0_contracts.py tests/test_openjarvis_p0_crypto.py`. **Pendiente:** resultado de Actions de estos commits y logs verificables.
+
+### Flujo KMS requerido para acreditar P0-2
+1. Autenticación del servicio ante KMS institucional mediante identidad de workload de corta duración (no clave estática en entorno).
+2. Generar DEK aleatoria de 256 bits por cifrado; enviar DEK a operación wrap de KMS con contexto de expediente sintético.
+3. Persistir solo `key_id`, DEK envuelta, nonce y ciphertext AES-GCM; no persistir DEK en claro.
+4. Descifrar DEK únicamente tras autorización; AAD obligatorio y rechazo de clave/contexto incorrectos.
+5. Rotación: KMS cambia versión KEK; rewrap autorizado de DEK, revocación de versiones antiguas conforme política, evidencia auditada de key_id y pruebas de lectura tras rotación.
+6. Configurar política KMS, RBAC y pruebas con servicio institucional real; hasta entonces P0-2 permanece abierto.
+
+### Evidencia exigida al ingeniero senior
+Run CI con conclusión `success` y logs de ambos módulos; prueba integrada de token institucional y ACL real; KMS externo con prueba de rotación; sink remoto append-only con intento de modificación rechazado; pruebas negativas de sandbox y ausencia de secretos. Mantener `VALIDATION_PENDING`, `READY_FOR_CASES=false`, PR #35 Draft, sin merge ni despliegue.
