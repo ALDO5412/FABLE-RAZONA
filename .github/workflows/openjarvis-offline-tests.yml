@@ -24,3 +24,34 @@ jobs:
         run: |
           cd integrations/openjarvis
           python -m unittest -v test_adapter.py
+
+  upstream-install-attestation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      FABLE_OPENJARVIS_ENABLED: 'false'
+      FABLE_OPENJARVIS_SYNTHETIC_ONLY: 'true'
+      OPENJARVIS_DISABLE_TELEMETRY: '1'
+      DO_NOT_TRACK: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+    steps:
+      - name: Checkout pinned upstream (not FABLE files)
+        uses: actions/checkout@v4
+        with:
+          repository: open-jarvis/OpenJarvis
+          ref: 3b1aa1792af41c5dfb14b31ed15a3d4573b58067
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install upstream in disposable environment
+        run: |
+          python -m venv /tmp/openjarvis-venv
+          /tmp/openjarvis-venv/bin/python -m pip install --no-cache-dir .
+      - name: Attest distribution and dependency resolution
+        run: |
+          /tmp/openjarvis-venv/bin/python -c "from importlib.metadata import version; print('OpenJarvis version:', version('OpenJarvis'))"
+          /tmp/openjarvis-venv/bin/python -m pip show OpenJarvis
+          /tmp/openjarvis-venv/bin/python -m pip check
