@@ -63,3 +63,19 @@ P0-5: el E2E actual prueba ejecución técnica, no exactitud jurídica, confiden
 
 ### Evidencia exigida al ingeniero senior
 Run CI con conclusión `success` y logs de ambos módulos; prueba integrada de token institucional y ACL real; KMS externo con prueba de rotación; sink remoto append-only con intento de modificación rechazado; pruebas negativas de sandbox y ausencia de secretos. Mantener `VALIDATION_PENDING`, `READY_FOR_CASES=false`, PR #35 Draft, sin merge ni despliegue.
+
+
+## Verificación del run #50 y nuevas pruebas negativas (actualización)
+**[V]** Run #50: https://github.com/ALDO5412/FABLE-RAZONA/actions/runs/44104760955, job `p0-contract-tests` ID `134113971768` concluyó **SUCCESS**. Log: comando `python -m unittest -v tests/test_openjarvis_p0_contracts.py tests/test_openjarvis_p0_crypto.py`, `Ran 14 tests in 0.003s`, `OK`. Los 14 incluyen rutas de token ausente/inválido, ACL insuficiente, solicitud no sintética, red solicitada, auditoría con/sin recibo, AES-GCM roundtrip y clave/AAD incorrectos. Los jobs `offline-unit-tests` y `upstream-install-attestation` también concluyeron SUCCESS; `real-model-isolated-e2e` aún figuraba in_progress durante la primera consulta, con sus pasos principales de ejecución y carga de evidencia SUCCESS. **No extrapolar aprobación integral P0.**
+**[V] Código nuevo:** `tests/openjarvis_isolation_negative.py` y job de Docker CI que genera `isolation-negative.json` para intentos denegados de escritura a `/etc` y `/model`, conexión externa y syscall `unshare(CLONE_NEWNS)`, más verificación UID 65534, capabilities cero y ausencia de directorios institucionales. **[ND] Resultado CI de estos tests nuevos: pendiente de verificar.** No se marcan acreditados antes de logs.
+**[V] Contratos documentados:** `docs/auditorias/CONTRATOS_INTEGRACION_OPENJARVIS_P0_2026-11-17.md` establece verificador de identidad, ACL, KMS con rotación y sink de auditoría WORM con requisitos de atomicidad. No se conectaron servicios institucionales.
+
+### Matriz de acreditación de esta iteración
+| P0 | Evidencia [V] | Aún pendiente [ND] | Cierre |
+|---|---|---|---|
+| P0-1 identidad/ACL | 14 tests contrato del run #50 incluyen negativos token y ACL | JWT/PKI institucional, permisos servidor real y endpoint integrado | ABIERTO |
+| P0-2 cifrado | Tests AES-GCM de roundtrip, clave y AAD incorrectos run #50 | KMS institucional, rotación, revocación y prueba de rewrap | ABIERTO |
+| P0-3 auditoría | Tests de eventos y acuse sintético run #50 | Sink WORM externo, segregación de lectura, inmutabilidad y atomicidad previa a ejecución | ABIERTO |
+| P0-4 aislamiento | E2E sin red run #32; nuevo test negativo codificado | Logs de ejecución nueva con syscall, filesystem y capabilities; revisión independiente | ABIERTO |
+
+**Comandos de evidencia:** `python -m unittest -v tests/test_openjarvis_p0_contracts.py tests/test_openjarvis_p0_crypto.py` (run #50: 14/14 OK); `python /fable/tests/openjarvis_isolation_negative.py` (CI nuevo, resultado pendiente). Prohibido merge/despliegue/casos reales; `READY_FOR_CASES=false` y PR #35 Draft.
