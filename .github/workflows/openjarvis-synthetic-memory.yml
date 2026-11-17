@@ -19,6 +19,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install 'cryptography>=42,<47'
+      - run: python -m pip install 'cryptography==46.0.7'
+      - name: Verify isolated memory import
+        run: python -c 'from experiments.openjarvis_adapter.synthetic_memory import SyntheticMemoryStore'
       - name: Run synthetic-only memory tests
         run: python -m unittest -v fable/tests/test_openjarvis_synthetic_memory.py
