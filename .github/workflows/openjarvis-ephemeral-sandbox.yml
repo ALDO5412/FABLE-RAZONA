@@ -23,7 +23,7 @@ jobs:
         run: |
           cat > Dockerfile.openjarvis-sandbox <<'EOF'
           FROM python:3.11-slim
-          RUN pip install --no-cache-dir 'cryptography>=42,<47'
+          RUN pip install --no-cache-dir 'cryptography==46.0.7'
           WORKDIR /app
           COPY experiments /app/experiments
           COPY tests /app/tests
