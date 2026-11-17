@@ -54,6 +54,9 @@ class SyntheticMemoryTests(unittest.TestCase):
     def test_unauthenticated_denied(self):
         with self.assertRaises(PermissionError):
             self.store.put(context(authenticated=False), "note", b"synthetic-secret")
+    def test_non_synthetic_case_denied(self):
+        with self.assertRaises(PermissionError):
+            self.store.put(context(case="institutional-case-1"), "note", b"synthetic-secret")
     def test_empty_payload_denied(self):
         with self.assertRaises(ValueError):
             self.store.put(context(), "note", b"")
