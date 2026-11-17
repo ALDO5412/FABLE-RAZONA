@@ -138,7 +138,9 @@ jobs:
         env:
           FABLE_OPENJARVIS_REAL_MODEL_TEST: 'true'
           READY_FOR_CASES: 'false'
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/evidence"
           docker run --rm --network none --read-only --cap-drop ALL \
             --security-opt no-new-privileges --pids-limit 128 --memory 4g --cpus 2 \
@@ -150,6 +152,7 @@ jobs:
             -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
             fable-openjarvis-real-e2e | tee "$RUNNER_TEMP/evidence/real-model-e2e.json"
           python -m json.tool "$RUNNER_TEMP/evidence/real-model-e2e.json" >/dev/null
+          python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["model_executed"] is True and d["network_blocked"] is True and d["main_runner_blocked"] is True and d["institutional_case_rejected"] is True and d["ready_for_cases"] is False and d["agent_calls"]==1' "$RUNNER_TEMP/evidence/real-model-e2e.json"
           cat "$RUNNER_TEMP/evidence/real-model-e2e.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload evidence
         if: always()
