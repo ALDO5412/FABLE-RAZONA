@@ -72,6 +72,29 @@ jobs:
           test -s /tmp/openjarvis-synthetic-evidence.json
           cat /tmp/openjarvis-synthetic-evidence.json >> "$GITHUB_STEP_SUMMARY"
 
+  p0-contract-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install cryptography dependency
+        run: python -m pip install 'cryptography==44.0.3'
+      - name: Run synthetic-only P0 contract and negative tests
+        env:
+          READY_FOR_CASES: 'false'
+          FABLE_OPENJARVIS_ENABLED: 'false'
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          python -m unittest -v tests/test_openjarvis_p0_contracts.py tests/test_openjarvis_p0_crypto.py
+
   real-model-isolated-e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
