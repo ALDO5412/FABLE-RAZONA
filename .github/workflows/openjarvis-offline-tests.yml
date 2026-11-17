@@ -141,7 +141,8 @@ jobs:
           docker run --rm --network none --read-only --cap-drop ALL \
             --security-opt no-new-privileges --pids-limit 128 --memory 4g --cpus 2 \
             --tmpfs /tmp:rw,noexec,nosuid,size=128m \
-            --mount type=bind,source="$PWD/fable",target=/fable,readonly \
+            --mount type=bind,source="$PWD/fable/tests",target=/fable/tests,readonly \
+            --mount type=bind,source="$PWD/fable/experiments/openjarvis_adapter",target=/fable/experiments/openjarvis_adapter,readonly \
             --mount type=bind,source="$RUNNER_TEMP/model",target=/model,readonly \
             -e FABLE_OPENJARVIS_REAL_MODEL_TEST=true -e READY_FOR_CASES=false \
             -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
