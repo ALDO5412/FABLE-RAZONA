@@ -7,6 +7,8 @@ import json
 import os
 import sys
 from importlib.metadata import version
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from openjarvis.agents.simple import SimpleAgent
 from experiments.openjarvis_adapter.boundary import Request, AuthenticatedPrincipal, BoundaryError
