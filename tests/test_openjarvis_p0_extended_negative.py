@@ -9,7 +9,23 @@ from experiments.openjarvis_adapter.institutional_contracts import (
     InstitutionalIntegrationUnavailable, InstitutionalServices,
     require_institutional_services,
 )
-from tests.test_openjarvis_p0_crypto import EphemeralTestKMS
+import os
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+
+class EphemeralTestKMS:
+    def __init__(self):
+        self.key = AESGCM.generate_key(bit_length=256)
+        self.key_id = "synthetic-ephemeral"
+
+    def encrypt_data_key(self, plaintext_key, *, context):
+        nonce = os.urandom(12)
+        return self.key_id, nonce + AESGCM(self.key).encrypt(nonce, plaintext_key, context)
+
+    def decrypt_data_key(self, key_id, wrapped_key, *, context):
+        if key_id != self.key_id:
+            raise PermissionError("wrong synthetic key")
+        return AESGCM(self.key).decrypt(wrapped_key[:12], wrapped_key[12:], context)
 
 
 class Identity:
