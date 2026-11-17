@@ -34,7 +34,8 @@ class SyntheticMemoryTests(unittest.TestCase):
     def test_wrong_key_and_tampering(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "synthetic.sqlite"
-            a = SyntheticMemory(path, test_key=os.urandom(32))
+            key = os.urandom(32)
+            a = SyntheticMemory(path, test_key=key)
             a.put(T, U, M, V)
             a.close()
             b = SyntheticMemory(path, test_key=os.urandom(32))
@@ -45,7 +46,7 @@ class SyntheticMemoryTests(unittest.TestCase):
             db.execute("UPDATE synthetic_memories SET ciphertext = X'0000'")
             db.commit()
             db.close()
-            c = SyntheticMemory(path, test_key=os.urandom(32))
+            c = SyntheticMemory(path, test_key=key)
             with self.assertRaises(InvalidTag):
                 c.get(T, U, M)
             c.close()
