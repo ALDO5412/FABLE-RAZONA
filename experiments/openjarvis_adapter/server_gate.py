@@ -23,7 +23,7 @@ def authorize_synthetic_request(
     authorization: ServerAuthorization,
 ) -> VerifiedContext:
     """Only trusted server-side middleware may call this function."""
-    if not bearer_header or not bearer_header.startswith("Bearer "):
+    if not isinstance(bearer_header, str) or not bearer_header.startswith("Bearer "):
         raise BoundaryError("missing bearer token")
     token = bearer_header[7:]
     if not token or token.strip() != token or any(ch.isspace() for ch in token):
@@ -32,7 +32,7 @@ def authorize_synthetic_request(
         subject = verifier.verify(token)
     except Exception as exc:
         raise BoundaryError("token validation failed") from exc
-    if not isinstance(subject, str) or not subject.strip():
+    if not isinstance(subject, str) or not subject.strip() or subject != subject.strip() or any(ch.isspace() for ch in subject):
         raise BoundaryError("invalid authenticated subject")
     principal = AuthenticatedPrincipal(subject=subject, authenticated=True)
     validate_request(request, principal=principal, authorization=authorization)
