@@ -57,12 +57,17 @@ class P01GatewayNegativeTests(unittest.TestCase):
             with self.subTest(header=header), self.assertRaises(BoundaryError):
                 self.authorize(header=header)
 
+    def test_non_string_bearer_header_fails_closed(self):
+        for header in (123, object(), [], {}):
+            with self.subTest(header=type(header).__name__), self.assertRaises(BoundaryError):
+                self.authorize(header=header)
+
     def test_expired_revoked_or_bad_signature_fail_closed(self):
         with self.assertRaises(BoundaryError):
             self.authorize(verifier=FakeVerifier(valid=False))
 
     def test_blank_or_untrusted_identity_fails_closed(self):
-        for subject in ("", " ", None):
+        for subject in ("", " ", None, " user", "user ", "user name", "user\\nname", "user\\tname"):
             with self.subTest(subject=subject), self.assertRaises(BoundaryError):
                 self.authorize(verifier=FakeVerifier(subject=subject))
 
