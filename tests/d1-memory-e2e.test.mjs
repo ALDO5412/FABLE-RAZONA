@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {Miniflare} from 'miniflare';
+import miniflare from 'miniflare';
+const {Miniflare,convertV4MiniflareOptions}=miniflare;
 import {ensureMemoryReady,readSyntheticState,writeSyntheticState} from '../.test-build/memory-guard.js';
 
 const actorA={id:'synthetic-principal-A',authorizedCaseId:'TEST-INF-A001'};
@@ -12,11 +13,11 @@ const state='TEST-STATE-001';
 const sourceSql='migrations/0001_initial.sql';
 const migration=await readFile(sourceSql,'utf8');
 async function open(root){
- const mf=new Miniflare({
+ const mf=new Miniflare(convertV4MiniflareOptions({
   modules:true,script:'export default {fetch(){return Response.json({synthetic:true})}}',
   compatibilityDate:'2026-10-01',d1Databases:{FABLE_DB:'synthetic-memory-e2e'},
   d1Persist:root
- });
+ }));
  return {mf,db:await mf.getD1Database('FABLE_DB'),close:()=>mf.dispose()};
 }
 async function withFixture(fn){
@@ -27,7 +28,7 @@ async function withFixture(fn){
   await f.db.exec(migration);
   await f.db.prepare("INSERT INTO cases(case_id,status) VALUES(?,?),(?,?)").bind('TEST-INF-A001','synthetic','TEST-INF-B001','synthetic').run();
   await fn({root,first:f});
- }finally{if(f)await f.close();await rm(root,{recursive:true,force:true});}
+ }finally{if(f)try{await f.close();}catch{};await rm(root,{recursive:true,force:true});}
 }
 const env=db=>({FABLE_DB:db,ENABLE_SYNTHETIC_TESTS:'true'});
 
