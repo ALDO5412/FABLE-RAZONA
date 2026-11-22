@@ -1,0 +1,11 @@
+name = "fable-memory-accreditation-synthetic"
+main = "../../src/index.ts"
+compatibility_date = "2026-10-01"
+[vars]
+ENABLE_SYNTHETIC_TESTS = "true"
+SYNTHETIC_AUTHORIZED_CASE_ID = "TEST-INF-A001"
+[[d1_databases]]
+binding = "FABLE_DB"
+database_name = "fable-memory-synthetic-only"
+database_id = "00000000-0000-4000-8000-000000000001"
+migrations_dir = "../../migrations"
