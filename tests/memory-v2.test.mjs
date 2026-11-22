@@ -85,3 +85,20 @@ test('v2: concurrent initial writes produce at most one committed operation',asy
   assert.equal(operations.n,1);assert.equal(audit.n,1);
  }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
 });
+
+test('v2: audit failure rolls back state and operation atomically',async()=>{
+ const path=await mkdtemp(join(tmpdir(),'fable-v2-rollback-'));let p;
+ try{
+  p=await proxy(path);await seed(p.env.DB);
+  await p.env.DB.prepare("CREATE TRIGGER block_audit BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT,'AUDIT_BLOCKED'); END").run();
+  await assert.rejects(save(env(p),principal,command));
+  const state=await p.env.DB.prepare('SELECT COUNT(*) AS n FROM heads').first();
+  const ops=await p.env.DB.prepare('SELECT COUNT(*) AS n FROM operations').first();
+  assert.equal(state.n,0);assert.equal(ops.n,0);
+ }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
+});
+test('v2: default worker refuses unauthenticated requests without invoking storage',async()=>{
+ const {default:worker}=await import('../.test-build/memory-v2/worker.js');
+ const response=await worker.fetch(new Request('https://test.invalid/v2/memory?case_id=TEST-CASE-0001&state_id=TEST-STATE-0001'),{MEMORY_V2_TEST_ONLY:'true'});
+ assert.equal(response.status,401);
+});
