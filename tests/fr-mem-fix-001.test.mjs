@@ -14,7 +14,7 @@ test('tampered stored payload is rejected and audited before disclosure',async()
    let args=[];
    return {
     bind(...values){args=values;return this},
-    async all(){const t=/table_info\\((\\w+)\\)/.exec(sql)?.[1];return {results:(columns[t]??[]).map(name=>({name}))}},
+    async all(){const t=/table_info\((\w+)\)/.exec(sql)?.[1];return {results:(columns[t]??[]).map(name=>({name}))}},
     async first(){
      if(sql.includes('SELECT 1'))return {ok:1};
      if(sql.includes('FROM case_states'))return {version:1,payload_json:bad,payload_sha256:'0'.repeat(64)};
