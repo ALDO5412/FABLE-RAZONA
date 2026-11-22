@@ -25,7 +25,7 @@ async function withFixture(fn){
  let f;
  try{
   f=await open(root);
-  await f.db.exec(migration);
+  for(const statement of migration.split(';').map(x=>x.trim()).filter(x=>x&&!x.startsWith('PRAGMA'))) await f.db.prepare(statement).run();
   await f.db.prepare("INSERT INTO cases(case_id,status) VALUES(?,?),(?,?)").bind('TEST-INF-A001','synthetic','TEST-INF-B001','synthetic').run();
   await fn({root,first:f});
  }finally{if(f)try{await f.close();}catch{};await rm(root,{recursive:true,force:true});}
@@ -92,7 +92,7 @@ test('D1 local: corrupted payload rejected and integrity-denial audited',async()
 
 test('D1 local: audit-trigger failure must roll back case state and reject acknowledgement',async()=>{
  await withFixture(async({first})=>{
-  await first.db.exec("CREATE TRIGGER fail_memory_audit BEFORE INSERT ON audit_events WHEN NEW.action='MEMORY_CREATE' BEGIN SELECT RAISE(ABORT, 'synthetic audit rejection'); END;");
+  await first.db.prepare("CREATE TRIGGER fail_memory_audit BEFORE INSERT ON audit_events WHEN NEW.action='MEMORY_CREATE' BEGIN SELECT RAISE(ABORT, 'synthetic audit rejection'); END").run();
   await assert.rejects(writeSyntheticState(env(first.db),actorA,'TEST-INF-A001',state,'synthetic:no-unlogged-state',0));
   const row=await first.db.prepare('SELECT count(*) AS n FROM case_states WHERE case_id=? AND state_id=?').bind('TEST-INF-A001',state).first();
   assert.equal(row.n,0,'no unlogged state may persist if audit insertion fails');
