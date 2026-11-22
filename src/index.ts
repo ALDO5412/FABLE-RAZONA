@@ -4,6 +4,7 @@ import { handleGoogleDrive } from "./google-drive.js";
 import { d1Diagnostics } from "./d1-diagnostics.js";
 import { syntheticMemory } from "./synthetic-memory.js";
 import { ensureMemoryReady } from "./memory-guard.js";
+import { mediate } from "./d06-mediation.js";
 
 export interface Env {
   ACCESS_TEAM_DOMAIN?: string;
@@ -15,6 +16,7 @@ export interface Env {
   FABLE_DB?: D1Database;
   ENABLE_SYNTHETIC_TESTS?: string;
   SYNTHETIC_AUTHORIZED_CASE_ID?: string;
+  D06_VERIFIER?: Pick<Fetcher, "fetch">;
 }
 
 const headers = {
@@ -78,6 +80,8 @@ export default {
       catch(e) { const code=e instanceof Error?e.message:"MEMORY_ERROR"; console.error("FR-MEM-FIX-001",code); return json({ok:false,memory:"UNAVAILABLE",error:code,readyForCases:false},503); }
     }
     if (url.pathname === "/api/tests/synthetic-memory") {
+      const denied = await mediate(request, env, principal.sub);
+      if (denied) return denied;
       return syntheticMemory(request, env, principal.sub);
     }
     if (url.pathname === "/api/diagnostics/d1" && request.method === "GET") {
