@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {getPlatformProxy} from 'wrangler';
+import {save,load} from '../.test-build/memory-v2/service.js';
+import {authorizedRequest} from '../.test-build/memory-v2/worker.js';
+
+const principal={sub:'verified-sub-001'};
+const second={sub:'verified-sub-002'};
+const secret='LOCAL_TEST_SECRET_NOT_FOR_PRODUCTION_0123456789';
+const command={case_id:'TEST-CASE-0001',state_id:'TEST-STATE-0001',operation_id:'TEST-OP-000010',expected_revision:0,value:'synthetic:persistent one'};
+const proxy=path=>getPlatformProxy({configPath:'tests/fixtures/wrangler.memory-v2.toml',persist:{path},remoteBindings:false});
+const env=p=>({DB:p.env.DB,RECEIPT_SECRET:secret,MEMORY_V2_TEST_ONLY:'true'});
+async function seed(db){
+ const sql=(await readFile('src/memory-v2/schema.sql','utf8')).split('\n').filter(x=>!x.trimStart().startsWith('--')).join('\n');
+ for(const statement of sql.split(/;\s*\n/).map(s=>s.trim()).filter(Boolean)){
+  await db.prepare(statement.replace(/;$/,'')).run();
+ }
+ await db.prepare("INSERT INTO cases(case_id,status) VALUES('TEST-CASE-0001','synthetic'),('TEST-CASE-0002','synthetic')").run();
+ await db.prepare("INSERT INTO grants(case_id,principal_sub) VALUES('TEST-CASE-0001',?),('TEST-CASE-0002',?)").bind(principal.sub,second.sub).run();
+}
+test('v2: restart, exact hash and idempotent receipts with one storage contract',async()=>{
+ const path=await mkdtemp(join(tmpdir(),'fable-v2-'));let a,b;
+ try{
+  a=await proxy(path);await seed(a.env.DB);
+  const first=await save(env(a),principal,command);
+  assert.equal(first.receipt.revision,1);assert.equal(first.replayed,false);
+  const snapshot=await a.env.DB.prepare('SELECT payload_json,payload_sha256,revision FROM heads WHERE case_id=? AND state_id=?').bind(command.case_id,command.state_id).first();
+  await a.dispose();a=null;
+  b=await proxy(path);
+  const recovered=await load(env(b),principal,command.case_id,command.state_id);
+  assert.equal(recovered.value,command.value);
+  assert.deepEqual(recovered.receipt,first.receipt);
+  assert.deepEqual(await b.env.DB.prepare('SELECT payload_json,payload_sha256,revision FROM heads WHERE case_id=? AND state_id=?').bind(command.case_id,command.state_id).first(),snapshot);
+  const replay=await save(env(b),principal,command);
+  assert.equal(replay.replayed,true);assert.deepEqual(replay.receipt,first.receipt);
+  const rows=await b.env.DB.prepare('SELECT count(*) AS n FROM operations').first();
+  assert.equal(rows.n,1);
+  console.log('MEMORY_V2_EVIDENCE',JSON.stringify({isolated:true,mode:'LOCAL_WORKERD',restart:true,version:1,sha256:first.receipt.payload_sha256,idempotent:true}));
+ }finally{if(a)await a.dispose();if(b)await b.dispose();await rm(path,{recursive:true,force:true})}
+});
+test('v2: denies cross-case access, revision collision, payload tampering and duplicate-op mutation',async()=>{
+ const path=await mkdtemp(join(tmpdir(),'fable-v2-deny-'));let p;
+ try{
+  p=await proxy(path);await seed(p.env.DB);
+  await assert.rejects(load(env(p),second,command.case_id,command.state_id),/ACCESS_DENIED/);
+  await save(env(p),principal,command);
+  await assert.rejects(save(env(p),principal,{...command,value:'synthetic:changed'}),/OPERATION_CONFLICT/);
+  await assert.rejects(save(env(p),principal,{...command,operation_id:'TEST-OP-000011'}),/REVISION_CONFLICT/);
+  await p.env.DB.prepare('UPDATE heads SET payload_json=? WHERE case_id=?').bind('"synthetic:tampered"',command.case_id).run();
+  await assert.rejects(load(env(p),principal,command.case_id,command.state_id),/MEMORY_INTEGRITY_FAILED/);
+  await assert.rejects(p.env.DB.prepare("DELETE FROM operations").run(),/IMMUTABLE_OPERATIONS/);
+ }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
+});
+test('v2: mandatory D06 denies absent verifier/token before memory access',async()=>{
+ const path=await mkdtemp(join(tmpdir(),'fable-v2-d06-'));let p;
+ try{
+  p=await proxy(path);await seed(p.env.DB);
+  const url='https://test.invalid/v2/memory?case_id=TEST-CASE-0001&state_id=TEST-STATE-0001';
+  const absent=await authorizedRequest(new Request(url,{headers:{'x-fable-verification':'synthetic-token'}}),env(p),principal);
+  assert.equal(absent.status,403);
+  const noToken=await authorizedRequest(new Request(url),{...env(p),D06_VERIFIER:{fetch:async()=>{throw Error('SHOULD_NOT_RUN')}}},principal);
+  assert.equal(noToken.status,403);
+  const valid=await authorizedRequest(new Request(url,{headers:{'x-fable-verification':'synthetic-token'}}),{...env(p),D06_VERIFIER:{fetch:async r=>{
+   const x=await r.json();
+   return Response.json({status:'PASS',...Object.fromEntries(Object.entries(x).filter(([k])=>k!=='token'))});
+  }}},principal);
+  assert.equal(valid.status,404);
+ }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
+});
+test('v2: concurrent initial writes produce at most one committed operation',async()=>{
+ const path=await mkdtemp(join(tmpdir(),'fable-v2-race-'));let p;
+ try{
+  p=await proxy(path);await seed(p.env.DB);
+  const outcomes=await Promise.allSettled([
+   save(env(p),principal,command),
+   save(env(p),principal,{...command,operation_id:'TEST-OP-000012',value:'synthetic:other writer'})
+  ]);
+  assert.equal(outcomes.filter(x=>x.status==='fulfilled').length,1);
+  assert.equal(outcomes.filter(x=>x.status==='rejected').length,1);
+  const operations=await p.env.DB.prepare('SELECT count(*) AS n FROM operations').first();
+  const audit=await p.env.DB.prepare("SELECT count(*) AS n FROM audit WHERE action='WRITE'").first();
+  assert.equal(operations.n,1);assert.equal(audit.n,1);
+ }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
+});
