@@ -23,7 +23,16 @@ async function audit(db:D1Database,caseId:string,action:string,actor:string,resu
 }
 export async function readSyntheticState(env:MemoryEnv,actor:MemoryActor,caseId:string,stateId:string){
  authorize(actor,caseId,stateId);await ensureMemoryReady(env);const db=env.FABLE_DB!;
- const row=await db.prepare("SELECT s.version,s.payload_json FROM case_states s JOIN cases c ON c.case_id=s.case_id WHERE s.case_id=? AND s.state_id=? AND c.status='synthetic'").bind(caseId,stateId).first<{version:number;payload_json:string}>();
+ const row=await db.prepare("SELECT s.version,s.payload_json,s.payload_sha256 FROM case_states s JOIN cases c ON c.case_id=s.case_id WHERE s.case_id=? AND s.state_id=? AND c.status='synthetic'").bind(caseId,stateId).first<{version:number;payload_json:string;payload_sha256:string}>();
+ if(row){
+  const bytes=new TextEncoder().encode(row.payload_json);
+  const digest=await crypto.subtle.digest('SHA-256',bytes);
+  const calculated=Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
+  if(!/^[a-f0-9]{64}$/.test(row.payload_sha256)||calculated!==row.payload_sha256){
+   await audit(db,caseId,'MEMORY_READ',actor.id,'INTEGRITY_REJECTED',stateId);
+   throw Error('MEMORY_INTEGRITY_FAILED');
+  }
+ }
  await audit(db,caseId,'MEMORY_READ',actor.id,row?'FOUND':'NOT_FOUND',stateId);
  return row?{caseId,stateId,version:row.version,value:JSON.parse(row.payload_json)}:null;
 }
