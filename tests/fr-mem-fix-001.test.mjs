@@ -7,7 +7,6 @@ test('missing D1 fails closed',async()=>{await assert.rejects(ensureMemoryReady(
 test('A001 -> B001 read rejected before DB access',async()=>{const d=mock();await assert.rejects(readSyntheticState({FABLE_DB:d,ENABLE_SYNTHETIC_TESTS:'true'},{id:'synthetic-test',authorizedCaseId:'TEST-INF-A001'},'TEST-INF-B001','TEST-STATE-001'),/CROSS_CASE_ACCESS_DENIED/);assert.equal(d.calls.length,0)});
 
 test('tampered stored payload is rejected and audited before disclosure',async()=>{
- const good='"synthetic:original"';
  const bad='"synthetic:tampered"';
  const db={
   recorded:[],
