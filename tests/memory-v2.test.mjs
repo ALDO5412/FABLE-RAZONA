@@ -102,3 +102,14 @@ test('v2: default worker refuses unauthenticated requests without invoking stora
  const response=await worker.fetch(new Request('https://test.invalid/v2/memory?case_id=TEST-CASE-0001&state_id=TEST-STATE-0001'),{MEMORY_V2_TEST_ONLY:'true'});
  assert.equal(response.status,401);
 });
+
+test('v2: real case identifiers and non-synthetic content cannot be ingested',async()=>{
+ const path=await mkdtemp(join(tmpdir(),'fable-v2-no-real-'));let p;
+ try{
+  p=await proxy(path);await seed(p.env.DB);
+  await assert.rejects(save(env(p),principal,{...command,case_id:'RE-1221-2025'}),/INVALID_SCOPE/);
+  await assert.rejects(save(env(p),principal,{...command,value:'Texto reservado de expediente real'}),/INVALID_COMMAND/);
+  const ops=await p.env.DB.prepare('SELECT COUNT(*) AS n FROM operations').first();
+  assert.equal(ops.n,0);
+ }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
+});
