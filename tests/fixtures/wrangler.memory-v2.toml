@@ -1,0 +1,11 @@
+name = "fable-memory-v2-local-only"
+main = "../../src/memory-v2/worker.ts"
+compatibility_date = "2026-10-01"
+
+[vars]
+MEMORY_V2_TEST_ONLY = "true"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fable-v2-local-only"
+database_id = "00000000-0000-4000-8000-000000000002"
