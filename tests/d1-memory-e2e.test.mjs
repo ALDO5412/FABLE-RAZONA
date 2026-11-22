@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import miniflare from 'miniflare';
-const {Miniflare,convertV4MiniflareOptions}=miniflare;
+import {getPlatformProxy} from 'wrangler';
 import {ensureMemoryReady,readSyntheticState,writeSyntheticState} from '../.test-build/memory-guard.js';
 
 const actorA={id:'synthetic-principal-A',authorizedCaseId:'TEST-INF-A001'};
@@ -13,12 +12,12 @@ const state='TEST-STATE-001';
 const sourceSql='migrations/0001_initial.sql';
 const migration=(await readFile(sourceSql,'utf8')).split('\n').filter(line=>!line.trimStart().startsWith('--')).join('\n');
 async function open(root){
- const mf=new Miniflare(convertV4MiniflareOptions({
-  modules:true,script:'export default {fetch(){return Response.json({synthetic:true})}}',
-  compatibilityDate:'2026-10-01',d1Databases:{FABLE_DB:'synthetic-memory-e2e'},
-  d1Persist:root
- }));
- return {mf,db:await mf.getD1Database('FABLE_DB'),close:()=>mf.dispose()};
+ const proxy=await getPlatformProxy({
+  configPath:'tests/fixtures/wrangler.memory-test.toml',
+  persist:{path:root},
+  remoteBindings:false
+ });
+ return {mf:proxy,db:proxy.env.FABLE_DB,close:()=>proxy.dispose()};
 }
 async function withFixture(fn){
  const root=await mkdtemp(join(tmpdir(),'fable-d1-memory-'));
