@@ -27,5 +27,5 @@ test('tampered stored payload is rejected and audited before disclosure',async()
  };
  await assert.rejects(readSyntheticState({FABLE_DB:db,ENABLE_SYNTHETIC_TESTS:'true'},{id:'synthetic-test',authorizedCaseId:'TEST-INF-A001'},'TEST-INF-A001','TEST-STATE-001'),/MEMORY_INTEGRITY_FAILED/);
  assert.equal(db.recorded.length,1);
- assert.equal(db.recorded[0].args[3],'INTEGRITY_REJECTED');
+ assert.equal(db.recorded[0].args[4],'INTEGRITY_REJECTED');
 });
