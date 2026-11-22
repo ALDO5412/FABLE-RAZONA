@@ -1,12 +1,13 @@
 import {ensureMemoryReady,readSyntheticState,writeSyntheticState} from './memory-guard.js';
 export interface TestEnv {FABLE_DB?:D1Database;ENABLE_SYNTHETIC_TESTS?:string;SYNTHETIC_AUTHORIZED_CASE_ID?:string}
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
-export async function syntheticMemory(request:Request,env:TestEnv):Promise<Response>{
+export async function syntheticMemory(request:Request,env:TestEnv,verifiedSub:string):Promise<Response>{
  if(env.ENABLE_SYNTHETIC_TESTS!=='true')return json({ok:false,error:'DISABLED'},503);
  // Server-controlled case grant; never accept an authorization claim from request input.
+ if(!verifiedSub||verifiedSub.length>256)return json({ok:false,error:'VERIFIED_IDENTITY_REQUIRED'},401);
  const granted=env.SYNTHETIC_AUTHORIZED_CASE_ID;
  if(!granted||!/^TEST-INF-[AB]001$/.test(granted))return json({ok:false,error:'SYNTHETIC_GRANT_MISSING'},503);
- const actor={id:'cloudflare-access-verified-synthetic',authorizedCaseId:granted};
+ const actor={id:verifiedSub,authorizedCaseId:granted};
  const url=new URL(request.url),caseId=url.searchParams.get('case_id')??'',stateId=url.searchParams.get('state_id')??'';
  try{
   await ensureMemoryReady(env);
