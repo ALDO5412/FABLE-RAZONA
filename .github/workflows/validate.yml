@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   typecheck:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,6 +17,11 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run check
       - run: npm test
+      - name: Verify synthetic D1 schema in isolated local storage
+        run: |
+          npx wrangler d1 execute fable-razona-db --local --persist-to .wrangler/memory-ci --file migrations/0001_initial.sql
+          npx wrangler d1 execute fable-razona-db --local --persist-to .wrangler/memory-ci --command "INSERT INTO cases(case_id,status) VALUES('TEST-INF-A001','synthetic')"
+          npx wrangler d1 execute fable-razona-db --local --persist-to .wrangler/memory-ci --command "SELECT case_id,status FROM cases WHERE case_id='TEST-INF-A001'"
       - run: npx wrangler deploy --dry-run
       - name: Install browser test dependencies
         run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.56.1
