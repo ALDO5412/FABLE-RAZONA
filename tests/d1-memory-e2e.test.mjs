@@ -11,7 +11,7 @@ const actorA={id:'synthetic-principal-A',authorizedCaseId:'TEST-INF-A001'};
 const actorB={id:'synthetic-principal-B',authorizedCaseId:'TEST-INF-B001'};
 const state='TEST-STATE-001';
 const sourceSql='migrations/0001_initial.sql';
-const migration=await readFile(sourceSql,'utf8');
+const migration=(await readFile(sourceSql,'utf8')).split('\n').filter(line=>!line.trimStart().startsWith('--')).join('\n');
 async function open(root){
  const mf=new Miniflare(convertV4MiniflareOptions({
   modules:true,script:'export default {fetch(){return Response.json({synthetic:true})}}',
