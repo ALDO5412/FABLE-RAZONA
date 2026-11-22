@@ -14,7 +14,9 @@ const name='TEST-STATE-001';
 const envFor=(proxy)=>({FABLE_DB:proxy.env.FABLE_DB,ENABLE_SYNTHETIC_TESTS:'true'});
 async function open(path){return await getPlatformProxy({configPath,persist:{path},remoteBindings:false})}
 async function seed(db){
- await db.exec(schema);
+ for(const statement of schema.split('\n').filter(line=>!line.trimStart().startsWith('--')).join('\n').split(';').map(s=>s.trim()).filter(s=>s&&!s.startsWith('PRAGMA'))){
+  await db.prepare(statement).run();
+ }
  await db.prepare("INSERT OR IGNORE INTO cases(case_id,status) VALUES('TEST-INF-A001','synthetic'),('TEST-INF-B001','synthetic')").run();
 }
 async function sha256(value){
@@ -67,7 +69,7 @@ test('D1 workerd local: audit insertion failure aborts entire state batch',async
  const dir=mkdtempSync(join(tmpdir(),'fable-d1-atomic-'));let p;
  try{
   p=await open(dir);const db=p.env.FABLE_DB;await seed(db);
-  await db.exec("CREATE TRIGGER fail_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'SYNTHETIC_AUDIT_FAILURE'); END;");
+  await db.prepare("CREATE TRIGGER fail_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'SYNTHETIC_AUDIT_FAILURE'); END").run();
   await assert.rejects(writeSyntheticState(envFor(p),actorA,'TEST-INF-A001',name,'synthetic:rollback',0));
   const n=await db.prepare('SELECT count(*) AS n FROM case_states').first();
   assert.equal(n.n,0);
