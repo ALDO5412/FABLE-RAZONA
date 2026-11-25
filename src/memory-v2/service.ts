@@ -67,8 +67,11 @@ export async function save(env:Env,p:Principal,cmd:SaveCommand):Promise<{receipt
  if(result.length!==3||result.some(r=>!r.success||r.meta.changes!==1))throw new MemoryFault('REVISION_CONFLICT');
  const row=await db.prepare('SELECT revision,payload_json,payload_sha256,receipt_mac FROM heads WHERE case_id=? AND state_id=?').bind(cmd.case_id,cmd.state_id).first<any>();
  const op=await db.prepare('SELECT * FROM operations WHERE operation_id=?').bind(cmd.operation_id).first<any>();
- if(!row||!op||row.revision!==next||row.payload_json!==payload||row.payload_sha256!==hash||row.receipt_mac!==receipt.mac)throw new MemoryFault('READBACK_FAILED',503);
- await verified(env,fromRow(op));
+ if(!row||!op||row.revision<next)throw new MemoryFault('READBACK_FAILED',503);
+ const persisted=fromRow(op);await verified(env,persisted);
+ if(canonical(persisted)!==canonical(receipt)||persisted.mac!==receipt.mac)throw new MemoryFault('READBACK_FAILED',503);
+ // A later committed revision is legitimate; verify the immutable operation instead of requiring the head to remain unchanged.
+ if(row.revision===next&&(row.payload_json!==payload||row.payload_sha256!==hash||row.receipt_mac!==receipt.mac))throw new MemoryFault('READBACK_FAILED',503);
  return {receipt,replayed:false};
 }
 export async function load(env:Env,p:Principal,caseId:string,stateId:string):Promise<{value:string;receipt:Receipt}>{
