@@ -1,6 +1,12 @@
 // FABLE Memory V2. Single canonical synthetic-only persistence service.
 export interface Env { DB?: D1Database; RECEIPT_SECRET?:string; MEMORY_V2_TEST_ONLY?:string }
 export interface Principal { sub:string }
+export type MemoryKind='semantic'|'episodic'|'operational';
+export function memoryKind(stateId:string):MemoryKind{
+ if(stateId.startsWith('TEST-SEM-'))return 'semantic';
+ if(stateId.startsWith('TEST-EPI-'))return 'episodic';
+ return 'operational';
+}
 export type SaveCommand={case_id:string;state_id:string;operation_id:string;expected_revision:number;value:string};
 export type Receipt={schema:2;case_id:string;state_id:string;operation_id:string;actor_sub:string;expected_revision:number;revision:number;payload_sha256:string;mac:string};
 export class MemoryFault extends Error { constructor(public code:string,public status=409){super(code)} }
@@ -122,4 +128,16 @@ export async function loadRevision(env:Env,p:Principal,caseId:string,stateId:str
  const logged=await db.prepare("INSERT INTO audit(audit_id,operation_id,case_id,principal_sub,action,outcome) VALUES(?,?,?,?,'READ','OK')").bind(crypto.randomUUID(),receipt.operation_id,caseId,p.sub).run();
  if(!logged.success||logged.meta.changes!==1)throw new MemoryFault('AUDIT_FAILED',503);
  return {value,receipt};
+}
+
+export async function recoverContext(env:Env,p:Principal,caseId:string):Promise<{kind:MemoryKind;value:string;receipt:Receipt}[]>{
+ const db=configured(env);scope(p,caseId,'TEST-CONTEXT');await grant(db,p,caseId);
+ const rows=await db.prepare('SELECT state_id,revision FROM heads WHERE case_id=? ORDER BY state_id LIMIT 101').bind(caseId).all<{state_id:string;revision:number}>();
+ if(!rows.success||rows.results.length>100)throw new MemoryFault('CONTEXT_LIMIT',503);
+ const result:{kind:MemoryKind;value:string;receipt:Receipt}[]=[];
+ for(const row of rows.results){
+  const record=await loadRevision(env,p,caseId,row.state_id,row.revision);
+  result.push({kind:memoryKind(row.state_id),...record});
+ }
+ return result;
 }

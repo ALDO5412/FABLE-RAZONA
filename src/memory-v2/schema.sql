@@ -45,3 +45,8 @@ CREATE TRIGGER no_ops_update BEFORE UPDATE ON operations BEGIN SELECT RAISE(ABOR
 CREATE TRIGGER no_ops_delete BEFORE DELETE ON operations BEGIN SELECT RAISE(ABORT,'IMMUTABLE_OPERATIONS'); END;
 CREATE TRIGGER no_audit_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT,'IMMUTABLE_AUDIT'); END;
 CREATE TRIGGER no_audit_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT,'IMMUTABLE_AUDIT'); END;
+
+-- Logical memory categories share the same encrypted revisions and transaction path.
+CREATE VIEW memory_semantic AS SELECT case_id,state_id,revision,operation_id FROM heads WHERE state_id GLOB 'TEST-SEM-*';
+CREATE VIEW memory_episodic AS SELECT case_id,state_id,revision,operation_id FROM heads WHERE state_id GLOB 'TEST-EPI-*';
+CREATE VIEW memory_operational AS SELECT case_id,state_id,revision,operation_id FROM heads WHERE state_id NOT GLOB 'TEST-SEM-*' AND state_id NOT GLOB 'TEST-EPI-*';

@@ -4,7 +4,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {getPlatformProxy} from 'wrangler';
-import {save,load,loadRevision} from '../.test-build/memory-v2/service.js';
+import {save,load,loadRevision,recoverContext} from '../.test-build/memory-v2/service.js';
 import {authorizedRequest} from '../.test-build/memory-v2/worker.js';
 
 const principal={sub:'verified-sub-001'};
@@ -145,4 +145,18 @@ test('historical HTTP reads pass through D06 and ACL, reject malformed revision'
   assert.equal((await authorizedRequest(req(url+'&revision=2'),e,principal)).status,400);
   assert.equal((await authorizedRequest(req(url),env(p),principal)).status,403);
  }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
+});
+
+test('unified context restores three memory categories from one encrypted history after restart',async()=>{
+ const path=await mkdtemp(join(tmpdir(),'fable-v3-context-'));let a,b;
+ try{
+  a=await proxy(path);await seed(a.env.DB);
+  for(const [i,prefix] of ['SEM','EPI','OPS'].entries())await save(env(a),principal,{...command,state_id:'TEST-'+prefix+'-0001',operation_id:'TEST-OP-CONTEXT-000'+i,value:'synthetic:category '+prefix});
+  await a.dispose();a=null;b=await proxy(path);
+  const result=await recoverContext(env(b),principal,command.case_id);
+  assert.deepEqual(result.map(r=>r.kind).sort(),['episodic','operational','semantic']);
+  assert.equal(result.length,3);
+  for(const view of ['memory_semantic','memory_episodic','memory_operational'])assert.equal((await b.env.DB.prepare('SELECT count(*) AS n FROM '+view).first()).n,1);
+  await assert.rejects(recoverContext(env(b),second,command.case_id),/ACCESS_DENIED/);
+ }finally{if(a)await a.dispose();if(b)await b.dispose();await rm(path,{recursive:true,force:true})}
 });

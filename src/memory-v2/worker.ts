@@ -1,6 +1,6 @@
 import {createRemoteJWKSet,jwtVerify} from 'jose';
 import {mediate} from './mediation.js';
-import {load,loadRevision,save,MemoryFault,type Env as StoreEnv,type SaveCommand} from './service.js';
+import {load,loadRevision,recoverContext,save,MemoryFault,type Env as StoreEnv,type SaveCommand} from './service.js';
 
 export interface WorkerEnv extends StoreEnv {
  ACCESS_TEAM_DOMAIN?:string;
@@ -33,6 +33,7 @@ export async function authorizedRequest(request:Request,env:WorkerEnv,principal:
  const url=new URL(request.url);
  try {
   if(request.method==='GET'){
+   if(url.searchParams.size===1&&url.searchParams.getAll('case_id').length===1)return json({ok:true,records:await recoverContext(env,principal,url.searchParams.get('case_id')||'')});
    if(![2,3].includes(url.searchParams.size)||url.searchParams.getAll('case_id').length!==1||url.searchParams.getAll('state_id').length!==1)return json({ok:false,error:'INVALID_QUERY'},400);
    const caseId=url.searchParams.get('case_id')||'',stateId=url.searchParams.get('state_id')||'';
    const revision=url.searchParams.get('revision');
