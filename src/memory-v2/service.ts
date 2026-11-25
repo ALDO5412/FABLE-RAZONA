@@ -20,7 +20,7 @@ function configured(env:Env):D1Database{
  return env.DB;
 }
 function scope(p:Principal,caseId:string,stateId:string){
- if(!p?.sub||p.sub.length>256||!valid(caseId,/^TEST-[A-Z0-9-]{4,50}$/)||!valid(stateId,/^TEST-[A-Z0-9-]{4,50}$/))
+ if(!p?.sub||p.sub.length>256||!valid(caseId,/^TEST-[A-Z0-9_-]{4,60}$/)||!valid(stateId,/^TEST-[A-Z0-9_-]{4,60}$/))
   throw new MemoryFault('INVALID_SCOPE',400);
 }
 async function grant(db:D1Database,p:Principal,caseId:string){

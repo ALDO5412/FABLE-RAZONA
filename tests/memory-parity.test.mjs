@@ -41,3 +41,20 @@ test('historical and canonical persistence: same values, revisions, stale-write 
   assert.equal((await syntheticMemory(new Request(url),{})).status,503);
  }finally{if(a)await a.dispose();if(b)await b.dispose();await rm(root,{recursive:true,force:true})}
 });
+
+test('historical identifier compatibility: underscores and 60-character suffix',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'fable-parity-id-'));let b;
+ try{
+  b=await open(root);
+  const sql=(await readFile('src/memory-v2/schema.sql','utf8')).split('\n').filter(x=>!x.trimStart().startsWith('--')).join('\n');
+  for(const statement of sql.split(/;\s*\n/).map(x=>x.trim()).filter(Boolean))await b.env.DB.prepare(statement.replace(/;$/,'')).run();
+  const id='TEST-'+('A_'.repeat(30));
+  await b.env.DB.prepare("INSERT INTO cases(case_id,status) VALUES(?,'synthetic')").bind(id).run();
+  await b.env.DB.prepare('INSERT INTO grants(case_id,principal_sub) VALUES(?,?)').bind(id,p.sub).run();
+  await save(env(b),p,{case_id:id,state_id:id,operation_id:'TEST-OP-COMPAT-0001',expected_revision:0,value:'synthetic:compatibility'});
+  assert.equal((await load(env(b),p,id,id)).value,'synthetic:compatibility');
+  const audit=await b.env.DB.prepare('SELECT action,outcome FROM audit WHERE case_id=? ORDER BY action').bind(id).all();
+  assert.deepEqual(audit.results,[{action:'READ',outcome:'OK'},{action:'WRITE',outcome:'OK'}]);
+  await assert.rejects(b.env.DB.prepare('DELETE FROM audit WHERE case_id=?').bind(id).run(),/IMMUTABLE_AUDIT/);
+ }finally{if(b)await b.dispose();await rm(root,{recursive:true,force:true})}
+});
