@@ -35,7 +35,7 @@ CREATE TABLE operations(
 CREATE TABLE audit(
  audit_id TEXT PRIMARY KEY,
  operation_id TEXT,
- case_id TEXT NOT NULL REFERENCES cases(case_id),
+ case_id TEXT REFERENCES cases(case_id),
  principal_sub TEXT NOT NULL,
  action TEXT NOT NULL,
  outcome TEXT NOT NULL,

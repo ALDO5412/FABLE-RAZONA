@@ -72,6 +72,10 @@ test('canonical audit compatibility projection preserves historical field contra
   await a.env.DB.prepare('INSERT INTO audit_events(event_id,case_id,action,actor_sub,occurred_at,result,metadata_json) VALUES(?,?,?,?,?,?,?)').bind(...fields).run();
   await b.env.DB.prepare('INSERT INTO audit(audit_id,case_id,action,principal_sub,created_at,outcome,metadata_json) VALUES(?,?,?,?,?,?,?)').bind(...fields).run();
   assert.deepEqual(await a.env.DB.prepare('SELECT * FROM audit_events').first(),await b.env.DB.prepare('SELECT * FROM audit_events_compat').first());
+  const global=['TEST-AUDIT-0002',null,'SYSTEM',p.sub,'2026-01-01T00:00:01.000Z','OK','{"scope":"global"}'];
+  await a.env.DB.prepare('INSERT INTO audit_events(event_id,case_id,action,actor_sub,occurred_at,result,metadata_json) VALUES(?,?,?,?,?,?,?)').bind(...global).run();
+  await b.env.DB.prepare('INSERT INTO audit(audit_id,case_id,action,principal_sub,created_at,outcome,metadata_json) VALUES(?,?,?,?,?,?,?)').bind(...global).run();
+  assert.deepEqual((await a.env.DB.prepare('SELECT * FROM audit_events ORDER BY event_id').all()).results,(await b.env.DB.prepare('SELECT * FROM audit_events_compat ORDER BY event_id').all()).results);
   await assert.rejects(b.env.DB.prepare("UPDATE audit SET metadata_json='{}'").run(),/IMMUTABLE_AUDIT/);
  }finally{if(a)await a.dispose();if(b)await b.dispose();await rm(root,{recursive:true,force:true})}
 });
