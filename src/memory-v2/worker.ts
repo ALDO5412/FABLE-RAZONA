@@ -1,6 +1,6 @@
 import {createRemoteJWKSet,jwtVerify} from 'jose';
 import {mediate} from './mediation.js';
-import {load,save,MemoryFault,type Env as StoreEnv,type SaveCommand} from './service.js';
+import {load,loadRevision,save,MemoryFault,type Env as StoreEnv,type SaveCommand} from './service.js';
 
 export interface WorkerEnv extends StoreEnv {
  ACCESS_TEAM_DOMAIN?:string;
@@ -33,8 +33,11 @@ export async function authorizedRequest(request:Request,env:WorkerEnv,principal:
  const url=new URL(request.url);
  try {
   if(request.method==='GET'){
-   if(url.searchParams.size!==2||url.searchParams.getAll('case_id').length!==1||url.searchParams.getAll('state_id').length!==1)return json({ok:false,error:'INVALID_QUERY'},400);
-   const result=await load(env,principal,url.searchParams.get('case_id')||'',url.searchParams.get('state_id')||'');
+   if(![2,3].includes(url.searchParams.size)||url.searchParams.getAll('case_id').length!==1||url.searchParams.getAll('state_id').length!==1)return json({ok:false,error:'INVALID_QUERY'},400);
+   const caseId=url.searchParams.get('case_id')||'',stateId=url.searchParams.get('state_id')||'';
+   const revision=url.searchParams.get('revision');
+   if(url.searchParams.size===3&&(url.searchParams.getAll('revision').length!==1||!revision||! /^[1-9][0-9]{0,6}$/.test(revision)))return json({ok:false,error:'INVALID_QUERY'},400);
+   const result=revision===null?await load(env,principal,caseId,stateId):await loadRevision(env,principal,caseId,stateId,Number(revision));
    return json({ok:true,...result});
   }
   if(request.method!=='POST')return json({ok:false,error:'METHOD_NOT_ALLOWED'},405);

@@ -129,3 +129,20 @@ test('encrypted immutable revisions recover exact prior values and deny other pr
   await assert.rejects(loadRevision(env(p),second,command.case_id,command.state_id,1),/ACCESS_DENIED/);
  }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
 });
+
+test('historical HTTP reads pass through D06 and ACL, reject malformed revision',async()=>{
+ const path=await mkdtemp(join(tmpdir(),'fable-v2-http-history-'));let p;
+ try{
+  p=await proxy(path);await seed(p.env.DB);
+  await save(env(p),principal,command);
+  await save(env(p),principal,{...command,operation_id:'TEST-OP-000098',expected_revision:1,value:'synthetic:next'});
+  const e={...env(p),D06_VERIFIER:{fetch:async r=>{const x=await r.json();return Response.json({status:'PASS',...Object.fromEntries(Object.entries(x).filter(([k])=>k!=='token'))});}}};
+  const url='https://test.invalid/v2/memory?case_id='+command.case_id+'&state_id='+command.state_id+'&revision=1';
+  const req=u=>new Request(u,{headers:{'x-fable-verification':'synthetic-token'}});
+  const ok=await authorizedRequest(req(url),e,principal);
+  assert.equal(ok.status,200);assert.equal((await ok.json()).value,command.value);
+  assert.equal((await authorizedRequest(req(url),e,second)).status,403);
+  assert.equal((await authorizedRequest(req(url+'&revision=2'),e,principal)).status,400);
+  assert.equal((await authorizedRequest(req(url),env(p),principal)).status,403);
+ }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
+});
