@@ -174,3 +174,16 @@ test('semantic vectors share encrypted revisions, exact similarity and ACL',asyn
   assert.equal((await p.env.DB.prepare("SELECT count(*) AS n FROM operations WHERE payload_json LIKE 'v1:%'").first()).n,3);
  }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
 });
+
+test('semantic HTTP retrieval uses existing D06 mediation and case ACL',async()=>{
+ const path=await mkdtemp(join(tmpdir(),'fable-semantic-http-'));let p;
+ try{
+  p=await proxy(path);await seed(p.env.DB);
+  await save(env(p),principal,{...command,state_id:'TEST-SEM-0001',value:'synthetic:embedding:'+JSON.stringify({model:'fixture-v1',vector:[1,0]})});
+  const e={...env(p),D06_VERIFIER:{fetch:async r=>{const x=await r.json();return Response.json({status:'PASS',...Object.fromEntries(Object.entries(x).filter(([k])=>k!=='token'))});}}};
+  const req=()=>new Request('https://test.invalid/v2/memory',{method:'POST',headers:{'content-type':'application/json','x-fable-verification':'synthetic-token'},body:JSON.stringify({action:'semantic_search',case_id:command.case_id,model:'fixture-v1',vector:[1,0],limit:1})});
+  const response=await authorizedRequest(req(),e,principal);assert.equal(response.status,200);assert.equal((await response.json()).records[0].score,1);
+  assert.equal((await authorizedRequest(req(),e,second)).status,403);
+  assert.equal((await authorizedRequest(req(),env(p),principal)).status,403);
+ }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
+});

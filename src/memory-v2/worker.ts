@@ -1,6 +1,6 @@
 import {createRemoteJWKSet,jwtVerify} from 'jose';
 import {mediate} from './mediation.js';
-import {load,loadRevision,recoverContext,save,MemoryFault,type Env as StoreEnv,type SaveCommand} from './service.js';
+import {load,loadRevision,recoverContext,searchSemantic,save,MemoryFault,type Env as StoreEnv,type SaveCommand} from './service.js';
 
 export interface WorkerEnv extends StoreEnv {
  ACCESS_TEAM_DOMAIN?:string;
@@ -44,10 +44,15 @@ export async function authorizedRequest(request:Request,env:WorkerEnv,principal:
   if(request.method!=='POST')return json({ok:false,error:'METHOD_NOT_ALLOWED'},405);
   if(request.headers.get('content-type')?.split(';')[0].trim()!=='application/json')return json({ok:false,error:'JSON_REQUIRED'},400);
   const content=await request.text();
-  if(content.length>2048)return json({ok:false,error:'TOO_LARGE'},413);
+  if(content.length>32768)return json({ok:false,error:'TOO_LARGE'},413);
   let body:unknown;
   try{body=JSON.parse(content)}catch{return json({ok:false,error:'INVALID_JSON'},400)}
   if(!body||typeof body!=='object'||Array.isArray(body))return json({ok:false,error:'INVALID_COMMAND'},400);
+  const search=body as Record<string,unknown>;
+  if(search.action==='semantic_search'){
+   if(Object.keys(search).sort().join(',')!=='action,case_id,limit,model,vector'||typeof search.case_id!=='string'||typeof search.model!=='string'||typeof search.limit!=='number'||!Array.isArray(search.vector)||search.vector.some(x=>typeof x!=='number'))return json({ok:false,error:'INVALID_QUERY'},400);
+   return json({ok:true,records:await searchSemantic(env,principal,search.case_id,search.vector,search.model,search.limit)});
+  }
   const allowed=['case_id','state_id','operation_id','expected_revision','value'];
   const obj=body as Record<string,unknown>;
   if(Object.keys(obj).length!==allowed.length||Object.keys(obj).some(x=>!allowed.includes(x)))return json({ok:false,error:'INVALID_COMMAND'},400);

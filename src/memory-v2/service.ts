@@ -66,7 +66,7 @@ async function openRevision(env:Env,payload:string,r:Receipt):Promise<string>{
 
 export async function save(env:Env,p:Principal,cmd:SaveCommand):Promise<{receipt:Receipt;replayed:boolean}>{
  const db=configured(env);scope(p,cmd.case_id,cmd.state_id);
- if(!valid(cmd.operation_id,/^TEST-OP-[A-Z0-9-]{5,60}$/)||!(valid(cmd.value,/^synthetic:[a-zA-Z0-9 _.-]{1,100}$/)||(typeof cmd.value==='string'&&cmd.value.length<=32768&&memoryKind(cmd.state_id)==='semantic'&&parseEmbedding(cmd.value)!==null))
+ if(!valid(cmd.operation_id,/^TEST-OP-[A-Z0-9-]{5,60}$/)||!(typeof cmd.value==='string'&&(/^synthetic:[a-zA-Z0-9 _.-]{1,100}$/.test(cmd.value)||(typeof cmd.value==='string'&&cmd.value.length<=32768&&memoryKind(cmd.state_id)==='semantic'&&parseEmbedding(cmd.value)!==null)))
   ||!Number.isSafeInteger(cmd.expected_revision)||cmd.expected_revision<0||cmd.expected_revision>1000000)throw new MemoryFault('INVALID_COMMAND',400);
  await grant(db,p,cmd.case_id);
  const payload=JSON.stringify(cmd.value),hash=await digest(payload);
