@@ -58,3 +58,20 @@ test('historical identifier compatibility: underscores and 60-character suffix',
   await assert.rejects(b.env.DB.prepare('DELETE FROM audit WHERE case_id=?').bind(id).run(),/IMMUTABLE_AUDIT/);
  }finally{if(b)await b.dispose();await rm(root,{recursive:true,force:true})}
 });
+
+test('canonical audit compatibility projection preserves historical field contract',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'fable-audit-contract-'));let a,b;
+ try{
+  a=await open(join(root,'old'));b=await open(join(root,'new'));
+  for(const [x,file] of [[a,'migrations/0001_initial.sql'],[b,'src/memory-v2/schema.sql']]){
+   const sql=(await readFile(file,'utf8')).split('\n').filter(x=>!x.trimStart().startsWith('--')).join('\n');
+   for(const statement of sql.split(/;\s*\n/).map(x=>x.trim()).filter(Boolean))await x.env.DB.prepare(statement.replace(/;$/,'')).run();
+   await x.env.DB.prepare("INSERT INTO cases(case_id,status) VALUES(?,'synthetic')").bind(caseId).run();
+  }
+  const fields=['TEST-AUDIT-0001',caseId,'WRITE',p.sub,'2026-01-01T00:00:00.000Z','OK','{"version":1}'];
+  await a.env.DB.prepare('INSERT INTO audit_events(event_id,case_id,action,actor_sub,occurred_at,result,metadata_json) VALUES(?,?,?,?,?,?,?)').bind(...fields).run();
+  await b.env.DB.prepare('INSERT INTO audit(audit_id,case_id,action,principal_sub,created_at,outcome,metadata_json) VALUES(?,?,?,?,?,?,?)').bind(...fields).run();
+  assert.deepEqual(await a.env.DB.prepare('SELECT * FROM audit_events').first(),await b.env.DB.prepare('SELECT * FROM audit_events_compat').first());
+  await assert.rejects(b.env.DB.prepare("UPDATE audit SET metadata_json='{}'").run(),/IMMUTABLE_AUDIT/);
+ }finally{if(a)await a.dispose();if(b)await b.dispose();await rm(root,{recursive:true,force:true})}
+});

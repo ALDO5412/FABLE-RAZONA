@@ -1,0 +1,2 @@
+# Point 1 accreditation checkpoint
+Run 511: 63/63 passed, case 34 historical ID and audit compatibility passed. Actual historical schema migrations/0001_initial.sql inspected. Canonical audit adds metadata field and read-only compatibility projection, indexed by case/time. Differential test uses actual initial schema and synthetic audit rows; does not prove historical trigger behavior, nullable case events, migration or production equivalence. Real embeddings not yet integrated. No removal, migration or deployment. VALIDATION_PENDING; READY_FOR_CASES=false.

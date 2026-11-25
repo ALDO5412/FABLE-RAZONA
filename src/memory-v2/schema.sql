@@ -39,6 +39,7 @@ CREATE TABLE audit(
  principal_sub TEXT NOT NULL,
  action TEXT NOT NULL,
  outcome TEXT NOT NULL,
+ metadata_json TEXT NOT NULL DEFAULT '{}',
  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE TRIGGER no_ops_update BEFORE UPDATE ON operations BEGIN SELECT RAISE(ABORT,'IMMUTABLE_OPERATIONS'); END;
@@ -52,3 +53,6 @@ CREATE VIEW memory_episodic AS SELECT case_id,state_id,revision,operation_id FRO
 CREATE VIEW memory_operational AS SELECT case_id,state_id,revision,operation_id FROM heads WHERE state_id NOT GLOB 'TEST-SEM-*' AND state_id NOT GLOB 'TEST-EPI-*';
 
 CREATE INDEX semantic_case_lookup ON heads(case_id,state_id) WHERE state_id GLOB 'TEST-SEM-*';
+
+CREATE INDEX audit_case_time ON audit(case_id,created_at);
+CREATE VIEW audit_events_compat AS SELECT audit_id AS event_id,case_id,action,principal_sub AS actor_sub,created_at AS occurred_at,outcome AS result,metadata_json FROM audit;
