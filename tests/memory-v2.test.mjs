@@ -187,3 +187,17 @@ test('semantic HTTP retrieval uses existing D06 mediation and case ACL',async()=
   assert.equal((await authorizedRequest(req(),env(p),principal)).status,403);
  }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
 });
+
+test('real embedding adapter fails closed without binding and denies access before inference',async()=>{
+ const path=await mkdtemp(join(tmpdir(),'fable-embedding-guard-'));let p;
+ try{
+  p=await proxy(path);await seed(p.env.DB);
+  const e={...env(p),D06_VERIFIER:{fetch:async r=>{const x=await r.json();return Response.json({status:'PASS',...Object.fromEntries(Object.entries(x).filter(([k])=>k!=='token'))});}}};
+  const req=()=>new Request('https://test.invalid/v2/memory',{method:'POST',headers:{'content-type':'application/json','x-fable-verification':'synthetic-token'},body:JSON.stringify({action:'semantic_text_search',case_id:command.case_id,text:'synthetic:medical research',limit:1})});
+  const missing=await authorizedRequest(req(),e,principal);assert.equal(missing.status,503);assert.equal((await missing.json()).error,'EMBEDDING_PROVIDER_UNAVAILABLE');
+  let calls=0;const guarded={...e,AI:{run:async()=>{calls++;throw Error('must not invoke')}}};
+  assert.equal((await authorizedRequest(req(),guarded,second)).status,403);
+  assert.equal((await authorizedRequest(req(),{...guarded,D06_VERIFIER:undefined},principal)).status,403);
+  assert.equal(calls,0);
+ }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
+});
