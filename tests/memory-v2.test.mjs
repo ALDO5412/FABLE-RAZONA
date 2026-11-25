@@ -4,7 +4,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {getPlatformProxy} from 'wrangler';
-import {save,load} from '../.test-build/memory-v2/service.js';
+import {save,load,loadRevision} from '../.test-build/memory-v2/service.js';
 import {authorizedRequest} from '../.test-build/memory-v2/worker.js';
 
 const principal={sub:'verified-sub-001'};
@@ -111,5 +111,21 @@ test('v2: real case identifiers and non-synthetic content cannot be ingested',as
   await assert.rejects(save(env(p),principal,{...command,value:'Texto reservado de expediente real'}),/INVALID_COMMAND/);
   const ops=await p.env.DB.prepare('SELECT COUNT(*) AS n FROM operations').first();
   assert.equal(ops.n,0);
+ }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
+});
+
+test('encrypted immutable revisions recover exact prior values and deny other principals',async()=>{
+ const path=await mkdtemp(join(tmpdir(),'fable-v2-history-'));let p;
+ try{
+  p=await proxy(path);await seed(p.env.DB);
+  await save(env(p),principal,command);
+  await save(env(p),principal,{...command,operation_id:'TEST-OP-000099',expected_revision:1,value:'synthetic:second revision'});
+  const old=await loadRevision(env(p),principal,command.case_id,command.state_id,1);
+  assert.equal(old.value,command.value);
+  assert.equal((await load(env(p),principal,command.case_id,command.state_id)).value,'synthetic:second revision');
+  const rows=await p.env.DB.prepare('SELECT payload_json FROM operations').all();
+  assert.equal(rows.results.length,2);
+  for(const row of rows.results){assert.match(row.payload_json,/^v1:/);assert.ok(!row.payload_json.includes('synthetic:'));}
+  await assert.rejects(loadRevision(env(p),second,command.case_id,command.state_id,1),/ACCESS_DENIED/);
  }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
 });

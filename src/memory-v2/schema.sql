@@ -26,9 +26,11 @@ CREATE TABLE operations(
  principal_sub TEXT NOT NULL,
  expected_revision INTEGER NOT NULL,
  revision INTEGER NOT NULL,
+ payload_json TEXT NOT NULL,
  payload_sha256 TEXT NOT NULL,
  receipt_mac TEXT NOT NULL,
- created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+ created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+ UNIQUE(case_id,state_id,revision)
 );
 CREATE TABLE audit(
  audit_id TEXT PRIMARY KEY,
