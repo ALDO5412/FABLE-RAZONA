@@ -171,3 +171,5 @@ function parseEmbedding(value:string):{model:string;vector:number[]}|null{
   cosine(x.vector,x.vector);return x;
  }catch{throw new MemoryFault('INVALID_EMBEDDING',400)}
 }
+
+export async function authorizeEmbedding(env:Env,p:Principal,caseId:string){const db=configured(env);scope(p,caseId,'TEST-CONTEXT');await grant(db,p,caseId);}
