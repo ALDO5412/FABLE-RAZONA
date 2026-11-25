@@ -79,3 +79,26 @@ test('canonical audit compatibility projection preserves historical field contra
   await assert.rejects(b.env.DB.prepare("UPDATE audit SET metadata_json='{}'").run(),/IMMUTABLE_AUDIT/);
  }finally{if(a)await a.dispose();if(b)await b.dispose();await rm(root,{recursive:true,force:true})}
 });
+
+test('historical triggers and canonical atomic audit agree on insert update and rejected stale write',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'fable-trigger-parity-'));let a,b;
+ try{
+  a=await open(join(root,'old'));b=await open(join(root,'new'));
+  for(const [x,file] of [[a,'migrations/0001_initial.sql'],[a,'migrations/0002_synthetic_audit_triggers.sql'],[b,'src/memory-v2/schema.sql']]){
+   const sql=(await readFile(file,'utf8')).split('\n').filter(x=>!x.trimStart().startsWith('--')).join('\n');
+   const statements=file.includes('0002_')?sql.split(/END;\s*/).filter(x=>x.trim()).map(x=>x+'END;'):sql.split(/;\s*\n/).map(x=>x.trim()).filter(Boolean);
+   for(const statement of statements)await x.env.DB.prepare(statement.replace(/;$/,'')).run();
+  }
+  for(const x of [a,b])await x.env.DB.prepare("INSERT INTO cases(case_id,status) VALUES(?,'synthetic')").bind(caseId).run();
+  await b.env.DB.prepare('INSERT INTO grants(case_id,principal_sub) VALUES(?,?)').bind(caseId,p.sub).run();
+  for(const [n,v] of ['synthetic:first','synthetic:second'].entries()){
+   assert.equal((await post(a,v,n)).status,200);
+   await save(env(b),p,{case_id:caseId,state_id:stateId,operation_id:'TEST-OP-TRIGGER-000'+n,expected_revision:n,value:v});
+  }
+  assert.equal((await post(a,'synthetic:stale',0)).status,409);
+  await assert.rejects(save(env(b),p,{case_id:caseId,state_id:stateId,operation_id:'TEST-OP-TRIGGER-STALE',expected_revision:0,value:'synthetic:stale'}),/REVISION_CONFLICT/);
+  const old=(await a.env.DB.prepare('SELECT action,result,metadata_json FROM audit_events').all()).results.map(r=>({action:r.action,result:r.result, ...JSON.parse(r.metadata_json)})).sort((a,b)=>a.version-b.version);
+  const next=(await b.env.DB.prepare("SELECT outcome,metadata_json FROM audit WHERE action='WRITE'").all()).results.map(r=>{const m=JSON.parse(r.metadata_json);return {action:m.legacy_action,result:r.outcome==='OK'?'SUCCESS':r.outcome,state_id:m.state_id,version:m.version}}).sort((a,b)=>a.version-b.version);
+  assert.equal(old.length,2);assert.deepEqual(next,old);
+ }finally{if(a)await a.dispose();if(b)await b.dispose();await rm(root,{recursive:true,force:true})}
+});

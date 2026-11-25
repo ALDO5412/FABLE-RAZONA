@@ -90,8 +90,8 @@ export async function save(env:Env,p:Principal,cmd:SaveCommand):Promise<{receipt
   change,
   db.prepare('INSERT INTO operations(operation_id,case_id,state_id,principal_sub,expected_revision,revision,payload_json,payload_sha256,receipt_mac) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1')
    .bind(cmd.operation_id,cmd.case_id,cmd.state_id,p.sub,cmd.expected_revision,next,encrypted,hash,receipt.mac),
-  db.prepare("INSERT INTO audit(audit_id,operation_id,case_id,principal_sub,action,outcome) SELECT ?,?,?,?,'WRITE','OK' WHERE changes()=1")
-   .bind(crypto.randomUUID(),cmd.operation_id,cmd.case_id,p.sub)
+  db.prepare("INSERT INTO audit(audit_id,operation_id,case_id,principal_sub,action,outcome,metadata_json) SELECT ?,?,?,?,'WRITE','OK',? WHERE changes()=1")
+   .bind(crypto.randomUUID(),cmd.operation_id,cmd.case_id,p.sub,JSON.stringify({state_id:cmd.state_id,version:next,legacy_action:next===1?'SYNTHETIC_STATE_INSERT':'SYNTHETIC_STATE_UPDATE'}))
  ]);
  if(result.length!==3||result.some(r=>!r.success||r.meta.changes!==1))throw new MemoryFault('REVISION_CONFLICT');
  const row=await db.prepare('SELECT revision,payload_json,payload_sha256,receipt_mac FROM heads WHERE case_id=? AND state_id=?').bind(cmd.case_id,cmd.state_id).first<any>();
