@@ -4,7 +4,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {getPlatformProxy} from 'wrangler';
-import {save,load,loadRevision,recoverContext} from '../.test-build/memory-v2/service.js';
+import {save,load,loadRevision,recoverContext,searchSemantic,cosine} from '../.test-build/memory-v2/service.js';
 import {authorizedRequest} from '../.test-build/memory-v2/worker.js';
 
 const principal={sub:'verified-sub-001'};
@@ -159,4 +159,18 @@ test('unified context restores three memory categories from one encrypted histor
   for(const view of ['memory_semantic','memory_episodic','memory_operational'])assert.equal((await b.env.DB.prepare('SELECT count(*) AS n FROM '+view).first()).n,1);
   await assert.rejects(recoverContext(env(b),second,command.case_id),/ACCESS_DENIED/);
  }finally{if(a)await a.dispose();if(b)await b.dispose();await rm(path,{recursive:true,force:true})}
+});
+
+test('semantic vectors share encrypted revisions, exact similarity and ACL',async()=>{
+ const path=await mkdtemp(join(tmpdir(),'fable-semantic-'));let p;
+ try{
+  p=await proxy(path);await seed(p.env.DB);
+  for(const [i,vector] of [[1,0],[0,1],[-1,0]].entries())await save(env(p),principal,{...command,state_id:'TEST-SEM-000'+i,operation_id:'TEST-OP-SEMANTIC-000'+i,value:'synthetic:embedding:'+JSON.stringify({model:'fixture-v1',vector})});
+  const hits=await searchSemantic(env(p),principal,command.case_id,[1,0],'fixture-v1');
+  assert.deepEqual(hits.map(x=>x.score),[1,0,-1]);
+  assert.equal((await searchSemantic(env(p),principal,command.case_id,[1,0],'other')).length,0);
+  await assert.rejects(searchSemantic(env(p),second,command.case_id,[1,0],'fixture-v1'),/ACCESS_DENIED/);
+  assert.throws(()=>cosine([0,0],[1,0]),/INVALID_EMBEDDING/);
+  assert.equal((await p.env.DB.prepare("SELECT count(*) AS n FROM operations WHERE payload_json LIKE 'v1:%'").first()).n,3);
+ }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
 });

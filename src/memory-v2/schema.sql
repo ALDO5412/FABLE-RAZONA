@@ -50,3 +50,5 @@ CREATE TRIGGER no_audit_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT,'
 CREATE VIEW memory_semantic AS SELECT case_id,state_id,revision,operation_id FROM heads WHERE state_id GLOB 'TEST-SEM-*';
 CREATE VIEW memory_episodic AS SELECT case_id,state_id,revision,operation_id FROM heads WHERE state_id GLOB 'TEST-EPI-*';
 CREATE VIEW memory_operational AS SELECT case_id,state_id,revision,operation_id FROM heads WHERE state_id NOT GLOB 'TEST-SEM-*' AND state_id NOT GLOB 'TEST-EPI-*';
+
+CREATE INDEX semantic_case_lookup ON heads(case_id,state_id) WHERE state_id GLOB 'TEST-SEM-*';

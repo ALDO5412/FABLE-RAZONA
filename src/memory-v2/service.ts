@@ -66,7 +66,7 @@ async function openRevision(env:Env,payload:string,r:Receipt):Promise<string>{
 
 export async function save(env:Env,p:Principal,cmd:SaveCommand):Promise<{receipt:Receipt;replayed:boolean}>{
  const db=configured(env);scope(p,cmd.case_id,cmd.state_id);
- if(!valid(cmd.operation_id,/^TEST-OP-[A-Z0-9-]{5,60}$/)||!valid(cmd.value,/^synthetic:[a-zA-Z0-9 _.-]{1,100}$/)
+ if(!valid(cmd.operation_id,/^TEST-OP-[A-Z0-9-]{5,60}$/)||!(valid(cmd.value,/^synthetic:[a-zA-Z0-9 _.-]{1,100}$/)||(typeof cmd.value==='string'&&cmd.value.length<=32768&&memoryKind(cmd.state_id)==='semantic'&&parseEmbedding(cmd.value)!==null))
   ||!Number.isSafeInteger(cmd.expected_revision)||cmd.expected_revision<0||cmd.expected_revision>1000000)throw new MemoryFault('INVALID_COMMAND',400);
  await grant(db,p,cmd.case_id);
  const payload=JSON.stringify(cmd.value),hash=await digest(payload);
@@ -140,4 +140,34 @@ export async function recoverContext(env:Env,p:Principal,caseId:string):Promise<
   result.push({kind:memoryKind(row.state_id),...record});
  }
  return result;
+}
+
+/** Exact cosine retrieval over encrypted canonical semantic records. No secondary vector store. */
+export function cosine(a:number[],b:number[]):number{
+ if(a.length!==b.length||a.length<2||a.length>1024||[...a,...b].some(x=>!Number.isFinite(x)||Math.abs(x)>1e6))throw new MemoryFault('INVALID_EMBEDDING',400);
+ const aa=Math.hypot(...a),bb=Math.hypot(...b);
+ if(!aa||!bb)throw new MemoryFault('INVALID_EMBEDDING',400);
+ return a.reduce((sum,x,i)=>sum+(x/aa)*(b[i]/bb),0);
+}
+export async function searchSemantic(env:Env,p:Principal,caseId:string,query:number[],model:string,limit=10){
+ const db=configured(env);scope(p,caseId,'TEST-CONTEXT');await grant(db,p,caseId);
+ cosine(query,query);
+ if(!/^[a-zA-Z0-9.-]{1,40}$/.test(model)||!Number.isSafeInteger(limit)||limit<1||limit>100)throw new MemoryFault('INVALID_QUERY',400);
+ const rows=await db.prepare("SELECT state_id,revision FROM heads WHERE case_id=? AND state_id GLOB 'TEST-SEM-*' ORDER BY state_id LIMIT 101").bind(caseId).all<{state_id:string;revision:number}>();
+ if(!rows.success||rows.results.length>100)throw new MemoryFault('CONTEXT_LIMIT',503);
+ const results=[];
+ for(const row of rows.results){
+  const record=await loadRevision(env,p,caseId,row.state_id,row.revision);
+  const parsed=parseEmbedding(record.value);
+  if(parsed&&parsed.model===model&&parsed.vector.length===query.length)results.push({...record,score:cosine(query,parsed.vector)});
+ }
+ return results.sort((a,b)=>b.score-a.score||a.receipt.state_id.localeCompare(b.receipt.state_id)).slice(0,limit);
+}
+function parseEmbedding(value:string):{model:string;vector:number[]}|null{
+ if(!value.startsWith('synthetic:embedding:'))return null;
+ try{
+  const x=JSON.parse(value.slice('synthetic:embedding:'.length));
+  if(!x||typeof x.model!=='string'||! /^[a-zA-Z0-9.-]{1,40}$/.test(x.model)||!Array.isArray(x.vector)||x.vector.some((v:unknown)=>typeof v!=='number'))throw Error();
+  cosine(x.vector,x.vector);return x;
+ }catch{throw new MemoryFault('INVALID_EMBEDDING',400)}
 }
