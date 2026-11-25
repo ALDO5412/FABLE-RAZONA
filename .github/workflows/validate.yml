@@ -28,3 +28,18 @@ jobs:
         run: openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/fable-test-key.pem -out /tmp/fable-test-cert.pem -days 1 -subj '/CN=localhost'
       - name: Check actual browser form submissions
         run: node tests/browser/drive-forms.mjs
+
+  embedding-live:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'architecture/fable-adaptive-intelligence-v1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Real Workers AI inference (synthetic only, no deployment)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: '3543787b81dd7a1931a127706f3b1848'
+        run: node scripts/verify-live-embeddings.mjs
