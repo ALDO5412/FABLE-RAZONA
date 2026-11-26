@@ -38,7 +38,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Real Workers AI inference (synthetic only, no deployment)
+      - run: npm ci --no-audit --no-fund
+      - run: npx tsc --noEmit false --outDir .test-build
+      - name: Real Workers AI inference and local canonical persistence (synthetic only, no deployment)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: '3543787b81dd7a1931a127706f3b1848'
