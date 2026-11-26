@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash,createHmac,createCipheriv,hkdfSync} from 'node:crypto';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {getPlatformProxy} from 'wrangler';
 import {syntheticMemory} from '../.test-build/synthetic-memory.js';
-import {save,load,loadRevision} from '../.test-build/memory-v2/service.js';
+import {save,load,loadRevision,searchSemantic} from '../.test-build/memory-v2/service.js';
 const caseId='TEST-CASE-PARITY',stateId='TEST-STATE-PARITY',p={sub:'parity-owner'};
 const open=path=>getPlatformProxy({configPath:'tests/fixtures/wrangler.memory-v2.toml',persist:{path},remoteBindings:false});
 const env=x=>({DB:x.env.DB,RECEIPT_SECRET:'SYNTHETIC_PARITY_SECRET_0000000000000000',MEMORY_V2_TEST_ONLY:'true'});
@@ -101,4 +102,66 @@ test('historical triggers and canonical atomic audit agree on insert update and 
   const next=(await b.env.DB.prepare("SELECT outcome,metadata_json FROM audit WHERE action='WRITE'").all()).results.map(r=>{const m=JSON.parse(r.metadata_json);return {action:m.legacy_action,result:r.outcome==='OK'?'SUCCESS':r.outcome,state_id:m.state_id,version:m.version}}).sort((a,b)=>a.version-b.version);
   assert.equal(old.length,2);assert.deepEqual(next,old);
  }finally{if(a)await a.dispose();if(b)await b.dispose();await rm(root,{recursive:true,force:true})}
+});
+
+const fixtureHash=value=>createHash('sha256').update(value).digest('hex');
+const fixtureSecret='SYNTHETIC_PARITY_SECRET_0000000000000000';
+// Independent reproduction of the pre-P0 schema-2 receipt and v1 ciphertext format.
+// No application legacy engine, no migration, no rewrite of existing records.
+function baselineFixture(state_id,operation_id,value,encryptedValue=value){
+ const receipt={schema:2,case_id:caseId,state_id,operation_id,actor_sub:p.sub,expected_revision:0,revision:1,payload_sha256:fixtureHash(JSON.stringify(value))};
+ const canonical=JSON.stringify([receipt.schema,receipt.case_id,receipt.state_id,receipt.operation_id,receipt.actor_sub,receipt.expected_revision,receipt.revision,receipt.payload_sha256]);
+ receipt.mac=createHmac('sha256',fixtureSecret).update(canonical).digest('hex');
+ const key=hkdfSync('sha256',Buffer.from(fixtureSecret),Buffer.from('FABLE-MEMORY-V2'),Buffer.from('revision-encryption-v1'),32);
+ const iv=Buffer.alloc(12,1),cipher=createCipheriv('aes-256-gcm',Buffer.from(key),iv);
+ cipher.setAAD(Buffer.from(canonical));
+ const bytes=Buffer.concat([cipher.update(JSON.stringify(encryptedValue),'utf8'),cipher.final(),cipher.getAuthTag()]);
+ return {receipt,encrypted:'v1:'+iv.toString('hex')+':'+bytes.toString('hex')};
+}
+async function insertBaseline(db,{receipt:r,encrypted}){
+ await db.prepare('INSERT INTO operations(operation_id,case_id,state_id,principal_sub,expected_revision,revision,payload_json,payload_sha256,receipt_mac) VALUES(?,?,?,?,?,?,?,?,?)')
+  .bind(r.operation_id,r.case_id,r.state_id,r.actor_sub,r.expected_revision,r.revision,encrypted,r.payload_sha256,r.mac).run();
+ await db.prepare('INSERT INTO heads(case_id,state_id,revision,payload_json,payload_sha256,operation_id,receipt_mac) VALUES(?,?,?,?,?,?,?)')
+  .bind(r.case_id,r.state_id,r.revision,encrypted,r.payload_sha256,r.operation_id,r.mac).run();
+}
+async function seedProvenanceParity(db){
+ const sql=(await readFile('src/memory-v2/schema.sql','utf8')).split('\n').filter(x=>!x.trimStart().startsWith('--')).join('\n');
+ for(const statement of sql.split(/;\s*\n/).map(x=>x.trim()).filter(Boolean))await db.prepare(statement.replace(/;$/,'')).run();
+ await db.prepare("INSERT INTO cases(case_id,status) VALUES(?,'synthetic')").bind(caseId).run();
+ await db.prepare('INSERT INTO grants(case_id,principal_sub) VALUES(?,?)').bind(caseId,p.sub).run();
+}
+test('PROV-04: independent pre-P0 receipt/ciphertext fixture survives read, search and exact replay without rewriting; legacy claims remain unattested',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'fable-provenance-legacy-'));let b;
+ try{
+  b=await open(root);await seedProvenanceParity(b.env.DB);
+  const raw='synthetic:embedding:'+JSON.stringify({model:'fixture-v1',vector:[1,0],payload_version:1,provenance:{provenance_type:'PROVIDER_OBSERVED'}});
+  const fixture=baselineFixture('TEST-SEM-OLD1','TEST-OP-BASELINE-001',raw);
+  await insertBaseline(b.env.DB,fixture);
+  const old=await loadRevision(env(b),p,caseId,fixture.receipt.state_id,1);
+  assert.equal(old.value,raw);assert.deepEqual(old.receipt,fixture.receipt);assert.equal(old.provenance_type,'LEGACY_UNATTESTED');
+  assert.deepEqual(await load(env(b),p,caseId,fixture.receipt.state_id),old);
+  const replay=await save(env(b),p,{case_id:caseId,state_id:fixture.receipt.state_id,operation_id:fixture.receipt.operation_id,expected_revision:0,value:raw});
+  assert.equal(replay.replayed,true);assert.deepEqual(replay.receipt,fixture.receipt);
+  const hits=await searchSemantic(env(b),p,caseId,[1,0],'fixture-v1');
+  assert.equal(hits.length,1);assert.equal(hits[0].provenance_type,'LEGACY_UNATTESTED');
+  assert.equal((await searchSemantic(env(b),p,caseId,[1,0],'fixture-v1',10,'PROVIDER_OBSERVED')).length,0);
+  const row=await b.env.DB.prepare('SELECT payload_json,receipt_mac FROM operations WHERE operation_id=?').bind(fixture.receipt.operation_id).first();
+  assert.equal(row.payload_json,fixture.encrypted);assert.equal(row.receipt_mac,fixture.receipt.mac);
+  assert.equal((await b.env.DB.prepare('SELECT count(*) AS n FROM operations').first()).n,1);
+ }finally{if(b)await b.dispose();await rm(root,{recursive:true,force:true})}
+});
+test('PROV-02: altered versioned provenance fails the original payload hash even with valid AEAD encoding',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'fable-provenance-tamper-'));let b;
+ try{
+  b=await open(root);await seedProvenanceParity(b.env.DB);
+  const source={case_id:caseId,state_id:'TEST-SEM-VALID1',operation_id:'TEST-OP-PROV-VALID1',expected_revision:0,value:'synthetic:embedding:'+JSON.stringify({model:'fixture-v1',vector:[1,0]})};
+  await save(env(b),p,source);
+  const valid=await load(env(b),p,caseId,source.state_id);
+  const payload=JSON.parse(valid.value.slice('synthetic:embedding:'.length));
+  const altered='synthetic:embedding:'+JSON.stringify({...payload,provenance:{...payload.provenance,input_sha256:'f'.repeat(64)}});
+  const fixture=baselineFixture('TEST-SEM-TAMP1','TEST-OP-PROV-TAMP1',valid.value,altered);
+  await insertBaseline(b.env.DB,fixture);
+  await assert.rejects(loadRevision(env(b),p,caseId,fixture.receipt.state_id,1),/MEMORY_INTEGRITY_FAILED/);
+  await assert.rejects(load(env(b),p,caseId,fixture.receipt.state_id),/MEMORY_INTEGRITY_FAILED/);
+ }finally{if(b)await b.dispose();await rm(root,{recursive:true,force:true})}
 });

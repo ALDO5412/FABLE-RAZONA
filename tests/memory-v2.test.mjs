@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {getPlatformProxy} from 'wrangler';
-import {save,load,loadRevision,recoverContext,searchSemantic,cosine} from '../.test-build/memory-v2/service.js';
+import {save,load,loadRevision,recoverContext,searchSemantic,cosine,saveProviderEmbedding} from '../.test-build/memory-v2/service.js';
 import {authorizedRequest} from '../.test-build/memory-v2/worker.js';
 
 const principal={sub:'verified-sub-001'};
@@ -199,5 +200,84 @@ test('real embedding adapter fails closed without binding and denies access befo
   assert.equal((await authorizedRequest(req(),guarded,second)).status,403);
   assert.equal((await authorizedRequest(req(),{...guarded,D06_VERIFIER:undefined},principal)).status,403);
   assert.equal(calls,0);
+ }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
+});
+
+const provHash=value=>createHash('sha256').update(value).digest('hex');
+const provVector=()=>Array.from({length:384},(_,i)=>i===0?1:0);
+const provModel='bge-small-en-v1.5';
+const provValue=x=>'synthetic:embedding:'+JSON.stringify(x);
+const provBody=value=>JSON.parse(value.slice('synthetic:embedding:'.length));
+const provD06={fetch:async r=>{const x=await r.json();return Response.json({status:'PASS',...Object.fromEntries(Object.entries(x).filter(([k])=>k!=='token'))});}};
+const provRequest=body=>new Request('https://test.invalid/v2/memory',{method:'POST',headers:{'content-type':'application/json','x-fable-verification':'synthetic-token'},body:JSON.stringify(body)});
+test('PROV-01/05/07: external model claims never become provider observations; one canonical write path',async()=>{
+ const path=await mkdtemp(join(tmpdir(),'fable-provenance-external-'));let p;
+ try{
+  p=await proxy(path);await seed(p.env.DB);
+  const vector=provVector(),state_id='TEST-SEM-EXT1',raw=provValue({model:provModel,vector,provenance:{provenance_type:'PROVIDER_OBSERVED'}});
+  const cmd={...command,state_id,value:raw};
+  const saved=await save(env(p),principal,cmd);
+  const record=await load(env(p),principal,command.case_id,state_id);
+  const payload=provBody(record.value);
+  assert.equal(record.provenance_type,'EXTERNAL_UNVERIFIED');
+  assert.equal(payload.provenance.provider_id,null);
+  assert.equal(payload.provenance.input_sha256,provHash(raw));
+  assert.equal(payload.provenance.vector_sha256,provHash(JSON.stringify(vector)));
+  assert.equal((await save(env(p),principal,cmd)).replayed,true);
+  await assert.rejects(save(env(p),principal,{...cmd,value:provValue({model:provModel,vector,extra:'changed'})}),/OPERATION_CONFLICT/);
+  const forged={...payload,provenance:{...payload.provenance,provenance_type:'PROVIDER_OBSERVED',provider_id:'cloudflare-workers-ai',observed_at:new Date().toISOString()}};
+  const attempt={...cmd,operation_id:'TEST-OP-FORGED-001',expected_revision:1,value:provValue(forged)};
+  await assert.rejects(save(env(p),principal,attempt),/UNTRUSTED_PROVENANCE/);
+  const http=await authorizedRequest(provRequest(attempt),{...env(p),D06_VERIFIER:provD06},principal);
+  assert.equal(http.status,400);
+  const rawSearch=await authorizedRequest(provRequest({action:'semantic_search',case_id:command.case_id,model:provModel,vector,limit:10}),{...env(p),D06_VERIFIER:provD06},principal);
+  const hits=await rawSearch.json();assert.equal(hits.query_provenance,'EXTERNAL_UNVERIFIED');
+  assert.equal(hits.records[0].provenance_type,'EXTERNAL_UNVERIFIED');
+  assert.equal((await searchSemantic(env(p),principal,command.case_id,vector,provModel,10,'PROVIDER_OBSERVED')).length,0);
+  assert.equal((await p.env.DB.prepare('SELECT count(*) AS n FROM operations').first()).n,1);
+  assert.deepEqual((await load(env(p),principal,command.case_id,state_id)).receipt,saved.receipt);
+ }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
+});
+test('PROV-03 LOCAL ONLY / PROV-06: explicit host fixture, input/vector binding, replay and trusted search separation',async()=>{
+ const path=await mkdtemp(join(tmpdir(),'fable-provenance-fixture-'));let p;
+ try{
+  p=await proxy(path);await seed(p.env.DB);
+  let calls=0;const vector=provVector();
+  const e={...env(p),D06_VERIFIER:provD06,EMBEDDING_FIXTURE_ONLY:'true',AI:{run:async(model,input)=>{
+   calls++;assert.equal(model,'@cf/baai/bge-small-en-v1.5');assert.deepEqual(input.text,['medical research']);return {data:[vector]};
+  }}};
+  const body={action:'semantic_embed',case_id:command.case_id,state_id:'TEST-SEM-FIX1',operation_id:'TEST-OP-PROV-FIXTURE1',expected_revision:0,text:'synthetic:medical research'};
+  const denied=await authorizedRequest(provRequest(body),e,second);assert.equal(denied.status,403);assert.equal(calls,0);
+  const res=await authorizedRequest(provRequest(body),e,principal);assert.equal(res.status,200);
+  const first=await res.json();
+  const record=await load(e,principal,body.case_id,body.state_id),payload=provBody(record.value);
+  assert.equal(record.provenance_type,'SYNTHETIC_FIXTURE');
+  assert.equal(payload.provenance.provider_id,null);assert.equal(payload.provenance.model_id,provModel);
+  assert.equal(payload.provenance.input_sha256,provHash('medical research'));
+  assert.equal(payload.provenance.vector_sha256,provHash(JSON.stringify(vector)));
+  assert.equal(record.receipt.payload_sha256,provHash(JSON.stringify(record.value)));
+  assert.deepEqual(record.receipt,first.receipt);
+  const replay=await authorizedRequest(provRequest(body),e,principal);assert.equal(replay.status,200);
+  const replayBody=await replay.json();assert.equal(replayBody.replayed,true);assert.deepEqual(replayBody.receipt,first.receipt);assert.equal(calls,1);
+  const conflict=await authorizedRequest(provRequest({...body,text:'synthetic:different'}),e,principal);assert.equal(conflict.status,409);assert.equal(calls,1);
+  await save(e,principal,{...command,state_id:'TEST-SEM-EXT2',operation_id:'TEST-OP-PROV-EXT2',value:provValue({model:provModel,vector})});
+  const search=await authorizedRequest(provRequest({action:'semantic_text_search',case_id:body.case_id,text:body.text,limit:10}),e,principal);
+  assert.equal(search.status,200);const results=await search.json();assert.equal(results.query_provenance,'SYNTHETIC_FIXTURE');
+  assert.deepEqual(results.records.map(x=>x.receipt.state_id),[body.state_id]);
+  assert.equal(results.records[0].provenance_type,'SYNTHETIC_FIXTURE');
+  assert.equal((await p.env.DB.prepare('SELECT count(*) AS n FROM operations').first()).n,2);
+ }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
+});
+test('PROV-08: missing, failed and malformed provider cannot create fallback records',async()=>{
+ const path=await mkdtemp(join(tmpdir(),'fable-provenance-failure-'));let p;
+ try{
+  p=await proxy(path);await seed(p.env.DB);
+  const cmd={case_id:command.case_id,state_id:'TEST-SEM-FAIL1',operation_id:'TEST-OP-PROV-FAIL1',expected_revision:0};
+  await assert.rejects(saveProviderEmbedding(env(p),principal,cmd,'synthetic:medical research'),/EMBEDDING_PROVIDER_UNAVAILABLE/);
+  await assert.rejects(saveProviderEmbedding({...env(p),EMBEDDING_FIXTURE_ONLY:'true',AI:{run:async()=>{throw Error('fixture failure');}}},principal,cmd,'synthetic:medical research'),/EMBEDDING_PROVIDER_UNAVAILABLE/);
+  await assert.rejects(saveProviderEmbedding({...env(p),EMBEDDING_FIXTURE_ONLY:'true',AI:{run:async()=>({data:[[1,0]]})}},principal,cmd,'synthetic:medical research'),/INVALID_PROVIDER_RESPONSE/);
+  let calls=0;await assert.rejects(saveProviderEmbedding({...env(p),EMBEDDING_FIXTURE_ONLY:'true',AI:{run:async()=>{calls++;throw Error('must not call');}}},second,cmd,'synthetic:medical research'),/ACCESS_DENIED/);
+  assert.equal(calls,0);
+  for(const table of ['heads','operations','audit'])assert.equal((await p.env.DB.prepare('SELECT count(*) AS n FROM '+table).first()).n,0);
  }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
 });

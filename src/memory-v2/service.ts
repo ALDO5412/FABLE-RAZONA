@@ -1,4 +1,5 @@
 // FABLE Memory V2. Single canonical synthetic-only persistence service.
+import {embeddingInput,embeddingSource,observeEmbedding,EMBEDDING_MODEL,type EmbeddingEnv,type EmbeddingProvenanceV1,type ProvenanceType} from './embeddings.js';
 export interface Env { DB?: D1Database; RECEIPT_SECRET?:string; MEMORY_V2_TEST_ONLY?:string }
 export interface Principal { sub:string }
 export type MemoryKind='semantic'|'episodic'|'operational';
@@ -64,19 +65,65 @@ async function openRevision(env:Env,payload:string,r:Receipt):Promise<string>{
  }catch{throw new MemoryFault('MEMORY_INTEGRITY_FAILED');}
 }
 
-export async function save(env:Env,p:Principal,cmd:SaveCommand):Promise<{receipt:Receipt;replayed:boolean}>{
+type WriteIdentity=Omit<SaveCommand,'value'>;
+type WriteResult={receipt:Receipt;replayed:boolean};
+type MemoryRecord={value:string;receipt:Receipt;provenance_type?:ProvenanceType};
+const EMBEDDING_PREFIX='synthetic:embedding:';
+const MAX_EXTERNAL_VALUE=32768;
+const MAX_VERSIONED_VALUE=MAX_EXTERNAL_VALUE+2048;
+
+async function authorizeWrite(env:Env,p:Principal,cmd:WriteIdentity):Promise<D1Database>{
  const db=configured(env);scope(p,cmd.case_id,cmd.state_id);
- if(!valid(cmd.operation_id,/^TEST-OP-[A-Z0-9-]{5,60}$/)||!(typeof cmd.value==='string'&&(/^synthetic:[a-zA-Z0-9 _.-]{1,100}$/.test(cmd.value)||(typeof cmd.value==='string'&&cmd.value.length<=32768&&memoryKind(cmd.state_id)==='semantic'&&parseEmbedding(cmd.value)!==null)))
-  ||!Number.isSafeInteger(cmd.expected_revision)||cmd.expected_revision<0||cmd.expected_revision>1000000)throw new MemoryFault('INVALID_COMMAND',400);
+ if(!valid(cmd.operation_id,/^TEST-OP-[A-Z0-9-]{5,60}$/)||!Number.isSafeInteger(cmd.expected_revision)||cmd.expected_revision<0||cmd.expected_revision>1000000)throw new MemoryFault('INVALID_COMMAND',400);
  await grant(db,p,cmd.case_id);
- const payload=JSON.stringify(cmd.value),hash=await digest(payload);
+ return db;
+}
+async function findReplay(db:D1Database,env:Env,p:Principal,cmd:WriteIdentity,matches:(value:string)=>Promise<boolean>):Promise<WriteResult|null>{
  const already=await db.prepare('SELECT * FROM operations WHERE operation_id=?').bind(cmd.operation_id).first<any>();
- if(already){
-  const receipt=fromRow(already);await verified(env,receipt);
-  if(receipt.actor_sub!==p.sub||receipt.case_id!==cmd.case_id||receipt.state_id!==cmd.state_id
-    ||receipt.expected_revision!==cmd.expected_revision||receipt.payload_sha256!==hash)throw new MemoryFault('OPERATION_CONFLICT');
-  return {receipt,replayed:true};
- }
+ if(!already)return null;
+ const receipt=fromRow(already);await verified(env,receipt);
+ if(receipt.actor_sub!==p.sub||receipt.case_id!==cmd.case_id||receipt.state_id!==cmd.state_id||receipt.expected_revision!==cmd.expected_revision)throw new MemoryFault('OPERATION_CONFLICT');
+ const stored=await openRevision(env,already.payload_json,receipt);
+ if(!await matches(stored))throw new MemoryFault('OPERATION_CONFLICT');
+ return {receipt,replayed:true};
+}
+// Generic writes cannot assert provider or fixture provenance. Preserve exact legacy replay.
+export async function save(env:Env,p:Principal,cmd:SaveCommand):Promise<WriteResult>{
+ const db=await authorizeWrite(env,p,cmd);
+ if(typeof cmd.value!=='string'||cmd.value.length>MAX_EXTERNAL_VALUE)throw new MemoryFault('INVALID_COMMAND',400);
+ if(/^synthetic:[a-zA-Z0-9 _.-]{1,100}$/.test(cmd.value))return persist(db,env,p,cmd,async value=>value===cmd.value);
+ if(memoryKind(cmd.state_id)!=='semantic')throw new MemoryFault('INVALID_COMMAND',400);
+ const parsed=parseEmbedding(cmd.value);
+ if(!parsed||parsed.provenance!==null)throw new MemoryFault('UNTRUSTED_PROVENANCE',400);
+ const raw=cmd.value;
+ const value=serializeEmbedding(parsed.model,parsed.vector,{
+  provenance_version:1,provenance_type:'EXTERNAL_UNVERIFIED',provider_id:null,model_id:parsed.model,model_version:null,
+  input_sha256:await digest(raw),vector_sha256:await digest(JSON.stringify(parsed.vector)),request_id:null,observed_at:null
+ });
+ return persist(db,env,p,{...cmd,value},async stored=>stored===raw||stored===value);
+}
+// Only this server-owned path may persist a host-observed provider/fixture result.
+export async function saveProviderEmbedding(env:Env&EmbeddingEnv,p:Principal,cmd:WriteIdentity,text:string):Promise<WriteResult>{
+ const db=await authorizeWrite(env,p,cmd);
+ if(memoryKind(cmd.state_id)!=='semantic')throw new MemoryFault('INVALID_COMMAND',400);
+ const inputHash=await digest(embeddingInput(text)),source=embeddingSource(env);
+ const matches=async(value:string)=>{
+  const parsed=await readEmbedding(value),prov=parsed?.provenance;
+  return !!prov&&parsed?.model===EMBEDDING_MODEL&&prov.provenance_type===source&&prov.input_sha256===inputHash;
+ };
+ const replay=await findReplay(db,env,p,cmd,matches);
+ if(replay)return replay;
+ const observed=await observeEmbedding(env,text);
+ const value=serializeEmbedding(observed.model,observed.vector,observed.provenance);
+ // Recheck the case grant after the external call, before any write.
+ await grant(db,p,cmd.case_id);
+ return persist(db,env,p,{...cmd,value},matches);
+}
+async function persist(db:D1Database,env:Env,p:Principal,cmd:SaveCommand,matches:(value:string)=>Promise<boolean>):Promise<WriteResult>{
+ if(cmd.value.length>MAX_VERSIONED_VALUE)throw new MemoryFault('INVALID_COMMAND',400);
+ const payload=JSON.stringify(cmd.value),hash=await digest(payload);
+ const replay=await findReplay(db,env,p,cmd,matches);
+ if(replay)return replay;
  const next=cmd.expected_revision+1;
  const unsigned:Omit<Receipt,'mac'>={schema:2,case_id:cmd.case_id,state_id:cmd.state_id,operation_id:cmd.operation_id,actor_sub:p.sub,expected_revision:cmd.expected_revision,revision:next,payload_sha256:hash};
  const receipt={...unsigned,mac:await mac(env.RECEIPT_SECRET!,unsigned)};
@@ -103,7 +150,7 @@ export async function save(env:Env,p:Principal,cmd:SaveCommand):Promise<{receipt
  if(row.revision===next&&(row.payload_json!==encrypted||row.payload_sha256!==hash||row.receipt_mac!==receipt.mac))throw new MemoryFault('READBACK_FAILED',503);
  return {receipt,replayed:false};
 }
-export async function load(env:Env,p:Principal,caseId:string,stateId:string):Promise<{value:string;receipt:Receipt}>{
+export async function load(env:Env,p:Principal,caseId:string,stateId:string):Promise<MemoryRecord>{
  const db=configured(env);scope(p,caseId,stateId);await grant(db,p,caseId);
  const row=await db.prepare('SELECT * FROM heads WHERE case_id=? AND state_id=?').bind(caseId,stateId).first<any>();
  if(!row)throw new MemoryFault('NOT_FOUND',404);
@@ -112,29 +159,31 @@ export async function load(env:Env,p:Principal,caseId:string,stateId:string):Pro
  const receipt=fromRow(op);await verified(env,receipt);
  if(row.revision!==receipt.revision||row.payload_sha256!==receipt.payload_sha256||row.receipt_mac!==receipt.mac||row.payload_json!==op.payload_json)throw new MemoryFault('MEMORY_INTEGRITY_FAILED');
  const value=await openRevision(env,row.payload_json,receipt);
+ const provenance=await provenanceOf(value);
  const logged=await db.prepare("INSERT INTO audit(audit_id,operation_id,case_id,principal_sub,action,outcome) VALUES(?,?,?,?,'READ','OK')")
   .bind(crypto.randomUUID(),row.operation_id,caseId,p.sub).run();
  if(!logged.success||logged.meta.changes!==1)throw new MemoryFault('AUDIT_FAILED',503);
- return {value,receipt};
+ return {value,receipt,...provenance};
 }
 
-export async function loadRevision(env:Env,p:Principal,caseId:string,stateId:string,revision:number):Promise<{value:string;receipt:Receipt}>{
+export async function loadRevision(env:Env,p:Principal,caseId:string,stateId:string,revision:number):Promise<MemoryRecord>{
  const db=configured(env);scope(p,caseId,stateId);await grant(db,p,caseId);
  if(!Number.isSafeInteger(revision)||revision<1)throw new MemoryFault('INVALID_REVISION',400);
  const op=await db.prepare('SELECT * FROM operations WHERE case_id=? AND state_id=? AND revision=?').bind(caseId,stateId,revision).first<any>();
  if(!op)throw new MemoryFault('NOT_FOUND',404);
  const receipt=fromRow(op);await verified(env,receipt);
  const value=await openRevision(env,op.payload_json,receipt);
+ const provenance=await provenanceOf(value);
  const logged=await db.prepare("INSERT INTO audit(audit_id,operation_id,case_id,principal_sub,action,outcome) VALUES(?,?,?,?,'READ','OK')").bind(crypto.randomUUID(),receipt.operation_id,caseId,p.sub).run();
  if(!logged.success||logged.meta.changes!==1)throw new MemoryFault('AUDIT_FAILED',503);
- return {value,receipt};
+ return {value,receipt,...provenance};
 }
 
-export async function recoverContext(env:Env,p:Principal,caseId:string):Promise<{kind:MemoryKind;value:string;receipt:Receipt}[]>{
+export async function recoverContext(env:Env,p:Principal,caseId:string):Promise<(MemoryRecord&{kind:MemoryKind})[]>{
  const db=configured(env);scope(p,caseId,'TEST-CONTEXT');await grant(db,p,caseId);
  const rows=await db.prepare('SELECT state_id,revision FROM heads WHERE case_id=? ORDER BY state_id LIMIT 101').bind(caseId).all<{state_id:string;revision:number}>();
  if(!rows.success||rows.results.length>100)throw new MemoryFault('CONTEXT_LIMIT',503);
- const result:{kind:MemoryKind;value:string;receipt:Receipt}[]=[];
+ const result:(MemoryRecord&{kind:MemoryKind})[]=[];
  for(const row of rows.results){
   const record=await loadRevision(env,p,caseId,row.state_id,row.revision);
   result.push({kind:memoryKind(row.state_id),...record});
@@ -149,7 +198,7 @@ export function cosine(a:number[],b:number[]):number{
  if(!aa||!bb)throw new MemoryFault('INVALID_EMBEDDING',400);
  return a.reduce((sum,x,i)=>sum+(x/aa)*(b[i]/bb),0);
 }
-export async function searchSemantic(env:Env,p:Principal,caseId:string,query:number[],model:string,limit=10){
+export async function searchSemantic(env:Env,p:Principal,caseId:string,query:number[],model:string,limit=10,requiredProvenance?:ProvenanceType){
  const db=configured(env);scope(p,caseId,'TEST-CONTEXT');await grant(db,p,caseId);
  cosine(query,query);
  if(!/^[a-zA-Z0-9.-]{1,40}$/.test(model)||!Number.isSafeInteger(limit)||limit<1||limit>100)throw new MemoryFault('INVALID_QUERY',400);
@@ -159,17 +208,60 @@ export async function searchSemantic(env:Env,p:Principal,caseId:string,query:num
  for(const row of rows.results){
   const record=await loadRevision(env,p,caseId,row.state_id,row.revision);
   const parsed=parseEmbedding(record.value);
-  if(parsed&&parsed.model===model&&parsed.vector.length===query.length)results.push({...record,score:cosine(query,parsed.vector)});
+  if(parsed&&parsed.model===model&&parsed.vector.length===query.length&&(!requiredProvenance||record.provenance_type===requiredProvenance))results.push({...record,score:cosine(query,parsed.vector)});
  }
  return results.sort((a,b)=>b.score-a.score||a.receipt.state_id.localeCompare(b.receipt.state_id)).slice(0,limit);
 }
-function parseEmbedding(value:string):{model:string;vector:number[]}|null{
- if(!value.startsWith('synthetic:embedding:'))return null;
+type ParsedEmbedding={model:string;vector:number[];provenance:EmbeddingProvenanceV1|null};
+function exactKeys(value:any,keys:string):boolean{
+ return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===keys;
+}
+function validVector(model:unknown,vector:unknown):vector is number[]{
+ return typeof model==='string'&&/^[a-zA-Z0-9.-]{1,40}$/.test(model)&&Array.isArray(vector)&&vector.every(v=>typeof v==='number');
+}
+function serializeEmbedding(model:string,vector:number[],p:EmbeddingProvenanceV1):string{
+ // No top-level model/vector: a pre-P0 writer could never have accepted this envelope.
+ // Fixed field order; canonical receipt and encryption remain byte-for-byte unchanged.
+ return EMBEDDING_PREFIX+JSON.stringify({payload_version:1,kind:'semantic_embedding',embedding:{model,vector},provenance:{
+  provenance_version:p.provenance_version,provenance_type:p.provenance_type,provider_id:p.provider_id,model_id:p.model_id,
+  model_version:p.model_version,input_sha256:p.input_sha256,vector_sha256:p.vector_sha256,request_id:p.request_id,observed_at:p.observed_at
+ }});
+}
+function parseEmbedding(value:string):ParsedEmbedding|null{
+ if(!value.startsWith(EMBEDDING_PREFIX))return null;
  try{
-  const x=JSON.parse(value.slice('synthetic:embedding:'.length));
-  if(!x||typeof x.model!=='string'||! /^[a-zA-Z0-9.-]{1,40}$/.test(x.model)||!Array.isArray(x.vector)||x.vector.some((v:unknown)=>typeof v!=='number'))throw Error();
-  cosine(x.vector,x.vector);return x;
+  const x=JSON.parse(value.slice(EMBEDDING_PREFIX.length));
+  // Old writers accepted arbitrary extra keys. Never trust a historical claim.
+  if(x&&validVector(x.model,x.vector)){
+   cosine(x.vector,x.vector);
+   return {model:x.model,vector:x.vector,provenance:null};
+  }
+  if(!exactKeys(x,'embedding,kind,payload_version,provenance')||x.payload_version!==1||x.kind!=='semantic_embedding'
+   ||!exactKeys(x.embedding,'model,vector')||!validVector(x.embedding.model,x.embedding.vector))throw Error('FORMAT');
+  const {model,vector}=x.embedding;cosine(vector,vector);
+  const p=x.provenance;
+  if(!exactKeys(p,'input_sha256,model_id,model_version,observed_at,provenance_type,provenance_version,provider_id,request_id,vector_sha256')
+   ||p.provenance_version!==1||p.model_id!==model||p.model_version!==null||p.request_id!==null
+   ||!valid(p.input_sha256,/^[a-f0-9]{64}$/)||!valid(p.vector_sha256,/^[a-f0-9]{64}$/))throw Error('PROVENANCE');
+  if(p.provenance_type==='EXTERNAL_UNVERIFIED'){
+   if(p.provider_id!==null||p.observed_at!==null)throw Error('PROVENANCE');
+  }else if(p.provenance_type==='PROVIDER_OBSERVED'||p.provenance_type==='SYNTHETIC_FIXTURE'){
+   if(model!==EMBEDDING_MODEL||vector.length!==384||p.provider_id!==(p.provenance_type==='PROVIDER_OBSERVED'?'cloudflare-workers-ai':null)
+    ||typeof p.observed_at!=='string'||new Date(p.observed_at).toISOString()!==p.observed_at)throw Error('PROVENANCE');
+  }else throw Error('PROVENANCE');
+  return {model,vector,provenance:p};
  }catch{throw new MemoryFault('INVALID_EMBEDDING',400)}
+}
+async function readEmbedding(value:string):Promise<ParsedEmbedding|null>{
+ try{
+  const parsed=parseEmbedding(value);
+  if(parsed?.provenance&&await digest(JSON.stringify(parsed.vector))!==parsed.provenance.vector_sha256)throw Error('VECTOR_HASH');
+  return parsed;
+ }catch{throw new MemoryFault('MEMORY_INTEGRITY_FAILED');}
+}
+async function provenanceOf(value:string):Promise<{provenance_type?:ProvenanceType}>{
+ const parsed=await readEmbedding(value);
+ return parsed?{provenance_type:parsed.provenance?.provenance_type??'LEGACY_UNATTESTED'}:{};
 }
 
 export async function authorizeEmbedding(env:Env,p:Principal,caseId:string){const db=configured(env);scope(p,caseId,'TEST-CONTEXT');await grant(db,p,caseId);}

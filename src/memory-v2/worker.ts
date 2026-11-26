@@ -1,7 +1,7 @@
 import {createRemoteJWKSet,jwtVerify} from 'jose';
-import {embedSynthetic,EMBEDDING_MODEL,type EmbeddingEnv} from './embeddings.js';
+import {observeEmbedding,type EmbeddingEnv} from './embeddings.js';
 import {mediate} from './mediation.js';
-import {load,loadRevision,recoverContext,searchSemantic,authorizeEmbedding,save,MemoryFault,type Env as StoreEnv,type SaveCommand} from './service.js';
+import {load,loadRevision,recoverContext,searchSemantic,authorizeEmbedding,save,saveProviderEmbedding,MemoryFault,type Env as StoreEnv,type SaveCommand} from './service.js';
 
 export interface WorkerEnv extends StoreEnv, EmbeddingEnv {
  ACCESS_TEAM_DOMAIN?:string;
@@ -57,13 +57,13 @@ export async function authorizedRequest(request:Request,env:WorkerEnv,principal:
    if(writing&&(typeof search.state_id!=='string'||!search.state_id.startsWith('TEST-SEM-')||typeof search.operation_id!=='string'||typeof search.expected_revision!=='number'))return json({ok:false,error:'INVALID_COMMAND'},400);
    if(!writing&&(typeof search.limit!=='number'||!Number.isSafeInteger(search.limit)||search.limit<1||search.limit>100))return json({ok:false,error:'INVALID_QUERY'},400);
    await authorizeEmbedding(env,principal,search.case_id);
-   const vector=await embedSynthetic(env,search.text);
-   if(writing)return json({ok:true,...await save(env,principal,{case_id:search.case_id,state_id:search.state_id as string,operation_id:search.operation_id as string,expected_revision:search.expected_revision as number,value:'synthetic:embedding:'+JSON.stringify({model:EMBEDDING_MODEL,vector})})});
-   return json({ok:true,records:await searchSemantic(env,principal,search.case_id,vector,EMBEDDING_MODEL,search.limit as number)});
+   if(writing)return json({ok:true,...await saveProviderEmbedding(env,principal,{case_id:search.case_id,state_id:search.state_id as string,operation_id:search.operation_id as string,expected_revision:search.expected_revision as number},search.text)});
+   const observed=await observeEmbedding(env,search.text);
+   return json({ok:true,query_provenance:observed.provenance.provenance_type,records:await searchSemantic(env,principal,search.case_id,observed.vector,observed.model,search.limit as number,observed.provenance.provenance_type)});
   }
   if(search.action==='semantic_search'){
    if(Object.keys(search).sort().join(',')!=='action,case_id,limit,model,vector'||typeof search.case_id!=='string'||typeof search.model!=='string'||typeof search.limit!=='number'||!Array.isArray(search.vector)||search.vector.some(x=>typeof x!=='number'))return json({ok:false,error:'INVALID_QUERY'},400);
-   return json({ok:true,records:await searchSemantic(env,principal,search.case_id,search.vector,search.model,search.limit)});
+   return json({ok:true,query_provenance:'EXTERNAL_UNVERIFIED',records:await searchSemantic(env,principal,search.case_id,search.vector,search.model,search.limit)});
   }
   const allowed=['case_id','state_id','operation_id','expected_revision','value'];
   const obj=body as Record<string,unknown>;
