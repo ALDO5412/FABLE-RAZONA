@@ -25,3 +25,32 @@ test('D06 signed issuer and actual Python verifier local integration',async()=>{
  const tampered=structuredClone(signed);tampered.payload.memory_authorization.permissions=['MEMORY_WRITE'];
  assert.equal((await mediate(new Request(url,{headers:{'x-fable-verification':JSON.stringify(tampered)}}),env,principal))?.status,403);
 });
+
+import bridge from '../.bridge-build/d06-bridge-worker/src/index.js';
+const upstream='https://python.fixture.invalid/verify';
+const upstreamKey='LOCAL_ONLY_PYTHON_TRANSPORT_0123456789';
+const bridgeEnv={D06_BRIDGE_TOKEN:transport,PYTHON_VERIFIER_URL:upstream,PYTHON_VERIFIER_TOKEN:upstreamKey};
+test('D06 bridge: actual issuer-consumer-bridge-Python chain, local transport boundary',async()=>{
+ const original=globalThis.fetch;let calls=0,mode='actual';
+ try{
+  globalThis.fetch=async (target,init)=>{
+   calls++;assert.equal(target,upstream);assert.equal(init.redirect,'manual');
+   assert.equal(new Headers(init.headers).get('authorization'),'Bearer '+upstreamKey);
+   const input=JSON.parse(init.body);
+   const result=verify(input);
+   if(mode==='binary')delete result.memory_authorization;
+   if(mode==='expired')result.memory_authorization.expires_at=0;
+   if(mode==='nonce')result.nonce='wrong';
+   if(mode==='timeout')return new Promise((_,reject)=>init.signal.addEventListener('abort',()=>reject(Error('aborted')),{once:true}));
+   return Response.json(result,{status:result.status==='PASS'?200:403});
+  };
+  const signed=await issueD06(new Request(url),opts);
+  const req=()=>new Request(url,{headers:{'x-fable-verification':JSON.stringify(signed)}});
+  const env={D06_BRIDGE_TOKEN:transport,D06_VERIFIER:{fetch:r=>bridge.fetch(r,bridgeEnv)}};
+  assert.equal((await bridge.fetch(new Request('https://d06.internal/verify',{method:'POST'}),bridgeEnv)).status,401);
+  assert.equal(calls,0);
+  assert.equal(await mediate(req(),env,principal),null);assert.equal(calls,1);
+  for(const m of ['binary','expired','nonce','timeout']){mode=m;assert.equal((await mediate(req(),env,principal))?.status,403,m)}
+  mode='actual';assert.equal((await mediate(req(),env,'different'))?.status,403);
+ }finally{globalThis.fetch=original}
+});

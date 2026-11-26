@@ -1,0 +1,1 @@
+{"extends":"./tsconfig.json","compilerOptions":{"rootDir":".","outDir":".bridge-build","noEmit":false},"include":["d06-bridge-worker/src/**/*.ts","src/d06-context.mjs"]}
