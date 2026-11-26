@@ -8,6 +8,7 @@ export interface WorkerEnv extends StoreEnv, EmbeddingEnv {
  ACCESS_AUD?:string;
  ACCESS_ALLOWED_EMAIL?:string;
  D06_VERIFIER?:Pick<Fetcher,'fetch'>;
+ D06_BRIDGE_TOKEN?:string;
 }
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'};
 const json=(payload:unknown,status=200)=>Response.json(payload,{status,headers});

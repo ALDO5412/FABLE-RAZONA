@@ -7,13 +7,26 @@ import {tmpdir} from 'node:os';
 import {getPlatformProxy} from 'wrangler';
 import {save,load,loadRevision,recoverContext,searchSemantic,cosine,saveProviderEmbedding} from '../.test-build/memory-v2/service.js';
 import {authorizedRequest} from '../.test-build/memory-v2/worker.js';
+import {memoryScope} from '../.test-build/memory-v2/mediation.js';
+// Explicit local contract fixture, never a real D06 attestation.
+async function fixtureRequest(req,e,p){
+ if(req.headers.has('x-fable-verification')){
+  const scope=await memoryScope(req);
+  if(scope){const headers=new Headers(req.headers);headers.set('x-fable-verification',JSON.stringify(scope));req=new Request(req,{headers});}
+ }
+ return authorizedRequest(req,e,p);
+}
+function fixtureDecision(x){
+ const scope=JSON.parse(x.token);const now=Date.now()/1000;
+ return Response.json({status:'PASS',...Object.fromEntries(Object.entries(x).filter(([k])=>k!=='token')),memory_authorization:{...scope,issued_at:now-1,expires_at:now+30}});
+}
 
 const principal={sub:'verified-sub-001'};
 const second={sub:'verified-sub-002'};
 const secret='LOCAL_TEST_SECRET_NOT_FOR_PRODUCTION_0123456789';
 const command={case_id:'TEST-CASE-0001',state_id:'TEST-STATE-0001',operation_id:'TEST-OP-000010',expected_revision:0,value:'synthetic:persistent one'};
 const proxy=path=>getPlatformProxy({configPath:'tests/fixtures/wrangler.memory-v2.toml',persist:{path},remoteBindings:false});
-const env=p=>({DB:p.env.DB,RECEIPT_SECRET:secret,MEMORY_V2_TEST_ONLY:'true'});
+const env=p=>({DB:p.env.DB,RECEIPT_SECRET:secret,MEMORY_V2_TEST_ONLY:'true',D06_BRIDGE_TOKEN:'LOCAL_ONLY_D06_TRANSPORT_FIXTURE_0123456789'});
 async function seed(db){
  const sql=(await readFile('src/memory-v2/schema.sql','utf8')).split('\n').filter(x=>!x.trimStart().startsWith('--')).join('\n');
  for(const statement of sql.split(/;\s*\n/).map(s=>s.trim()).filter(Boolean)){
@@ -60,13 +73,13 @@ test('v2: mandatory D06 denies absent verifier/token before memory access',async
  try{
   p=await proxy(path);await seed(p.env.DB);
   const url='https://test.invalid/v2/memory?case_id=TEST-CASE-0001&state_id=TEST-STATE-0001';
-  const absent=await authorizedRequest(new Request(url,{headers:{'x-fable-verification':'synthetic-token'}}),env(p),principal);
+  const absent=await fixtureRequest(new Request(url,{headers:{'x-fable-verification':'synthetic-token'}}),env(p),principal);
   assert.equal(absent.status,403);
-  const noToken=await authorizedRequest(new Request(url),{...env(p),D06_VERIFIER:{fetch:async()=>{throw Error('SHOULD_NOT_RUN')}}},principal);
+  const noToken=await fixtureRequest(new Request(url),{...env(p),D06_VERIFIER:{fetch:async()=>{throw Error('SHOULD_NOT_RUN')}}},principal);
   assert.equal(noToken.status,403);
-  const valid=await authorizedRequest(new Request(url,{headers:{'x-fable-verification':'synthetic-token'}}),{...env(p),D06_VERIFIER:{fetch:async r=>{
+  const valid=await fixtureRequest(new Request(url,{headers:{'x-fable-verification':'synthetic-token'}}),{...env(p),D06_VERIFIER:{fetch:async r=>{
    const x=await r.json();
-   return Response.json({status:'PASS',...Object.fromEntries(Object.entries(x).filter(([k])=>k!=='token'))});
+   return fixtureDecision(x);
   }}},principal);
   assert.equal(valid.status,404);
  }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
@@ -137,14 +150,14 @@ test('historical HTTP reads pass through D06 and ACL, reject malformed revision'
   p=await proxy(path);await seed(p.env.DB);
   await save(env(p),principal,command);
   await save(env(p),principal,{...command,operation_id:'TEST-OP-000098',expected_revision:1,value:'synthetic:next'});
-  const e={...env(p),D06_VERIFIER:{fetch:async r=>{const x=await r.json();return Response.json({status:'PASS',...Object.fromEntries(Object.entries(x).filter(([k])=>k!=='token'))});}}};
+  const e={...env(p),D06_VERIFIER:{fetch:async r=>{const x=await r.json();return fixtureDecision(x);}}};
   const url='https://test.invalid/v2/memory?case_id='+command.case_id+'&state_id='+command.state_id+'&revision=1';
   const req=u=>new Request(u,{headers:{'x-fable-verification':'synthetic-token'}});
-  const ok=await authorizedRequest(req(url),e,principal);
+  const ok=await fixtureRequest(req(url),e,principal);
   assert.equal(ok.status,200);assert.equal((await ok.json()).value,command.value);
-  assert.equal((await authorizedRequest(req(url),e,second)).status,403);
-  assert.equal((await authorizedRequest(req(url+'&revision=2'),e,principal)).status,400);
-  assert.equal((await authorizedRequest(req(url),env(p),principal)).status,403);
+  assert.equal((await fixtureRequest(req(url),e,second)).status,403);
+  assert.equal((await fixtureRequest(req(url+'&revision=2'),e,principal)).status,400);
+  assert.equal((await fixtureRequest(req(url),env(p),principal)).status,403);
  }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
 });
 
@@ -181,11 +194,11 @@ test('semantic HTTP retrieval uses existing D06 mediation and case ACL',async()=
  try{
   p=await proxy(path);await seed(p.env.DB);
   await save(env(p),principal,{...command,state_id:'TEST-SEM-0001',value:'synthetic:embedding:'+JSON.stringify({model:'fixture-v1',vector:[1,0]})});
-  const e={...env(p),D06_VERIFIER:{fetch:async r=>{const x=await r.json();return Response.json({status:'PASS',...Object.fromEntries(Object.entries(x).filter(([k])=>k!=='token'))});}}};
+  const e={...env(p),D06_VERIFIER:{fetch:async r=>{const x=await r.json();return fixtureDecision(x);}}};
   const req=()=>new Request('https://test.invalid/v2/memory',{method:'POST',headers:{'content-type':'application/json','x-fable-verification':'synthetic-token'},body:JSON.stringify({action:'semantic_search',case_id:command.case_id,model:'fixture-v1',vector:[1,0],limit:1})});
-  const response=await authorizedRequest(req(),e,principal);assert.equal(response.status,200);assert.equal((await response.json()).records[0].score,1);
-  assert.equal((await authorizedRequest(req(),e,second)).status,403);
-  assert.equal((await authorizedRequest(req(),env(p),principal)).status,403);
+  const response=await fixtureRequest(req(),e,principal);assert.equal(response.status,200);assert.equal((await response.json()).records[0].score,1);
+  assert.equal((await fixtureRequest(req(),e,second)).status,403);
+  assert.equal((await fixtureRequest(req(),env(p),principal)).status,403);
  }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
 });
 
@@ -193,12 +206,12 @@ test('real embedding adapter fails closed without binding and denies access befo
  const path=await mkdtemp(join(tmpdir(),'fable-embedding-guard-'));let p;
  try{
   p=await proxy(path);await seed(p.env.DB);
-  const e={...env(p),D06_VERIFIER:{fetch:async r=>{const x=await r.json();return Response.json({status:'PASS',...Object.fromEntries(Object.entries(x).filter(([k])=>k!=='token'))});}}};
+  const e={...env(p),D06_VERIFIER:{fetch:async r=>{const x=await r.json();return fixtureDecision(x);}}};
   const req=()=>new Request('https://test.invalid/v2/memory',{method:'POST',headers:{'content-type':'application/json','x-fable-verification':'synthetic-token'},body:JSON.stringify({action:'semantic_text_search',case_id:command.case_id,text:'synthetic:medical research',limit:1})});
-  const missing=await authorizedRequest(req(),e,principal);assert.equal(missing.status,503);assert.equal((await missing.json()).error,'EMBEDDING_PROVIDER_UNAVAILABLE');
+  const missing=await fixtureRequest(req(),e,principal);assert.equal(missing.status,503);assert.equal((await missing.json()).error,'EMBEDDING_PROVIDER_UNAVAILABLE');
   let calls=0;const guarded={...e,AI:{run:async()=>{calls++;throw Error('must not invoke')}}};
-  assert.equal((await authorizedRequest(req(),guarded,second)).status,403);
-  assert.equal((await authorizedRequest(req(),{...guarded,D06_VERIFIER:undefined},principal)).status,403);
+  assert.equal((await fixtureRequest(req(),guarded,second)).status,403);
+  assert.equal((await fixtureRequest(req(),{...guarded,D06_VERIFIER:undefined},principal)).status,403);
   assert.equal(calls,0);
  }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
 });
@@ -208,7 +221,7 @@ const provVector=()=>Array.from({length:384},(_,i)=>i===0?1:0);
 const provModel='bge-small-en-v1.5';
 const provValue=x=>'synthetic:embedding:'+JSON.stringify(x);
 const provBody=value=>JSON.parse(value.slice('synthetic:embedding:'.length));
-const provD06={fetch:async r=>{const x=await r.json();return Response.json({status:'PASS',...Object.fromEntries(Object.entries(x).filter(([k])=>k!=='token'))});}};
+const provD06={fetch:async r=>{const x=await r.json();return fixtureDecision(x);}};
 const provRequest=body=>new Request('https://test.invalid/v2/memory',{method:'POST',headers:{'content-type':'application/json','x-fable-verification':'synthetic-token'},body:JSON.stringify(body)});
 test('PROV-01/05/07: external model claims never become provider observations; one canonical write path',async()=>{
  const path=await mkdtemp(join(tmpdir(),'fable-provenance-external-'));let p;
@@ -228,9 +241,9 @@ test('PROV-01/05/07: external model claims never become provider observations; o
   const forged={...payload,provenance:{...payload.provenance,provenance_type:'PROVIDER_OBSERVED',provider_id:'cloudflare-workers-ai',observed_at:new Date().toISOString()}};
   const attempt={...cmd,operation_id:'TEST-OP-FORGED-001',expected_revision:1,value:provValue(forged)};
   await assert.rejects(save(env(p),principal,attempt),/UNTRUSTED_PROVENANCE/);
-  const http=await authorizedRequest(provRequest(attempt),{...env(p),D06_VERIFIER:provD06},principal);
+  const http=await fixtureRequest(provRequest(attempt),{...env(p),D06_VERIFIER:provD06},principal);
   assert.equal(http.status,400);
-  const rawSearch=await authorizedRequest(provRequest({action:'semantic_search',case_id:command.case_id,model:provModel,vector,limit:10}),{...env(p),D06_VERIFIER:provD06},principal);
+  const rawSearch=await fixtureRequest(provRequest({action:'semantic_search',case_id:command.case_id,model:provModel,vector,limit:10}),{...env(p),D06_VERIFIER:provD06},principal);
   const hits=await rawSearch.json();assert.equal(hits.query_provenance,'EXTERNAL_UNVERIFIED');
   assert.equal(hits.records[0].provenance_type,'EXTERNAL_UNVERIFIED');
   assert.equal((await searchSemantic(env(p),principal,command.case_id,vector,provModel,10,'PROVIDER_OBSERVED')).length,0);
@@ -247,8 +260,8 @@ test('PROV-03 LOCAL ONLY / PROV-06: explicit host fixture, input/vector binding,
    calls++;assert.equal(model,'@cf/baai/bge-small-en-v1.5');assert.deepEqual(input.text,['medical research']);return {data:[vector]};
   }}};
   const body={action:'semantic_embed',case_id:command.case_id,state_id:'TEST-SEM-FIX1',operation_id:'TEST-OP-PROV-FIXTURE1',expected_revision:0,text:'synthetic:medical research'};
-  const denied=await authorizedRequest(provRequest(body),e,second);assert.equal(denied.status,403);assert.equal(calls,0);
-  const res=await authorizedRequest(provRequest(body),e,principal);assert.equal(res.status,200);
+  const denied=await fixtureRequest(provRequest(body),e,second);assert.equal(denied.status,403);assert.equal(calls,0);
+  const res=await fixtureRequest(provRequest(body),e,principal);assert.equal(res.status,200);
   const first=await res.json();
   const record=await load(e,principal,body.case_id,body.state_id),payload=provBody(record.value);
   assert.equal(record.provenance_type,'SYNTHETIC_FIXTURE');
@@ -257,11 +270,11 @@ test('PROV-03 LOCAL ONLY / PROV-06: explicit host fixture, input/vector binding,
   assert.equal(payload.provenance.vector_sha256,provHash(JSON.stringify(vector)));
   assert.equal(record.receipt.payload_sha256,provHash(JSON.stringify(record.value)));
   assert.deepEqual(record.receipt,first.receipt);
-  const replay=await authorizedRequest(provRequest(body),e,principal);assert.equal(replay.status,200);
+  const replay=await fixtureRequest(provRequest(body),e,principal);assert.equal(replay.status,200);
   const replayBody=await replay.json();assert.equal(replayBody.replayed,true);assert.deepEqual(replayBody.receipt,first.receipt);assert.equal(calls,1);
-  const conflict=await authorizedRequest(provRequest({...body,text:'synthetic:different'}),e,principal);assert.equal(conflict.status,409);assert.equal(calls,1);
+  const conflict=await fixtureRequest(provRequest({...body,text:'synthetic:different'}),e,principal);assert.equal(conflict.status,409);assert.equal(calls,1);
   await save(e,principal,{...command,state_id:'TEST-SEM-EXT2',operation_id:'TEST-OP-PROV-EXT2',value:provValue({model:provModel,vector})});
-  const search=await authorizedRequest(provRequest({action:'semantic_text_search',case_id:body.case_id,text:body.text,limit:10}),e,principal);
+  const search=await fixtureRequest(provRequest({action:'semantic_text_search',case_id:body.case_id,text:body.text,limit:10}),e,principal);
   assert.equal(search.status,200);const results=await search.json();assert.equal(results.query_provenance,'SYNTHETIC_FIXTURE');
   assert.deepEqual(results.records.map(x=>x.receipt.state_id),[body.state_id]);
   assert.equal(results.records[0].provenance_type,'SYNTHETIC_FIXTURE');
