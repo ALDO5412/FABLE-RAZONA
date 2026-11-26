@@ -176,6 +176,20 @@ class FableGuard:
    r=c.get("validation_receipt") or {}; payload={k:c.get(k) for k in ("citation_id","proposition","url","retrieved_at","effective_at","source_sha256")}; payload.update({"source_validated":r.get("source_validated"),"entailment_reviewed":r.get("entailment_reviewed"),"reviewer_id":r.get("reviewer_id")})
    if key is None or r.get("source_validated") is not True or r.get("entailment_reviewed") is not True or not verify_hmac(payload,r.get("signature",""),key): raise GateError("CITATION_ENTAILMENT","validación de fuente y entailment independiente no acreditada")
    if c.get("temporally_applicable") is not True: raise GateError("TEMPORAL_VALIDITY","vigencia temporal no acreditada")
+ def validate_legal_coverage(self,e,key):
+  out=e.get("output") or {}; citations=e.get("legal_citations",[])
+  # All nonempty outputs require independent classification of the complete output.
+  if not out or out=={"claims":[]}:
+   if not citations:return
+  r=e.get("legal_coverage_receipt") or {}
+  payload={"case_id":e.get("case_id"),"output_sha256":e.get("output_sha256"),"citations_sha256":sha256_bytes(canonical(citations)),"reviewer_id":r.get("reviewer_id"),"classification":r.get("classification"),"complete_review":r.get("complete_review"),"all_propositions_supported":r.get("all_propositions_supported")}
+  if not key or not payload["reviewer_id"] or payload["reviewer_id"]==e.get("author_id") or not e.get("author_id") or not verify_hmac(payload,r.get("signature",""),key) or payload["complete_review"] is not True:
+   raise GateError("LEGAL_COVERAGE","independent complete-output review required; human review pending")
+  if payload["classification"]=="NON_LEGAL" and not citations:return
+  if payload["classification"]!="LEGAL" or not citations or payload["all_propositions_supported"] is not True:
+   raise GateError("INSUFFICIENT_EVIDENCE","legal output blocked; human review pending")
+  if any(c.get("validation_receipt",{}).get("reviewer_id")==e.get("author_id") for c in citations):
+   raise GateError("SEGREGATION","legal source reviewer must be independent")
  def confidence_score(self,output,ledger):
   claims=output.get("claims",[])
   if not claims:return 0
@@ -228,7 +242,7 @@ class FableGuard:
   require_sha(e.get("product_hash"),"VERSION")
   out=e.get("output") or {}; raw=sha256_bytes(canonical(out))
   if e.get("output_sha256")!=raw: raise GateError("OUTPUT_INTEGRITY","hash de salida discordante")
-  ledger=self.validate_evidence(case,e.get("evidence",[])); self.validate_claims(out,ledger); self.validate_legal_citations(e.get("legal_citations",[]),reviewer_key)
+  ledger=self.validate_evidence(case,e.get("evidence",[])); self.validate_claims(out,ledger); self.validate_legal_citations(e.get("legal_citations",[]),reviewer_key); self.validate_legal_coverage(e,reviewer_key)
   for d in e.get("documents",[]):self.assert_document_safe(d,reviewer_key)
   for d in e.get("external_destinations",[]):self.assert_external_transfer(json.dumps(out,ensure_ascii=False),d)
   score=self.confidence_score(out,ledger)
