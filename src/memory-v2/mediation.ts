@@ -5,56 +5,8 @@ export const D06_VERIFIER_VERSION = "d06-2";
 export const D06_TIMEOUT_MS = 2000;
 export interface MediationEnv { D06_VERIFIER?: Pick<Fetcher, "fetch">; D06_BRIDGE_TOKEN?: string }
 
-// Reference d06-2 transport normalization. Never use excluded headers for authorization.
-const excluded = new Set(["x-fable-verification","forwarded","via","host","connection","keep-alive","proxy-authenticate","proxy-authorization","te","trailer","transfer-encoding","upgrade","content-length","accept","accept-language","accept-encoding","user-agent","sec-fetch-mode","cdn-loop","true-client-ip","x-real-ip","x-request-id","traceparent","tracestate"]);
-const encoder = new TextEncoder();
-export type Permission = "MEMORY_READ"|"MEMORY_WRITE"|"MEMORY_HISTORY"|"MEMORY_SEARCH"|"MEMORY_INFERENCE";
-export interface MemoryScope {case_id:string; permissions:Permission[]}
-// Classify from the exact request, never from a caller-supplied permission.
-export async function memoryScope(request:Request):Promise<MemoryScope|null>{
- const url=new URL(request.url);
- if(url.pathname!=="/v2/memory")return null;
- let case_id:unknown, permissions:Permission[];
- if(request.method==="GET"){
-  if(url.searchParams.getAll("case_id").length!==1)return null;
-  case_id=url.searchParams.get("case_id");
-  permissions=url.searchParams.has("revision")?["MEMORY_HISTORY"]:["MEMORY_READ"];
- }else if(request.method==="POST"){
-  if(url.search||request.headers.get("content-type")?.split(";")[0].trim()!=="application/json")return null;
-  const raw=await request.clone().text();if(raw.length>32768)return null;
-  const b=JSON.parse(raw);if(!b||typeof b!=="object"||Array.isArray(b))return null;
-  case_id=b.case_id;
-  if(b.action==="semantic_embed")permissions=["MEMORY_INFERENCE","MEMORY_WRITE"];
-  else if(b.action==="semantic_text_search")permissions=["MEMORY_INFERENCE","MEMORY_SEARCH"];
-  else if(b.action==="semantic_search")permissions=["MEMORY_SEARCH"];
-  else if(!Object.hasOwn(b,"action"))permissions=["MEMORY_WRITE"];
-  else return null;
- }else return null;
- if(typeof case_id!=="string"||!/^TEST-[A-Z0-9_-]{4,60}$/.test(case_id))return null;
- return {case_id,permissions};
-}
-
-async function digest(bytes: Uint8Array): Promise<string> {
-  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes).buffer)), b => b.toString(16).padStart(2,"0")).join("");
-}
-export async function requestDigest(request: Request): Promise<string> {
-  // Bind all effect-relevant headers and exact body bytes, not just the URL.
-  const entries: [string,string][] = [];
-  request.headers.forEach((value,name) => { if (!excluded.has(name) && !name.startsWith("cf-") && !name.startsWith("x-forwarded-")) entries.push([name,value]); });
-  entries.sort(([a],[b]) => a<b?-1:a>b?1:0);
-  const reader = request.clone().body?.getReader();
-  const chunks: Uint8Array[] = []; let length = 0;
-  if (reader) for (;;) {
-    const part = await reader.read(); if (part.done) break;
-    length += part.value.length;
-    if (length > 1048576) { await reader.cancel(); throw new Error("BODY_LIMIT"); }
-    chunks.push(part.value);
-  }
-  const bytes = new Uint8Array(length); let offset=0;
-  for (const chunk of chunks) { bytes.set(chunk,offset); offset+=chunk.length; }
-  return digest(encoder.encode(JSON.stringify(["D06_REQUEST_CONTEXT_V2",request.method,request.url,entries,await digest(bytes)])));
-}
-
+import {requestDigest,memoryScope} from "../d06-context.mjs";
+export {requestDigest,memoryScope};
 export async function mediate(request: Request, env: MediationEnv, principalSub: string): Promise<Response | null> {
   const deny = () => Response.json({ok:false,error:"D06_VERIFICATION_DENIED"}, {status:403,headers:{"cache-control":"no-store"}});
   const token = request.headers.get("x-fable-verification");

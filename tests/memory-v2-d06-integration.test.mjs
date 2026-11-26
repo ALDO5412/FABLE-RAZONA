@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {issueD06,canonical} from '../scripts/issue_d06.js';
+import {mediate} from '../.test-build/memory-v2/mediation.js';
+const key='LOCAL_TEST_D06_SIGNING_KEY_0123456789';
+const transport='LOCAL_TEST_D06_TRANSPORT_0123456789';
+const principal='fixture-sub',case_id='TEST-CASE-0001';
+const url='https://test.invalid/v2/memory?case_id='+case_id;
+const output={claims:[]};
+const envelope={case_id,action_type:'ANALISIS',release_status:'CANDIDATE',product_hash:'a'.repeat(64),output,output_sha256:createHash('sha256').update(canonical(output)).digest('hex')};
+const grant={principal_sub:principal,case_id,permissions:['MEMORY_READ']};
+const opts={principalSub:principal,envelope,memoryGrant:grant,signingKey:key};
+const verify=x=>{const p=spawnSync('python3',['-m','fable_runtime.mediation'],{cwd:'plugin-candidate/runtime',input:JSON.stringify(x),encoding:'utf8',env:{...process.env,D06_SIGNING_KEY:key,PYTHONDONTWRITEBYTECODE:'1'}});assert.equal(p.status,0,p.stderr);return JSON.parse(p.stdout)};
+test('D06 signed issuer and actual Python verifier local integration',async()=>{
+ const request=new Request(url);const signed=await issueD06(request,opts);
+ const req=new Request(url,{headers:{'x-fable-verification':JSON.stringify(signed)}});
+ const env={D06_BRIDGE_TOKEN:transport,D06_VERIFIER:{fetch:async r=>Response.json(verify(await r.json()))}};
+ assert.equal(await mediate(req,env,principal),null);
+ assert.equal((await mediate(req,env,'different'))?.status,403);
+ assert.equal((await mediate(new Request(url+'&state_id=TEST-STATE-0001',{headers:req.headers}),env,principal))?.status,403);
+ await assert.rejects(issueD06(request,{...opts,memoryGrant:undefined}),/MEMORY_GRANT_REQUIRED/);
+ await assert.rejects(issueD06(request,{...opts,memoryGrant:{...grant,permissions:['MEMORY_WRITE']}}),/MEMORY_GRANT_REQUIRED/);
+ const tampered=structuredClone(signed);tampered.payload.memory_authorization.permissions=['MEMORY_WRITE'];
+ assert.equal((await mediate(new Request(url,{headers:{'x-fable-verification':JSON.stringify(tampered)}}),env,principal))?.status,403);
+});
