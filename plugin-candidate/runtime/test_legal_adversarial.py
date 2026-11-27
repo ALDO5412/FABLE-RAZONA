@@ -160,5 +160,62 @@ class LegalAdversarial(unittest.TestCase):
                 process.terminate()
                 process.wait(timeout=5)
 
+    def test_positive_real_host_entrypoints(self):
+        import json, time
+        from fable_runtime import mediation
+        signing_key=b"S"*32
+        now=time.time()
+        context=dict(request_sha256="a"*64, principal_sub="synthetic", nonce="synthetic-nonce", policy_version=mediation.Policy.from_json(mediation.POLICY_PATH).policy_version, policy_sha256=hashlib.sha256(mediation.POLICY_PATH.read_bytes()).hexdigest(), verifier_version=mediation.VERIFIER_VERSION)
+        grant=dict(case_id="TEST-LEGAL-WIRING",permissions=["MEMORY_READ"],issued_at=now,expires_at=now+30)
+        output={"claims":[{"epistemic":"I","inference_chain":["synthetic"],"evidence_ids":[]}]}
+        envelope=dict(case_id=grant["case_id"],action_type="ANALISIS",release_status="CANDIDATE",product_hash="a"*64,author_id="synthetic-author",output=output,output_sha256=sha256_bytes(canonical(output)),legal_citations=[self.c])
+        coverage=dict(reviewer_id="synthetic-reviewer",classification="LEGAL",complete_review=True,all_propositions_supported=True)
+        def message():
+            signed=dict(coverage,case_id=envelope["case_id"],output_sha256=envelope["output_sha256"],citations_sha256=sha256_bytes(canonical(envelope["legal_citations"])))
+            envelope["legal_coverage_receipt"]=dict(coverage,signature=hmac.new(KEY,canonical(signed),hashlib.sha256).hexdigest())
+            payload={k:v for k,v in context.items() if k!="nonce"}
+            payload.update(issued_at=now,expires_at=now+30,memory_authorization=grant,envelope=envelope)
+            return dict(context,token=json.dumps(dict(payload=payload,signature=hmac.new(signing_key,canonical(payload),hashlib.sha256).hexdigest())))
+        import os, sys, subprocess, tempfile, urllib.request, urllib.error
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            provider = Path(directory) / "d06_fixture_provider.py"
+            provider.write_text(
+                "def legal_source_verifier(c):\n"
+                "    return c.get('source_text') == 'Synthetic fixture, not actual law'\n"
+                "def legal_semantic_verifier(c):\n"
+                "    return c.get('proposition') == 'Synthetic proposition'\n"
+                "def receipt_verifier(*args, **kwargs):\n"
+                "    return False\n", encoding="utf-8")
+            env = dict(os.environ, PYTHONPATH=directory+os.pathsep+os.environ.get("PYTHONPATH",""),
+                       D06_HOST_PROVIDER_MODULE="d06_fixture_provider",
+                       D06_SIGNING_KEY="S"*32, D06_REVIEWER_KEY=KEY.decode(),
+                       D06_TRANSPORT_TOKEN="T"*32, D06_BIND_HOST="127.0.0.1", PORT="0")
+            cmd = [sys.executable, "-m", "fable_runtime.mediation"]
+            def cli(msg, configuration):
+                run = subprocess.run(cmd, input=json.dumps(msg), text=True,
+                                     capture_output=True, env=configuration, timeout=10, check=True)
+                return json.loads(run.stdout)["status"]
+            msg = message()
+            msg["D06_HOST_PROVIDER_MODULE"] = "nonexistent_request_provider"
+            self.assertEqual(cli(msg, env), "PASS")
+            self.assertEqual(cli(msg, dict(env,D06_HOST_PROVIDER_MODULE="")), "FAIL")
+            self.assertEqual(cli(msg, dict(env,D06_HOST_PROVIDER_MODULE="missing_provider")), "FAIL")
+            with subprocess.Popen(cmd+["--serve"], env=env, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True) as process:
+                try:
+                    ready = json.loads(process.stdout.readline())
+                    req = urllib.request.Request(
+                        "http://127.0.0.1:%d/verify" % ready["port"],
+                        data=json.dumps(msg).encode(),
+                        headers={"Authorization":"Bearer "+"T"*32,
+                                 "Content-Type":"application/json"})
+                    with urllib.request.urlopen(req, timeout=5) as response:
+                        self.assertEqual(response.status, 200)
+                        self.assertEqual(json.load(response)["status"], "PASS")
+                finally:
+                    process.terminate()
+                    process.wait(timeout=5)
+
 if __name__=="__main__":
     unittest.main()
