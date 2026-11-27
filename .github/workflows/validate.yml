@@ -29,6 +29,14 @@ jobs:
       - name: Check actual browser form submissions
         run: node tests/browser/drive-forms.mjs
 
+  legal-adversarial:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Synthetic legal citation adversarial tests
+        working-directory: plugin-candidate/runtime
+        run: python3 -m unittest -v test_legal_adversarial
+
   embedding-live:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'architecture/fable-adaptive-intelligence-v1'
     runs-on: ubuntu-24.04
