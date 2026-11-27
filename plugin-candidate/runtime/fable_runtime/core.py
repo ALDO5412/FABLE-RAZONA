@@ -206,7 +206,10 @@ class FableGuard:
   payload={"case_id":e.get("case_id"),"output_sha256":e.get("output_sha256"),"citations_sha256":sha256_bytes(canonical(citations)),"reviewer_id":r.get("reviewer_id"),"classification":r.get("classification"),"complete_review":r.get("complete_review"),"all_propositions_supported":r.get("all_propositions_supported")}
   if not key or not payload["reviewer_id"] or payload["reviewer_id"]==e.get("author_id") or not e.get("author_id") or not verify_hmac(payload,r.get("signature",""),key) or payload["complete_review"] is not True:
    raise GateError("LEGAL_COVERAGE","independent complete-output review required; human review pending")
-  if payload["classification"]=="NON_LEGAL" and not citations:return
+  if payload["classification"]=="NON_LEGAL" and not citations:
+   if self.legal_semantic_verifier is None or self.legal_semantic_verifier({"review_scope":"COMPLETE_OUTPUT_CLASSIFICATION","output":out,"classification":"NON_LEGAL"}) is not True:
+    raise GateError("LEGAL_COVERAGE","clasificación no jurídica independiente no acreditada")
+   return
   if payload["classification"]!="LEGAL" or not citations or payload["all_propositions_supported"] is not True:
    raise GateError("INSUFFICIENT_EVIDENCE","legal output blocked; human review pending")
   if any(not c.get("validation_receipt",{}).get("reviewer_id") or c.get("validation_receipt",{}).get("reviewer_id")==e.get("author_id") for c in citations):
