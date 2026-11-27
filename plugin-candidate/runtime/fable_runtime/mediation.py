@@ -63,6 +63,28 @@ def verify(message, signing_key, reviewer_key=None, receipt_verifier=None, *, le
         # Never disclose envelopes, signatures, provider errors or key material.
         return {"status":"FAIL"}
 
+def verify_host(message):
+    """Resolve providers exclusively from trusted host configuration.
+
+    An unconfigured host retains fail-closed legal validation. Provider modules
+    are deployment-owned Python code, never selected from the request.
+    """
+    try:
+        import importlib
+        module_name = os.environ.get("D06_HOST_PROVIDER_MODULE", "")
+        providers = {}
+        if module_name:
+            module = importlib.import_module(module_name)
+            for name in ("legal_source_verifier", "legal_semantic_verifier", "receipt_verifier"):
+                provider = getattr(module, name)
+                if not callable(provider):
+                    raise ValueError("invalid host provider")
+                providers[name] = provider
+        return verify(message, os.environ.get("D06_SIGNING_KEY", "").encode(),
+                      os.environ.get("D06_REVIEWER_KEY", "").encode() or None, **providers)
+    except Exception:
+        return {"status":"FAIL"}
+
 def main():
     if sys.argv[1:] == ["--serve"]:
         serve()
@@ -71,8 +93,7 @@ def main():
         raw = sys.stdin.buffer.read(1048577)
         if len(raw) > 1048576:
             raise ValueError("input too large")
-        result = verify(json.loads(raw), os.environ.get("D06_SIGNING_KEY", "").encode(),
-                        os.environ.get("D06_REVIEWER_KEY", "").encode() or None)
+        result = verify_host(json.loads(raw))
     except Exception:
         result = {"status":"FAIL"}
     print(json.dumps(result))
@@ -104,9 +125,7 @@ def serve():
                 self.connection.settimeout(2)
                 if self.path != "/verify" or not 0 < length <= 1048576:
                     raise ValueError("invalid request")
-                result = verify(json.loads(self.rfile.read(length)),
-                    os.environ.get("D06_SIGNING_KEY", "").encode(),
-                    os.environ.get("D06_REVIEWER_KEY", "").encode() or None)
+                result = verify_host(json.loads(self.rfile.read(length)))
             except Exception:
                 pass
             raw = json.dumps(result).encode()
