@@ -119,5 +119,22 @@ class LegalAdversarial(unittest.TestCase):
         envelope["legal_citations"]=[]
         self.assertEqual(mediation.verify(message(),signing_key,KEY,legal_source_verifier=yes,legal_semantic_verifier=yes)["status"],"FAIL")
 
+
+    def test_nonlegal_classification_gate(self):
+        output={"claims":[{"text":"Synthetic legal assertion"}]}
+        envelope=dict(case_id="TEST-CLASSIFICATION",author_id="author",output=output,output_sha256=sha256_bytes(canonical(output)),legal_citations=[])
+        receipt=dict(reviewer_id="reviewer",classification="NON_LEGAL",complete_review=True,all_propositions_supported=True)
+        signed=dict(receipt,case_id=envelope["case_id"],output_sha256=envelope["output_sha256"],citations_sha256=sha256_bytes(canonical([])))
+        envelope["legal_coverage_receipt"]=dict(receipt,signature=hmac.new(KEY,canonical(signed),hashlib.sha256).hexdigest())
+        for verifier in (None,lambda c: False):
+            with self.assertRaises(GateError):
+                FableGuard(legal_semantic_verifier=verifier).validate_legal_coverage(envelope,KEY)
+        seen=[]
+        def independent_review(request):
+            seen.append(request)
+            return True
+        FableGuard(legal_semantic_verifier=independent_review).validate_legal_coverage(envelope,KEY)
+        self.assertEqual(seen,[dict(review_scope="COMPLETE_OUTPUT_CLASSIFICATION",output=output,classification="NON_LEGAL")])
+
 if __name__=="__main__":
     unittest.main()
