@@ -94,5 +94,30 @@ class LegalAdversarial(unittest.TestCase):
             guard.return_value.validate_output.side_effect=GateError("CITATION_SOURCE","denied")
             self.assertEqual(mediation.verify(message,signing_key,KEY,legal_source_verifier=source,legal_semantic_verifier=semantic),{"status":"FAIL"})
 
+
+    def test_d06_real_guard_synthetic(self):
+        import json, time
+        from fable_runtime import mediation
+        signing_key=b"S"*32
+        now=time.time()
+        context=dict(request_sha256="a"*64, principal_sub="synthetic", nonce="synthetic-nonce", policy_version=mediation.Policy.from_json(mediation.POLICY_PATH).policy_version, policy_sha256=hashlib.sha256(mediation.POLICY_PATH.read_bytes()).hexdigest(), verifier_version=mediation.VERIFIER_VERSION)
+        grant=dict(case_id="TEST-LEGAL-WIRING",permissions=["MEMORY_READ"],issued_at=now,expires_at=now+30)
+        output={"claims":[{"epistemic":"I","inference_chain":["synthetic"],"evidence_ids":[]}]}
+        envelope=dict(case_id=grant["case_id"],action_type="ANALISIS",release_status="CANDIDATE",product_hash="a"*64,author_id="synthetic-author",output=output,output_sha256=sha256_bytes(canonical(output)),legal_citations=[self.c])
+        coverage=dict(reviewer_id="synthetic-reviewer",classification="LEGAL",complete_review=True,all_propositions_supported=True)
+        def message():
+            signed=dict(coverage,case_id=envelope["case_id"],output_sha256=envelope["output_sha256"],citations_sha256=sha256_bytes(canonical(envelope["legal_citations"])))
+            envelope["legal_coverage_receipt"]=dict(coverage,signature=hmac.new(KEY,canonical(signed),hashlib.sha256).hexdigest())
+            payload={k:v for k,v in context.items() if k!="nonce"}
+            payload.update(issued_at=now,expires_at=now+30,memory_authorization=grant,envelope=envelope)
+            return dict(context,token=json.dumps(dict(payload=payload,signature=hmac.new(signing_key,canonical(payload),hashlib.sha256).hexdigest())))
+        yes=lambda c: True
+        no=lambda c: False
+        for name,source,semantic,expected in [("positive",yes,yes,"PASS"),("missing source",None,yes,"FAIL"),("missing semantic",yes,None,"FAIL"),("source denied",no,yes,"FAIL"),("semantic denied",yes,no,"FAIL")]:
+            with self.subTest(name=name):
+                self.assertEqual(mediation.verify(message(),signing_key,KEY,legal_source_verifier=source,legal_semantic_verifier=semantic)["status"],expected)
+        envelope["legal_citations"]=[]
+        self.assertEqual(mediation.verify(message(),signing_key,KEY,legal_source_verifier=yes,legal_semantic_verifier=yes)["status"],"FAIL")
+
 if __name__=="__main__":
     unittest.main()
