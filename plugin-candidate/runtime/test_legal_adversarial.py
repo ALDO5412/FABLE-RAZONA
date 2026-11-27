@@ -10,7 +10,7 @@ FIELDS = ("citation_id","proposition","url","retrieved_at","effective_at","sourc
 
 class LegalAdversarial(unittest.TestCase):
     def setUp(self):
-        self.guard = FableGuard()
+        self.guard = FableGuard(legal_source_verifier=lambda c: True, legal_semantic_verifier=lambda c: True)
         now = datetime.now(timezone.utc)
         self.c = dict(citation_id="SYNTHETIC", proposition="Synthetic proposition", url="https://www.bcn.cl/synthetic-fixture", retrieved_at=(now-timedelta(minutes=1)).isoformat(), effective_at=(now-timedelta(days=30)).isoformat(), applicable_at=now.isoformat(), effective_until=None, temporally_applicable=True, source_text="Synthetic fixture, not actual law", source_excerpt="Synthetic fixture")
         self.c["source_sha256"] = sha256_bytes(self.c["source_text"].encode())
@@ -51,6 +51,20 @@ class LegalAdversarial(unittest.TestCase):
                 if resign: self.sign(c)
                 with self.assertRaises(GateError):
                     self.guard.validate_legal_citations([c],KEY)
+
+    def test_unwired_verifiers_fail_closed(self):
+        with self.assertRaises(GateError):
+            FableGuard().validate_legal_citations([self.c],KEY)
+
+    def test_independent_source_rejection(self):
+        guard=FableGuard(legal_source_verifier=lambda c: False, legal_semantic_verifier=lambda c: True)
+        with self.assertRaises(GateError):
+            guard.validate_legal_citations([self.c],KEY)
+
+    def test_independent_semantic_rejection(self):
+        guard=FableGuard(legal_source_verifier=lambda c: True, legal_semantic_verifier=lambda c: False)
+        with self.assertRaises(GateError):
+            guard.validate_legal_citations([self.c],KEY)
 
     def test_missing_key(self):
         with self.assertRaises(GateError):
