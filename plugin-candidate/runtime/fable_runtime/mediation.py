@@ -17,7 +17,7 @@ from .core import FableGuard, Policy, verify_hmac
 POLICY_PATH = Path(__file__).resolve().parents[1] / "policy.json"
 VERIFIER_VERSION = "d06-2"
 
-def verify(message, signing_key, reviewer_key=None, receipt_verifier=None):
+def verify(message, signing_key, reviewer_key=None, receipt_verifier=None, *, legal_source_verifier=None, legal_semantic_verifier=None):
     try:
         if not isinstance(signing_key, bytes) or len(signing_key) < 32:
             raise ValueError("host signing key required")
@@ -54,7 +54,7 @@ def verify(message, signing_key, reviewer_key=None, receipt_verifier=None):
             or payload["envelope"].get("case_id") != grant["case_id"]):
             raise ValueError("invalid memory authorization")
         # Execute the existing verifier on every request; a signed PASS alone is insufficient.
-        result = FableGuard(policy, receipt_verifier).validate_output(payload["envelope"], reviewer_key)
+        result = FableGuard(policy, receipt_verifier, legal_source_verifier=legal_source_verifier, legal_semantic_verifier=legal_semantic_verifier).validate_output(payload["envelope"], reviewer_key)
         if result["status"] != "PASS":
             raise ValueError("verifier denied")
         return {"status":"PASS", "memory_authorization":grant, **{key:message[key] for key in (
