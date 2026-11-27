@@ -136,5 +136,29 @@ class LegalAdversarial(unittest.TestCase):
         FableGuard(legal_semantic_verifier=independent_review).validate_legal_coverage(envelope,KEY)
         self.assertEqual(seen,[dict(review_scope="COMPLETE_OUTPUT_CLASSIFICATION",output=output,classification="NON_LEGAL")])
 
+    def test_real_entrypoints_fail_closed(self):
+        import json, os, subprocess, sys, urllib.request, urllib.error
+        env = dict(os.environ, D06_HOST_PROVIDER_MODULE="nonexistent_d06_provider",
+                   D06_TRANSPORT_TOKEN="T"*32, D06_BIND_HOST="127.0.0.1", PORT="0")
+        command = [sys.executable, "-m", "fable_runtime.mediation"]
+        result = subprocess.run(command, input='{}', text=True, capture_output=True,
+                                env=env, timeout=10, check=True)
+        self.assertEqual(json.loads(result.stdout), {"status":"FAIL"})
+        with subprocess.Popen(command+["--serve"], env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True) as process:
+            try:
+                ready = json.loads(process.stdout.readline())
+                req = urllib.request.Request(
+                    "http://127.0.0.1:%d/verify" % ready["port"],
+                    data=b'{}', headers={"Authorization":"Bearer "+"T"*32,
+                                          "Content-Type":"application/json"})
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    urllib.request.urlopen(req, timeout=5)
+                self.assertEqual(error.exception.code, 403)
+                self.assertEqual(json.loads(error.exception.read()), {"status":"FAIL"})
+            finally:
+                process.terminate()
+                process.wait(timeout=5)
+
 if __name__=="__main__":
     unittest.main()
