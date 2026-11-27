@@ -70,5 +70,29 @@ class LegalAdversarial(unittest.TestCase):
         with self.assertRaises(GateError):
             self.guard.validate_legal_citations([self.c],None)
 
+
+    def test_d06_host_verifier_wiring(self):
+        import json, time
+        from unittest.mock import patch
+        from fable_runtime import mediation
+        signing_key=b"S"*32
+        now=time.time()
+        context=dict(request_sha256="a"*64, principal_sub="synthetic", nonce="synthetic-nonce", policy_version=mediation.Policy.from_json(mediation.POLICY_PATH).policy_version, policy_sha256=hashlib.sha256(mediation.POLICY_PATH.read_bytes()).hexdigest(), verifier_version=mediation.VERIFIER_VERSION)
+        grant=dict(case_id="TEST-LEGAL-WIRING",permissions=["MEMORY_READ"],issued_at=now,expires_at=now+30)
+        envelope=dict(case_id=grant["case_id"],legal_citations=[self.c])
+        payload={k:v for k,v in context.items() if k!="nonce"}
+        payload.update(issued_at=now,expires_at=now+30,memory_authorization=grant,envelope=envelope)
+        message=dict(context,token=json.dumps(dict(payload=payload,signature=hmac.new(signing_key,canonical(payload),hashlib.sha256).hexdigest())))
+        source=lambda c: True
+        semantic=lambda c: True
+        with patch.object(mediation,"FableGuard") as guard:
+            guard.return_value.validate_output.return_value={"status":"PASS"}
+            result=mediation.verify(message,signing_key,KEY,legal_source_verifier=source,legal_semantic_verifier=semantic)
+            self.assertEqual(result["status"],"PASS")
+            self.assertIs(guard.call_args.kwargs["legal_source_verifier"],source)
+            self.assertIs(guard.call_args.kwargs["legal_semantic_verifier"],semantic)
+            guard.return_value.validate_output.side_effect=GateError("CITATION_SOURCE","denied")
+            self.assertEqual(mediation.verify(message,signing_key,KEY,legal_source_verifier=source,legal_semantic_verifier=semantic),{"status":"FAIL"})
+
 if __name__=="__main__":
     unittest.main()
