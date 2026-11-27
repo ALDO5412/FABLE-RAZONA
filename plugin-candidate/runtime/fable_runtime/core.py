@@ -135,8 +135,9 @@ class StateStore:
   return d
 
 class FableGuard:
- def __init__(self,policy=None,receipt_verifier=None):
+ def __init__(self,policy=None,receipt_verifier=None,legal_source_verifier=None,legal_semantic_verifier=None):
   self.policy=policy or Policy(); self.receipt_verifier=receipt_verifier
+  self.legal_source_verifier=legal_source_verifier; self.legal_semantic_verifier=legal_semantic_verifier
  def scan_untrusted_document(self,text): return [p.pattern for p in INJECTION_PATTERNS if p.search(text)]
  def assert_document_safe(self,doc,key=None):
   if doc.get("trust_boundary")!="UNTRUSTED_EVIDENCE": raise GateError("PROMPT_INJECTION","documento no marcado como evidencia no confiable")
@@ -189,6 +190,13 @@ class FableGuard:
    r=c.get("validation_receipt") or {}; payload={k:c.get(k) for k in ("citation_id","proposition","url","retrieved_at","effective_at","source_sha256","applicable_at","effective_until","temporally_applicable","source_excerpt")}; payload.update({"source_validated":r.get("source_validated"),"entailment_reviewed":r.get("entailment_reviewed"),"reviewer_id":r.get("reviewer_id")})
    if key is None or r.get("source_validated") is not True or r.get("entailment_reviewed") is not True or not verify_hmac(payload,r.get("signature",""),key): raise GateError("CITATION_ENTAILMENT","validación de fuente y entailment independiente no acreditada")
    if c.get("temporally_applicable") is not True: raise GateError("TEMPORAL_VALIDITY","vigencia temporal no acreditada")
+   if not isinstance(r.get("reviewer_id"),str) or not r["reviewer_id"].strip():
+    raise GateError("CITATION_ENTAILMENT","revisor no identificado")
+   # Host-wired independent verifiers only; envelope flags cannot authorize release.
+   if self.legal_source_verifier is None or self.legal_source_verifier(c) is not True:
+    raise GateError("CITATION_SOURCE","procedencia independiente no acreditada")
+   if self.legal_semantic_verifier is None or self.legal_semantic_verifier(c) is not True:
+    raise GateError("CITATION_ENTAILMENT","correspondencia semántica independiente no acreditada")
  def validate_legal_coverage(self,e,key):
   out=e.get("output") or {}; citations=e.get("legal_citations",[])
   # All nonempty outputs require independent classification of the complete output.
