@@ -170,10 +170,23 @@ class FableGuard:
   for c in citations:
    needed=("citation_id","proposition","url","retrieved_at","effective_at","source_sha256")
    if any(not c.get(x) for x in needed): raise GateError("CITATION","cita incompleta")
-   require_sha(c.get("source_sha256"),"CITATION"); parse_time(c["retrieved_at"],"CITATION"); parse_time(c["effective_at"],"CITATION")
-   host=urlparse(c["url"]).hostname or ""
+   require_sha(c.get("source_sha256"),"CITATION")
+   retrieved=parse_time(c["retrieved_at"],"CITATION"); effective=parse_time(c["effective_at"],"CITATION")
+   applicable=parse_time(c.get("applicable_at",""),"TEMPORAL_VALIDITY")
+   now=datetime.now(timezone.utc)
+   if retrieved>now or (now-retrieved).total_seconds()>self.policy.max_source_age_hours*3600 or effective>applicable:
+    raise GateError("TEMPORAL_VALIDITY","fecha de fuente o aplicabilidad inválida")
+   if c.get("effective_until") is not None and applicable>=parse_time(c["effective_until"],"TEMPORAL_VALIDITY"):
+    raise GateError("TEMPORAL_VALIDITY","fuente fuera de vigencia")
+   source=c.get("source_text"); excerpt=c.get("source_excerpt")
+   if not isinstance(source,str) or not source.strip() or sha256_bytes(source.encode("utf-8"))!=c["source_sha256"]:
+    raise GateError("CITATION_SOURCE","contenido de fuente ausente o hash discordante")
+   if not isinstance(excerpt,str) or not excerpt.strip() or excerpt not in source:
+    raise GateError("CITATION_ENTAILMENT","extracto no localizado en fuente")
+   parsed=urlparse(c["url"]); host=parsed.hostname or ""
+   if parsed.scheme!="https" or parsed.username or parsed.password: raise GateError("CITATION_SOURCE","URL HTTPS oficial requerida")
    if self.policy.require_official_legal_sources and host not in OFFICIAL_HOSTS: raise GateError("CITATION_SOURCE",f"fuente jurídica no oficial: {host}")
-   r=c.get("validation_receipt") or {}; payload={k:c.get(k) for k in ("citation_id","proposition","url","retrieved_at","effective_at","source_sha256")}; payload.update({"source_validated":r.get("source_validated"),"entailment_reviewed":r.get("entailment_reviewed"),"reviewer_id":r.get("reviewer_id")})
+   r=c.get("validation_receipt") or {}; payload={k:c.get(k) for k in ("citation_id","proposition","url","retrieved_at","effective_at","source_sha256","applicable_at","effective_until","temporally_applicable","source_excerpt")}; payload.update({"source_validated":r.get("source_validated"),"entailment_reviewed":r.get("entailment_reviewed"),"reviewer_id":r.get("reviewer_id")})
    if key is None or r.get("source_validated") is not True or r.get("entailment_reviewed") is not True or not verify_hmac(payload,r.get("signature",""),key): raise GateError("CITATION_ENTAILMENT","validación de fuente y entailment independiente no acreditada")
    if c.get("temporally_applicable") is not True: raise GateError("TEMPORAL_VALIDITY","vigencia temporal no acreditada")
  def validate_legal_coverage(self,e,key):
@@ -188,12 +201,12 @@ class FableGuard:
   if payload["classification"]=="NON_LEGAL" and not citations:return
   if payload["classification"]!="LEGAL" or not citations or payload["all_propositions_supported"] is not True:
    raise GateError("INSUFFICIENT_EVIDENCE","legal output blocked; human review pending")
-  if any(c.get("validation_receipt",{}).get("reviewer_id")==e.get("author_id") for c in citations):
+  if any(not c.get("validation_receipt",{}).get("reviewer_id") or c.get("validation_receipt",{}).get("reviewer_id")==e.get("author_id") for c in citations):
    raise GateError("SEGREGATION","legal source reviewer must be independent")
  def confidence_score(self,output,ledger):
   claims=output.get("claims",[])
   if not claims:return 0
-  verified=sum(c.get("epistemic")=="V" for c in claims); contrad=sum(bool(c.get("contradicted")) for c in claims); missing=sum(not c.get("evidence_ids") for c in claims); adverse=sum(all(ledger[e].get("adverse_checked") for e in c.get("evidence_ids",[]) if e in ledger) for c in claims)
+  verified=sum(c.get("epistemic")=="V" for c in claims); contrad=sum(bool(c.get("contradicted")) for c in claims); missing=sum(not c.get("evidence_ids") for c in claims); adverse=sum(bool(c.get("evidence_ids")) and all(ledger[e].get("adverse_checked") for e in c.get("evidence_ids",[]) if e in ledger) for c in claims)
   return max(0,min(100,round(100*(.55*verified/len(claims)+.25*adverse/len(claims)+.20*(1-(contrad+missing)/len(claims))))))
  def validate_claims(self,output,ledger):
   for c in output.get("claims",[]):
