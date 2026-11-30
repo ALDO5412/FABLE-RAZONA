@@ -81,12 +81,17 @@ jobs:
                   status["reason"] = "REQUEST_OR_PARSE_FAILED"
               return None
 
+          expected_worker = "fable-memory-v2-canonical"
+          expected_db_id = "4344d4df-926c-492c-a3c6-526bd88c3358"
+          expected_version = "cce03871-7e02-49e1-a682-734ad9b99f31"
+          project_bindings = {}
           for worker in workers:
               label = worker + "_settings"
               result = get(label, "/workers/scripts/" + worker + "/settings")
               if isinstance(result, dict):
                   bindings = result.get("bindings")
                   if isinstance(bindings, list):
+                      project_bindings[worker] = bindings
                       report["probes"][label]["binding_count"] = len(bindings)
                       report["probes"][label]["d1_binding_count"] = sum(
                           isinstance(b, dict) and b.get("type") == "d1"
@@ -182,6 +187,7 @@ jobs:
                           complete = False
                           continue
                       bindings = [b for b in settings["bindings"] if isinstance(b, dict)]
+                      project_bindings[name] = bindings
                       for b in bindings:
                           if b.get("type") != "d1" or b.get("name") != "DB":
                               continue
@@ -212,7 +218,71 @@ jobs:
                   discovery["complete"] = complete
               else:
                   discovery["reason"] = "PROJECT_INVENTORY_LIMIT"
-          report["memory_v2_remote_target"] = "NOT_DECLARED_IN_PR39"
+          # Verify the exact owner-created destination, never infer identity from a name.
+          canonical = [x for x in discovery["candidates"] if
+                       x["worker"] == expected_worker and x["binding"] == "DB"
+                       and x["d1_id"] == expected_db_id and x["d1_name"] == expected_worker]
+          verification = {"owner_confirmed_candidate_head": "79b3d8aba319c129aa835d4dc7cd3c808550e2a5",
+                          "owner_reported_deployment_no_targets": True,
+                          "active_version_matches": False, "workers_dev_disabled": False,
+                          "preview_urls_disabled": False, "custom_domains_absent": False,
+                          "exclusive_within_fable_inventory": False,
+                          "test_only": False, "only_expected_bindings": False}
+          report["memory_v2_topology_verification"] = verification
+          if len(canonical) == 1:
+              current = project_bindings.get(expected_worker, [])
+              verification["only_expected_bindings"] = (
+                  len(current) == 2 and
+                  sum(b.get("type") == "d1" and b.get("name") == "DB" for b in current) == 1 and
+                  sum(b.get("type") == "plain_text" and b.get("name") == "MEMORY_V2_TEST_ONLY"
+                      for b in current) == 1)
+              verification["test_only"] = any(
+                  b.get("type") == "plain_text" and b.get("name") == "MEMORY_V2_TEST_ONLY"
+                  and b.get("text") == "true" for b in current)
+              if discovery["complete"] and set(project_bindings) == set(names):
+                  refs = []
+                  valid = True
+                  for w, bs in project_bindings.items():
+                      for b in bs:
+                          if not isinstance(b, dict) or b.get("type") != "d1":
+                              continue
+                          ident = b.get("database_id") or b.get("id")
+                          if not ident or (b.get("id") and b.get("database_id")
+                                           and b["id"] != b["database_id"]):
+                              valid = False
+                          if ident == expected_db_id:
+                              refs.append(w)
+                  verification["exclusive_within_fable_inventory"] = valid and refs == [expected_worker]
+              sub = get("canonical_subdomain", "/workers/scripts/" + expected_worker + "/subdomain")
+              if isinstance(sub, dict):
+                  verification["workers_dev_disabled"] = sub.get("enabled") is False
+                  verification["preview_urls_disabled"] = sub.get("previews_enabled") is False
+              domains = get("canonical_domains", "/workers/domains", {"service": expected_worker})
+              verification["custom_domains_absent"] = isinstance(domains, list) and not domains
+              dep = get("canonical_deployment", "/workers/scripts/" + expected_worker + "/deployments")
+              if isinstance(dep, dict) and isinstance(dep.get("deployments"), list) and dep["deployments"]:
+                  versions = dep["deployments"][0].get("versions")
+                  verification["active_version_matches"] = (
+                      isinstance(versions, list) and len(versions) == 1
+                      and versions[0].get("version_id") == expected_version
+                      and versions[0].get("percentage") == 100)
+          identity = len(canonical) == 1 and verification["active_version_matches"]
+          isolation = (identity and expected_db_id != database
+                       and verification["exclusive_within_fable_inventory"]
+                       and verification["only_expected_bindings"] and verification["test_only"]
+                       and verification["workers_dev_disabled"] and verification["preview_urls_disabled"]
+                       and verification["custom_domains_absent"])
+          discovery["canonical_identity_accredited"] = identity
+          discovery["isolation_accredited"] = isolation
+          discovery["verified_memory_v2_candidates"] = int(identity and isolation)
+          if len(canonical) == 1:
+              canonical[0]["canonical_identity_accredited"] = identity
+              canonical[0]["isolation_accredited"] = isolation
+          report["memory_v2_remote_target"] = (
+              {"worker": expected_worker, "d1_id": expected_db_id, "d1_name": expected_worker,
+               "binding": "DB", "isolation_scope": "FABLE_inventory_and_no_public_workers_dev_previews_custom_domains",
+               "version_id": expected_version} if identity and isolation
+              else "NOT_DECLARED_IN_PR39")
           report["metadata_verified"] = (
               all(x["success"] for x in report["probes"].values())
               and report["probes"]["d1_metadata"]["expected_resource"]
