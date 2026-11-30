@@ -25,7 +25,7 @@ jobs:
 
           account = "3543787b81dd7a1931a127706f3b1848"
           database = "c82cd05c-febf-4106-aace-aa5e82a65533"
-          workers = ("fable-razona-prod", "fable-razona-d06-prod")
+          workers = ("fable-razona", "fable-razona-prod", "fable-razona-d06-prod")
           token = os.environ.get("CF_TOKEN", "")
           base = "https://api.cloudflare.com/client/v4/accounts/" + account
           out = pathlib.Path("audit-evidence")
@@ -38,6 +38,9 @@ jobs:
               "collected_utc": now.isoformat(),
               "probes": {},
               "scope": "control_plane_metadata_only",
+              "expected_legacy_worker": "fable-razona",
+              "memory_v2_remote_target": "NOT_DECLARED_IN_PR39",
+              "production_bindings_assessed_against_legacy": False,
               "remote_runtime_accredited": False,
               "schema_accredited": False,
           }
@@ -122,7 +125,7 @@ jobs:
               report["probes"][label]["expected_resource"] = False
 
           # Strict resource filter; never persist the returned audit entries.
-          for label, resource in (("audit_d06", workers[1]),
+          for label, resource in (("audit_d06", "fable-razona-d06-prod"),
                                   ("audit_d1", database)):
               events = get(label, "/logs/audit", {
                   "since": (now.date() - dt.timedelta(days=7)).isoformat(),
