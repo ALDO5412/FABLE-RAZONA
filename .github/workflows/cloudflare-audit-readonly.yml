@@ -175,3 +175,67 @@ jobs:
           path: audit-evidence/*.json
           if-no-files-found: error
           retention-days: 7
+  canonical-source-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 79b3d8aba319c129aa835d4dc7cd3c808550e2a5
+          persist-credentials: false
+      - name: Generate sanitized static source manifest (no application execution)
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import ast, hashlib, json, pathlib, subprocess
+          root = pathlib.Path.cwd()
+          paths = [
+              "docs/ADR-001-MEMORY-V2-CLEAN.md",
+              "src/memory-v2/worker.ts",
+              "src/memory-v2/service.ts",
+              "src/memory-v2/schema.sql",
+              "src/memory-v2/mediation.ts",
+              "plugin-candidate/runtime/fable_runtime/mediation.py",
+              "plugin-candidate/runtime/test_legal_adversarial.py",
+              "tests/memory-v2.test.mjs",
+              "tests/memory-v2-acl.test.mjs",
+              "tests/memory-v2-d06-integration.test.mjs",
+              "tests/fixtures/wrangler.memory-v2.toml",
+              ".github/workflows/validate.yml",
+          ]
+          head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          if head != "79b3d8aba319c129aa835d4dc7cd3c808550e2a5":
+              raise SystemExit("SOURCE_REF_MISMATCH")
+          source_hashes = {p: hashlib.sha256((root / p).read_bytes()).hexdigest() for p in paths}
+          legal_tree = ast.parse((root / paths[6]).read_text())
+          legal_methods = sum(isinstance(n, ast.FunctionDef) and n.name.startswith("test_")
+                              for n in ast.walk(legal_tree))
+          evidence = {
+              "scope": "STATIC_SOURCE_ONLY",
+              "architecture": "MEMORY_V2_PR39",
+              "candidate_head": head,
+              "source_sha256": source_hashes,
+              "legal_test_methods_declared": legal_methods,
+              "legal_adversarial_400_executed_by_this_job": 0,
+              "CIV_001_remote_persistence_accredited": False,
+              "CIV_002_real_provider_independence_accredited": False,
+              "QA_002_cross_conversation_accredited": False,
+              "QA_002_remote_recovery_accredited": False,
+              "QA_002_remote_idempotence_accredited": False,
+              "D06_security_runtime_accredited": False,
+          }
+          out = pathlib.Path("audit-static-evidence")
+          out.mkdir(exist_ok=True)
+          payload = (json.dumps(evidence, sort_keys=True, indent=2) + "\n").encode()
+          (out / "source-evidence.json").write_bytes(payload)
+          (out / "manifest.json").write_text(json.dumps({
+              "source-evidence.json": hashlib.sha256(payload).hexdigest()
+          }, indent=2) + "\n")
+          PY
+      - name: Upload static evidence manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: memory-v2-static-evidence
+          path: audit-static-evidence/*.json
+          if-no-files-found: error
+          retention-days: 7
