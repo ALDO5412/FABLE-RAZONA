@@ -54,3 +54,18 @@ test('D06 bridge: actual issuer-consumer-bridge-Python chain, local transport bo
   mode='actual';assert.equal((await mediate(req(),env,'different'))?.status,403);
  }finally{globalThis.fetch=original}
 });
+
+test('dedicated legal scope carries authenticated rejection and cannot be used without a decision consumer',async()=>{
+ const body=JSON.stringify({action:'legal_validate',case_id,state_id:'TEST-LEGAL-0001',operation_id:'TEST-OP-LEGAL-0001',expected_revision:0});
+ const target='https://test.invalid/v2/memory';
+ const make=()=>new Request(target,{method:'POST',headers:{'content-type':'application/json'},body});
+ const signed=await issueD06(make(),{...opts,memoryGrant:{...grant,permissions:['LEGAL_VALIDATE']}});
+ const req=()=>new Request(target,{method:'POST',headers:{'content-type':'application/json','x-fable-verification':JSON.stringify(signed)},body});
+ const env={D06_BRIDGE_TOKEN:transport,D06_VERIFIER:{fetch:async r=>Response.json(verify(await r.json()))}};
+ let decision;
+ assert.equal(await mediate(req(),env,principal,d=>{decision=d}),null);
+ assert.equal(decision.outcome,'FAIL');
+ assert.match(decision.envelope_sha256,/^[0-9a-f]{64}$/);
+ assert.equal((await mediate(req(),env,principal))?.status,403);
+ assert.equal((await mediate(req(),env,'other',()=>{}))?.status,403);
+});

@@ -53,7 +53,8 @@ export async function memoryScope(request){
   const raw=await request.clone().text();if(raw.length>32768)return null;
   const b=JSON.parse(raw);if(!b||typeof b!=="object"||Array.isArray(b))return null;
   case_id=b.case_id;
-  if(b.action==="semantic_embed")permissions=["MEMORY_INFERENCE","MEMORY_WRITE"];
+  if(b.action==="legal_validate")permissions=["LEGAL_VALIDATE"];
+  else if(b.action==="semantic_embed")permissions=["MEMORY_INFERENCE","MEMORY_WRITE"];
   else if(b.action==="semantic_text_search")permissions=["MEMORY_INFERENCE","MEMORY_SEARCH"];
   else if(b.action==="semantic_search")permissions=["MEMORY_SEARCH"];
   else if(!Object.hasOwn(b,"action"))permissions=["MEMORY_WRITE"];

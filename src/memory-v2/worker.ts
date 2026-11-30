@@ -1,7 +1,7 @@
 import {createRemoteJWKSet,jwtVerify} from 'jose';
 import {observeEmbedding,type EmbeddingEnv} from './embeddings.js';
-import {mediate} from './mediation.js';
-import {load,loadRevision,recoverContext,searchSemantic,authorizeEmbedding,save,saveProviderEmbedding,MemoryFault,type Env as StoreEnv,type SaveCommand} from './service.js';
+import {mediate,type LegalDecision} from './mediation.js';
+import {load,loadRevision,recoverContext,searchSemantic,authorizeEmbedding,save,saveProviderEmbedding,persistLegalDecision,MemoryFault,type Env as StoreEnv,type SaveCommand} from './service.js';
 
 export interface WorkerEnv extends StoreEnv, EmbeddingEnv {
  ACCESS_TEAM_DOMAIN?:string;
@@ -30,7 +30,8 @@ export async function authenticate(request:Request,env:WorkerEnv):Promise<{sub:s
 
 // Only called after an authenticated request by the worker entrypoint.
 export async function authorizedRequest(request:Request,env:WorkerEnv,principal:{sub:string}):Promise<Response>{
- const denied=await mediate(request,env,principal.sub);
+ let legalDecision:LegalDecision|undefined;
+ const denied=await mediate(request,env,principal.sub,d=>{legalDecision=d;});
  if(denied)return denied;
  const url=new URL(request.url);
  try {
@@ -51,6 +52,12 @@ export async function authorizedRequest(request:Request,env:WorkerEnv,principal:
   try{body=JSON.parse(content)}catch{return json({ok:false,error:'INVALID_JSON'},400)}
   if(!body||typeof body!=='object'||Array.isArray(body))return json({ok:false,error:'INVALID_COMMAND'},400);
   const search=body as Record<string,unknown>;
+  if(search.action==='legal_validate'){
+   if(!legalDecision||Object.keys(search).sort().join(',')!=='action,case_id,expected_revision,operation_id,state_id'||typeof search.case_id!=='string'||typeof search.state_id!=='string'||typeof search.operation_id!=='string'||search.expected_revision!==0)return json({ok:false,error:'INVALID_LEGAL_COMMAND'},400);
+   const stored=await persistLegalDecision(env,principal,{case_id:search.case_id,state_id:search.state_id,operation_id:search.operation_id,expected_revision:0},legalDecision);
+   return json({ok:legalDecision.outcome==='PASS',legal_decision:legalDecision,...stored},legalDecision.outcome==='PASS'?200:422);
+  }
+  if(legalDecision)return json({ok:false,error:'INVALID_LEGAL_COMMAND'},400);
   if(search.action==='semantic_embed'||search.action==='semantic_text_search'){
    const writing=search.action==='semantic_embed';
    const keys=writing?'action,case_id,expected_revision,operation_id,state_id,text':'action,case_id,limit,text';

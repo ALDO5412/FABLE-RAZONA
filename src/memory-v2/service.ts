@@ -1,4 +1,5 @@
 // FABLE Memory V2. Single canonical synthetic-only persistence service.
+import type {LegalDecision} from './mediation.js';
 import {embeddingInput,embeddingSource,observeEmbedding,EMBEDDING_MODEL,type EmbeddingEnv,type EmbeddingProvenanceV1,type ProvenanceType} from './embeddings.js';
 export interface Env { DB?: D1Database; RECEIPT_SECRET?:string; MEMORY_V2_TEST_ONLY?:string }
 export interface Principal { sub:string }
@@ -90,7 +91,7 @@ async function findReplay(db:D1Database,env:Env,p:Principal,cmd:WriteIdentity,ma
 // Generic writes cannot assert provider or fixture provenance. Preserve exact legacy replay.
 export async function save(env:Env,p:Principal,cmd:SaveCommand):Promise<WriteResult>{
  const db=await authorizeWrite(env,p,cmd);
- if(typeof cmd.value!=='string'||cmd.value.length>MAX_EXTERNAL_VALUE)throw new MemoryFault('INVALID_COMMAND',400);
+ if(cmd.state_id.startsWith('TEST-LEGAL-')||typeof cmd.value!=='string'||cmd.value.length>MAX_EXTERNAL_VALUE)throw new MemoryFault('INVALID_COMMAND',400);
  if(/^synthetic:[a-zA-Z0-9 _.-]{1,100}$/.test(cmd.value))return persist(db,env,p,cmd,async value=>value===cmd.value);
  if(memoryKind(cmd.state_id)!=='semantic')throw new MemoryFault('INVALID_COMMAND',400);
  const parsed=parseEmbedding(cmd.value);
@@ -118,6 +119,13 @@ export async function saveProviderEmbedding(env:Env&EmbeddingEnv,p:Principal,cmd
  // Recheck the case grant after the external call, before any write.
  await grant(db,p,cmd.case_id);
  return persist(db,env,p,{...cmd,value},matches);
+}
+// Internal-only legal transaction. A dedicated D06 decision, never a caller value, is stored.
+export async function persistLegalDecision(env:Env,p:Principal,cmd:WriteIdentity,decision:LegalDecision):Promise<WriteResult>{
+ if(!cmd.state_id.startsWith('TEST-LEGAL-')||cmd.expected_revision!==0)throw new MemoryFault('INVALID_LEGAL_COMMAND',400);
+ const db=await authorizeWrite(env,p,cmd);
+ const value=JSON.stringify({schema:'FABLE_LEGAL_DECISION_V1',...decision});
+ return persist(db,env,p,{...cmd,value},async stored=>stored===value);
 }
 async function persist(db:D1Database,env:Env,p:Principal,cmd:SaveCommand,matches:(value:string)=>Promise<boolean>):Promise<WriteResult>{
  if(cmd.value.length>MAX_VERSIONED_VALUE)throw new MemoryFault('INVALID_COMMAND',400);
@@ -147,6 +155,7 @@ async function persist(db:D1Database,env:Env,p:Principal,cmd:SaveCommand,matches
  const persisted=fromRow(op);await verified(env,persisted);
  if(canonical(persisted)!==canonical(receipt)||persisted.mac!==receipt.mac)throw new MemoryFault('READBACK_FAILED',503);
  // A later committed revision is legitimate; verify the immutable operation instead of requiring the head to remain unchanged.
+ if(await openRevision(env,op.payload_json,persisted)!==cmd.value)throw new MemoryFault('READBACK_FAILED',503);
  if(row.revision===next&&(row.payload_json!==encrypted||row.payload_sha256!==hash||row.receipt_mac!==receipt.mac))throw new MemoryFault('READBACK_FAILED',503);
  return {receipt,replayed:false};
 }

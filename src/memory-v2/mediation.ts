@@ -7,7 +7,8 @@ export interface MediationEnv { D06_VERIFIER?: Pick<Fetcher, "fetch">; D06_BRIDG
 
 import {requestDigest,memoryScope} from "../d06-context.mjs";
 export {requestDigest,memoryScope};
-export async function mediate(request: Request, env: MediationEnv, principalSub: string): Promise<Response | null> {
+export type LegalDecision={outcome:"PASS"|"FAIL";envelope_sha256:string;output_sha256:string;sources_sha256:string;request_sha256:string;policy_sha256:string;policy_version:string;verifier_version:string};
+export async function mediate(request: Request, env: MediationEnv, principalSub: string, onLegalDecision?: (decision:LegalDecision)=>void): Promise<Response | null> {
   const deny = () => Response.json({ok:false,error:"D06_VERIFICATION_DENIED"}, {status:403,headers:{"cache-control":"no-store"}});
   const token = request.headers.get("x-fable-verification");
   if (!token || token.length > 262144 || !env.D06_VERIFIER || !env.D06_BRIDGE_TOKEN || env.D06_BRIDGE_TOKEN.length<32 || !principalSub) return deny();
@@ -34,13 +35,20 @@ export async function mediate(request: Request, env: MediationEnv, principalSub:
       // Binary d06-2 reference replies are deliberately insufficient.
       const decision=result?.memory_authorization;
       const now=Date.now()/1000;
-      return result?.status==="PASS" && Object.entries(context).every(([key,value])=>result[key]===value)
+      const authorized=result?.status==="PASS" && Object.entries(context).every(([key,value])=>result[key]===value)
        && decision?.case_id===scope.case_id
        && Number.isFinite(decision.issued_at) && Number.isFinite(decision.expires_at)
        && decision.issued_at<=now && decision.issued_at>=now-60 && decision.expires_at>now && decision.expires_at<=decision.issued_at+60
        && Array.isArray(decision.permissions) && decision.permissions.length===scope.permissions.length
        && new Set(decision.permissions).size===scope.permissions.length
        && scope.permissions.every(p=>decision.permissions.includes(p));
+      if(!authorized)return false;
+      const legal=result.legal_decision;
+      if(scope.permissions.includes("LEGAL_VALIDATE")){
+        if(!onLegalDecision || !legal || Object.keys(legal).sort().join(",")!=="envelope_sha256,outcome,output_sha256,sources_sha256" || !["PASS","FAIL"].includes(legal.outcome) || !["envelope_sha256","output_sha256","sources_sha256"].every(k=>typeof legal[k]==="string" && /^[0-9a-f]{64}$/.test(legal[k])))return false;
+        onLegalDecision({...legal,request_sha256,policy_sha256:context.policy_sha256,policy_version:context.policy_version,verifier_version:context.verifier_version});
+      }else if(legal!==undefined)return false;
+      return true;
     };
     const timeout = new Promise<false>(resolve => { timer=setTimeout(() => {controller.abort();resolve(false);},D06_TIMEOUT_MS); });
     return await Promise.race([check(),timeout]) ? null : deny();
