@@ -294,3 +294,37 @@ test('PROV-08: missing, failed and malformed provider cannot create fallback rec
   for(const table of ['heads','operations','audit'])assert.equal((await p.env.DB.prepare('SELECT count(*) AS n FROM '+table).first()).n,0);
  }finally{if(p)await p.dispose();await rm(path,{recursive:true,force:true})}
 });
+
+test('legal D06 transaction: persisted PASS and FAIL, restart, replay, ACL and rollback (synthetic transport)',async()=>{
+ const path=await mkdtemp(join(tmpdir(),'fable-legal-'));let a,b;
+ const make=(i)=>({action:'legal_validate',case_id:command.case_id,state_id:'TEST-LEGAL-000'+i,operation_id:'TEST-OP-LEGAL-000'+i,expected_revision:0});
+ const request=body=>new Request('https://test.invalid/v2/memory',{method:'POST',headers:{'content-type':'application/json','x-fable-verification':'fixture'},body:JSON.stringify(body)});
+ const config=(p,outcome)=>({...env(p),D06_VERIFIER:{fetch:async r=>{
+  const input=await r.json(), base=await fixtureDecision(input).json();
+  return Response.json({...base,legal_decision:{outcome,envelope_sha256:'a'.repeat(64),output_sha256:'b'.repeat(64),sources_sha256:'c'.repeat(64)}});
+ }}});
+ try{
+  a=await proxy(path);await seed(a.env.DB);
+  const pass=await fixtureRequest(request(make(1)),config(a,'PASS'),principal);
+  assert.equal(pass.status,200);const positive=await pass.json();assert.equal(positive.receipt.revision,1);
+  const fail=await fixtureRequest(request(make(2)),config(a,'FAIL'),principal);
+  assert.equal(fail.status,422);const negative=await fail.json();assert.equal(negative.receipt.revision,1);
+  assert.equal((await fixtureRequest(request(make(3)),config(a,'PASS'),second)).status,403);
+  await assert.rejects(save(env(a),principal,{...command,state_id:'TEST-LEGAL-0004'}),/INVALID_COMMAND/);
+  await a.dispose();a=null;b=await proxy(path);
+  for(const [i,expected] of [[1,positive],[2,negative]]){
+   const loaded=await load(env(b),principal,command.case_id,make(i).state_id);
+   assert.deepEqual(loaded.receipt,expected.receipt);
+   assert.deepEqual(JSON.parse(loaded.value),{schema:'FABLE_LEGAL_DECISION_V1',...expected.legal_decision});
+  }
+  const replay=await fixtureRequest(request(make(1)),config(b,'PASS'),principal);
+  assert.equal(replay.status,200);assert.equal((await replay.json()).replayed,true);
+  assert.equal((await fixtureRequest(request(make(1)),config(b,'FAIL'),principal)).status,409);
+  const race=await Promise.all([fixtureRequest(request(make(3)),config(b,'PASS'),principal),fixtureRequest(request({...make(3),operation_id:'TEST-OP-LEGAL-RACE'}),config(b,'PASS'),principal)]);
+  assert.deepEqual(race.map(x=>x.status).sort(),[200,409]);
+  await b.env.DB.prepare("CREATE TRIGGER block_legal_audit BEFORE INSERT ON audit WHEN NEW.action='WRITE' BEGIN SELECT RAISE(ABORT,'AUDIT_BLOCKED'); END").run();
+  const blocked=await fixtureRequest(request(make(4)),config(b,'PASS'),principal);
+  assert.ok(blocked.status>=400);assert.equal((await b.env.DB.prepare('SELECT COUNT(*) AS n FROM operations').first()).n,3);
+  console.log('LEGAL_PERSISTENCE_LOCAL_EVIDENCE',JSON.stringify({positive:positive.receipt.payload_sha256,negative:negative.receipt.payload_sha256,restart:true,replay:true,concurrency:true,rollback:true,transport:'SYNTHETIC'}));
+ }finally{if(a)await a.dispose();if(b)await b.dispose();await rm(path,{recursive:true,force:true})}
+});
