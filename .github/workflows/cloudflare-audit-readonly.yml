@@ -300,6 +300,44 @@ jobs:
                           verification["runtime_configuration_matches_baseline"] = (
                               isinstance(old_runtime, dict) and bool(old_runtime)
                               and old_runtime == new_runtime)
+                  # Read-only, version-specific module comparison; never emit content.
+                  import base64
+                  def module_manifest(label, version):
+                      result = get(label, "/workers/workers/" + expected_worker +
+                                   "/versions/" + version, {"include": "modules"})
+                      if not isinstance(result, dict) or result.get("id") != version:
+                          return None
+                      modules = result.get("modules")
+                      main = result.get("main_module")
+                      if not isinstance(modules, list) or not modules or not isinstance(main, str):
+                          return None
+                      entries = {}
+                      try:
+                          for module in modules:
+                              name = module["name"]
+                              kind = module["content_type"]
+                              if (not isinstance(name, str) or not name or name in entries
+                                  or not isinstance(kind, str) or not kind):
+                                  return None
+                              raw = base64.b64decode(module["content_base64"], validate=True)
+                              entries[name] = {"type": kind, "sha256": hashlib.sha256(raw).hexdigest(),
+                                               "bytes": len(raw)}
+                      except (KeyError, TypeError, ValueError):
+                          return None
+                      if main not in entries:
+                          return None
+                      return {"main_module": main, "modules": entries}
+                  if active_version == "1428eb61-8546-4dca-87e0-eed727547ac0":
+                      old_manifest = module_manifest("canonical_baseline_modules", baseline_version)
+                      new_manifest = module_manifest("canonical_active_modules", active_version)
+                      report["version_content_comparison"] = {
+                          "baseline_version": baseline_version,
+                          "active_version": active_version,
+                          "baseline": old_manifest,
+                          "active": new_manifest,
+                          "modules_byte_identical": old_manifest is not None and
+                              new_manifest is not None and old_manifest == new_manifest,
+                          "scope": "version_specific_modules_and_entrypoint_no_source_disclosure"}
                   verification["active_version_matches"] = (
                       verification["script_etag_matches_baseline"]
                       and verification["runtime_configuration_matches_baseline"]
