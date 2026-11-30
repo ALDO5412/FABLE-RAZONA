@@ -155,6 +155,64 @@ jobs:
               elif events is not None:
                   report["probes"][label]["success"] = False
 
+          # Discovery of an existing project-owned V2 destination; no code/content or database rows.
+          # A name or binding alone does not prove canonical identity or material isolation.
+          import re
+          import uuid
+          inventory = get("fable_worker_inventory", "/workers/scripts")
+          discovery = {"candidates": [], "complete": False,
+                       "canonical_identity_accredited": False,
+                       "isolation_accredited": False}
+          report["memory_v2_discovery"] = discovery
+          if isinstance(inventory, list):
+              names = sorted({item.get("id") for item in inventory
+                              if isinstance(item, dict)
+                              and isinstance(item.get("id"), str)
+                              and re.fullmatch(r"fable(?:-[a-z0-9]+)+", item["id"])})
+              historical = set(workers)
+              candidates = [n for n in names if n not in historical]
+              discovery["project_worker_count"] = len(names)
+              discovery["candidate_worker_count"] = len(candidates)
+              if len(candidates) <= 30:
+                  complete = True
+                  for name in candidates:
+                      label = "candidate_" + name
+                      settings = get(label, "/workers/scripts/" + name + "/settings")
+                      if not isinstance(settings, dict) or not isinstance(settings.get("bindings"), list):
+                          complete = False
+                          continue
+                      bindings = [b for b in settings["bindings"] if isinstance(b, dict)]
+                      for b in bindings:
+                          if b.get("type") != "d1" or b.get("name") != "DB":
+                              continue
+                          try:
+                              db_id = str(uuid.UUID(str(b.get("database_id") or b.get("id"))))
+                          except (ValueError, TypeError):
+                              complete = False
+                              continue
+                          if b.get("database_id") and b.get("id") and b["database_id"] != b["id"]:
+                              complete = False
+                              continue
+                          meta = get(label + "_db_metadata", "/d1/database/" + db_id,
+                                     {"fields": "uuid,name"})
+                          if not isinstance(meta, dict) or meta.get("uuid") != db_id:
+                              complete = False
+                              continue
+                          db_name = meta.get("name")
+                          # Only project-owned identifiers; suppress arbitrary names.
+                          if not isinstance(db_name, str) or not re.fullmatch(r"fable(?:-[a-z0-9]+)+", db_name):
+                              complete = False
+                              continue
+                          discovery["candidates"].append({
+                              "worker": name, "binding": "DB", "d1_id": db_id,
+                              "d1_name": db_name, "binding_count": len(bindings),
+                              "different_from_known_legacy_d1": db_id != database,
+                              "canonical_identity_accredited": False,
+                              "isolation_accredited": False})
+                  discovery["complete"] = complete
+              else:
+                  discovery["reason"] = "PROJECT_INVENTORY_LIMIT"
+          report["memory_v2_remote_target"] = "NOT_DECLARED_IN_PR39"
           report["metadata_verified"] = (
               all(x["success"] for x in report["probes"].values())
               and report["probes"]["d1_metadata"]["expected_resource"]
