@@ -1,0 +1,160 @@
+name: Cloudflare audit readonly
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Collect strictly read-only sanitized metadata
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_AUDIT_TOKEN }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import datetime as dt
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          account = "3543787b81dd7a1931a127706f3b1848"
+          database = "c82cd05c-febf-4106-aace-aa5e82a65533"
+          workers = ("fable-razona-prod", "fable-razona-d06-prod")
+          token = os.environ.get("CF_TOKEN", "")
+          base = "https://api.cloudflare.com/client/v4/accounts/" + account
+          out = pathlib.Path("audit-evidence")
+          out.mkdir(exist_ok=True)
+          now = dt.datetime.now(dt.timezone.utc)
+          report = {
+              "architecture": "MEMORY_V2_PR39",
+              "commit": os.environ.get("GITHUB_SHA"),
+              "run_id": os.environ.get("GITHUB_RUN_ID"),
+              "collected_utc": now.isoformat(),
+              "probes": {},
+              "scope": "control_plane_metadata_only",
+              "remote_runtime_accredited": False,
+              "schema_accredited": False,
+          }
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+          opener = urllib.request.build_opener(NoRedirect())
+          def get(label, path, query=None):
+              status = {"http": None, "success": False}
+              report["probes"][label] = status
+              if not token:
+                  status["reason"] = "AUDIT_TOKEN_MISSING"
+                  return None
+              try:
+                  url = base + path
+                  if query:
+                      url += "?" + urllib.parse.urlencode(query)
+                  request = urllib.request.Request(
+                      url, method="GET",
+                      headers={"Authorization": "Bearer " + token,
+                               "Accept": "application/json"})
+                  with opener.open(request, timeout=12) as response:
+                      status["http"] = response.status
+                      raw = response.read(2097153)
+                  if len(raw) > 2097152:
+                      status["reason"] = "RESPONSE_LIMIT"
+                      return None
+                  body = json.loads(raw)
+                  status["success"] = (
+                      isinstance(body, dict) and body.get("success") is True
+                      and status["http"] == 200)
+                  return body.get("result") if status["success"] else None
+              except urllib.error.HTTPError as exc:
+                  status["http"] = exc.code
+              except Exception:
+                  status["reason"] = "REQUEST_OR_PARSE_FAILED"
+              return None
+
+          for worker in workers:
+              label = worker + "_settings"
+              result = get(label, "/workers/scripts/" + worker + "/settings")
+              if isinstance(result, dict):
+                  bindings = result.get("bindings")
+                  if isinstance(bindings, list):
+                      report["probes"][label]["binding_count"] = len(bindings)
+                      report["probes"][label]["d1_binding_count"] = sum(
+                          isinstance(b, dict) and b.get("type") == "d1"
+                          for b in bindings)
+                      report["probes"][label]["expected_d1_binding"] = any(
+                          isinstance(b, dict) and b.get("type") == "d1"
+                          and b.get("name") == "FABLE_DB"
+                          and b.get("id") == database for b in bindings)
+                  else:
+                      report["probes"][label]["binding_metadata_available"] = False
+              elif result is not None:
+                  report["probes"][label]["success"] = False
+
+          label = "d1_metadata"
+          d1 = get(label, "/d1/database/" + database,
+                   {"fields": "uuid,name,version"})
+          if isinstance(d1, dict):
+              report["probes"][label]["expected_resource"] = (
+                  d1.get("uuid") == database
+                  and d1.get("name") == "fable-razona-db")
+          else:
+              report["probes"][label]["expected_resource"] = False
+
+          # Strict resource filter; never persist the returned audit entries.
+          for label, resource in (("audit_d06", workers[1]),
+                                  ("audit_d1", database)):
+              events = get(label, "/logs/audit", {
+                  "since": (now.date() - dt.timedelta(days=7)).isoformat(),
+                  "before": now.isoformat(),
+                  "resource_id": resource, "limit": 25,
+                  "direction": "desc"})
+              samples = []
+              if isinstance(events, list):
+                  for event in events:
+                      if not isinstance(event, dict):
+                          continue
+                      res = event.get("resource")
+                      action = event.get("action")
+                      if not isinstance(res, dict) or not isinstance(action, dict):
+                          continue
+                      if res.get("id") != resource:
+                          continue
+                      kind = action.get("type")
+                      outcome = action.get("result")
+                      if kind not in ("create", "delete", "view", "update"):
+                          continue
+                      if outcome not in ("success", "failure"):
+                          continue
+                      samples.append({"action": kind, "outcome": outcome})
+                  report["probes"][label]["sanitized_sample"] = samples
+                  report["probes"][label]["matched_count"] = len(samples)
+              elif events is not None:
+                  report["probes"][label]["success"] = False
+
+          report["metadata_verified"] = (
+              all(x["success"] for x in report["probes"].values())
+              and report["probes"]["d1_metadata"]["expected_resource"]
+              and report["probes"][workers[0] + "_settings"].get(
+                  "expected_d1_binding", False))
+          payload = (json.dumps(report, sort_keys=True, indent=2) + "\n").encode()
+          (out / "metadata.json").write_bytes(payload)
+          (out / "manifest.json").write_text(json.dumps({
+              "metadata.json": hashlib.sha256(payload).hexdigest()
+          }, indent=2) + "\n")
+          raise SystemExit(0 if report["metadata_verified"] else 1)
+          PY
+      - name: Upload sanitized evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloudflare-audit-readonly
+          path: audit-evidence/*.json
+          if-no-files-found: error
+          retention-days: 7
