@@ -53,3 +53,47 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: '3543787b81dd7a1931a127706f3b1848'
         run: node scripts/verify-live-embeddings.mjs
+
+  cloudflare-audit:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'architecture/fable-adaptive-intelligence-v1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Read-only Cloudflare capability audit (no secrets or response bodies logged)
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: '3543787b81dd7a1931a127706f3b1848'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request, urllib.error
+          token=os.environ.get("CF_TOKEN","")
+          account=os.environ["CF_ACCOUNT"]
+          if not token:
+              print("AUDIT_TOKEN_MISSING")
+              raise SystemExit(1)
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          base="https://api.cloudflare.com/client/v4"
+          def probe(label,path):
+              req=urllib.request.Request(base+path,headers={"Authorization":"Bearer "+token,"Accept":"application/json"},method="GET")
+              try:
+                  with opener.open(req,timeout=15) as response:
+                      body=json.loads(response.read(2097152))
+                      result=body.get("result")
+                      print(json.dumps({"probe":label,"http":response.status,"success":body.get("success") is True,"count":len(result) if isinstance(result,list) else None}))
+              except urllib.error.HTTPError as e:
+                  print(json.dumps({"probe":label,"http":e.code,"success":False}))
+              except Exception as e:
+                  print(json.dumps({"probe":label,"error_type":type(e).__name__,"success":False}))
+          prefix="/accounts/"+account
+          probe("token_verify","/user/tokens/verify")
+          probe("workers_list",prefix+"/workers/scripts")
+          for name in ("fable-razona-prod","fable-razona-d06-prod","fable-razona-staging"):
+              probe(name+"_deployments",prefix+"/workers/scripts/"+name+"/deployments")
+              probe(name+"_settings",prefix+"/workers/scripts/"+name+"/settings")
+          probe("d1_list",prefix+"/d1/database")
+          probe("access_apps",prefix+"/access/apps")
+          probe("tunnels",prefix+"/cfd_tunnel")
+          PY
