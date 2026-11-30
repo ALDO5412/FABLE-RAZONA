@@ -83,7 +83,11 @@ jobs:
 
           expected_worker = "fable-memory-v2-canonical"
           expected_db_id = "4344d4df-926c-492c-a3c6-526bd88c3358"
-          expected_version = "cce03871-7e02-49e1-a682-734ad9b99f31"
+          baseline_version = "cce03871-7e02-49e1-a682-734ad9b99f31"
+          expected_config_sha256 = "c837d3a0743f544998b40c2778d2e0a1c3223ff1c3247fb4f702d0f7835965c9"
+          expected_variable_names = {"MEMORY_V2_TEST_ONLY", "ACCESS_ALLOWED_EMAIL",
+                                     "ACCESS_AUD", "ACCESS_TEAM_DOMAIN"}
+          active_version = None
           project_bindings = {}
           for worker in workers:
               label = worker + "_settings"
@@ -232,10 +236,16 @@ jobs:
           if len(canonical) == 1:
               current = project_bindings.get(expected_worker, [])
               verification["only_expected_bindings"] = (
-                  len(current) == 2 and
+                  len(current) == 5 and
                   sum(b.get("type") == "d1" and b.get("name") == "DB" for b in current) == 1 and
-                  sum(b.get("type") == "plain_text" and b.get("name") == "MEMORY_V2_TEST_ONLY"
-                      for b in current) == 1)
+                  sum(b.get("type") == "plain_text" for b in current) == 4 and
+                  {b.get("name") for b in current if b.get("type") == "plain_text"} ==
+                  expected_variable_names)
+              values = {b["name"]: b.get("text") for b in current
+                        if b.get("type") == "plain_text" and b.get("name") in expected_variable_names}
+              verification["authorized_variable_values_match"] = (
+                  hashlib.sha256(json.dumps(values, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+                  == expected_config_sha256)
               verification["test_only"] = any(
                   b.get("type") == "plain_text" and b.get("name") == "MEMORY_V2_TEST_ONLY"
                   and b.get("text") == "true" for b in current)
@@ -262,10 +272,39 @@ jobs:
               dep = get("canonical_deployment", "/workers/scripts/" + expected_worker + "/deployments")
               if isinstance(dep, dict) and isinstance(dep.get("deployments"), list) and dep["deployments"]:
                   versions = dep["deployments"][0].get("versions")
+                  if (isinstance(versions, list) and len(versions) == 1
+                      and isinstance(versions[0], dict) and versions[0].get("percentage") == 100):
+                      try:
+                          active_version = str(uuid.UUID(str(versions[0].get("version_id"))))
+                      except (ValueError, TypeError):
+                          active_version = None
+                  verification["baseline_version_id"] = baseline_version
+                  verification["active_version_id"] = active_version
+                  verification["script_etag_matches_baseline"] = False
+                  verification["runtime_configuration_matches_baseline"] = False
+                  if active_version and active_version != baseline_version:
+                      version_path = "/workers/scripts/" + expected_worker + "/versions/"
+                      original = get("canonical_baseline_version", version_path + baseline_version)
+                      updated = get("canonical_active_version", version_path + active_version)
+                      if (isinstance(original, dict) and original.get("id") == baseline_version
+                          and isinstance(updated, dict) and updated.get("id") == active_version):
+                          old = original.get("resources") or {}
+                          new = updated.get("resources") or {}
+                          old_script = old.get("script") or {}
+                          new_script = new.get("script") or {}
+                          etag = old_script.get("etag")
+                          verification["script_etag_matches_baseline"] = (
+                              isinstance(etag, str) and bool(etag) and etag == new_script.get("etag"))
+                          old_runtime = old.get("script_runtime")
+                          new_runtime = new.get("script_runtime")
+                          verification["runtime_configuration_matches_baseline"] = (
+                              isinstance(old_runtime, dict) and bool(old_runtime)
+                              and old_runtime == new_runtime)
                   verification["active_version_matches"] = (
-                      isinstance(versions, list) and len(versions) == 1
-                      and versions[0].get("version_id") == expected_version
-                      and versions[0].get("percentage") == 100)
+                      verification["script_etag_matches_baseline"]
+                      and verification["runtime_configuration_matches_baseline"]
+                      and verification["only_expected_bindings"]
+                      and verification["authorized_variable_values_match"])
           identity = len(canonical) == 1 and verification["active_version_matches"]
           isolation = (identity and expected_db_id != database
                        and verification["exclusive_within_fable_inventory"]
@@ -281,7 +320,7 @@ jobs:
           report["memory_v2_remote_target"] = (
               {"worker": expected_worker, "d1_id": expected_db_id, "d1_name": expected_worker,
                "binding": "DB", "isolation_scope": "FABLE_inventory_and_no_public_workers_dev_previews_custom_domains",
-               "version_id": expected_version} if identity and isolation
+               "version_id": active_version} if identity and isolation
               else "NOT_DECLARED_IN_PR39")
           report["metadata_verified"] = (
               all(x["success"] for x in report["probes"].values())
