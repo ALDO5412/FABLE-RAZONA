@@ -338,8 +338,17 @@ jobs:
                           "modules_byte_identical": old_manifest is not None and
                               new_manifest is not None and old_manifest == new_manifest,
                           "scope": "version_specific_modules_and_entrypoint_no_source_disclosure"}
+                  # Approved reconciled version: audit #12, exact module bytes match original.
+                  # Keep the original anchor and pin the observed content digest.
+                  comparison = report.get("version_content_comparison", {})
+                  pinned_manifest = {"main_module": "worker.js", "modules": {
+                      "worker.js": {"type": "application/javascript+module", "bytes": 82548,
+                                    "sha256": "37a824330b34daf4abacd2616edf7d02df2d46efe4eaca8c14baa9b32b3b44c3"}}}
                   verification["active_version_matches"] = (
-                      verification["script_etag_matches_baseline"]
+                      active_version == "1428eb61-8546-4dca-87e0-eed727547ac0"
+                      and comparison.get("modules_byte_identical") is True
+                      and comparison.get("baseline") == pinned_manifest
+                      and comparison.get("active") == pinned_manifest
                       and verification["runtime_configuration_matches_baseline"]
                       and verification["only_expected_bindings"]
                       and verification["authorized_variable_values_match"])
