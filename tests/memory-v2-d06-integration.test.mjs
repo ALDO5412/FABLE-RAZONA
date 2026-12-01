@@ -69,3 +69,61 @@ test('dedicated legal scope carries authenticated rejection and cannot be used w
  assert.equal((await mediate(req(),env,principal))?.status,403);
  assert.equal((await mediate(req(),env,'other',()=>{}))?.status,403);
 });
+
+import {createHmac} from 'node:crypto';
+import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {getPlatformProxy} from 'wrangler';
+import {authorizedRequest} from '../.test-build/memory-v2/worker.js';
+import {load} from '../.test-build/memory-v2/service.js';
+
+test('JPL canonical signed transaction: real Python guard, bridge, local D1, restart and concurrency',async()=>{
+ const path=await mkdtemp(join(tmpdir(),'fable-jpl-e2e-'));let a,b;
+ const original=globalThis.fetch;
+ const cid='TEST-JPL-2026',p={sub:principal},reviewKey='LOCAL_JPL_REVIEW_FIXTURE_ONLY';
+ const hash=x=>createHash('sha256').update(canonical(x)).digest('hex');
+ const sign=x=>createHmac('sha256',reviewKey).update(canonical(x)).digest('hex');
+ const now=Date.now(),iso=t=>new Date(t).toISOString();
+ const source_text='Synthetic fixture, not actual law';
+ const c={citation_id:'JPL-FIXTURE',proposition:'Synthetic proposition',url:'https://www.bcn.cl/synthetic-fixture',retrieved_at:iso(now-60000),effective_at:iso(now-86400000),source_sha256:createHash('sha256').update(source_text).digest('hex'),applicable_at:iso(now),effective_until:null,temporally_applicable:true,source_excerpt:'Synthetic fixture',source_text};
+ const review={source_validated:true,entailment_reviewed:true,reviewer_id:'fixture-reviewer'};
+ const {source_text:ignored,...fields}=c;
+ c.validation_receipt={...review,signature:sign({...fields,...review})};
+ const out={claims:[{epistemic:'I',inference_chain:['synthetic'],evidence_ids:[]}],jpl_request:{case_id:cid,tribunal:'Synthetic tribunal',comuna:'Test',materia:'TRANSITO',hechos:'Synthetic facts',fecha_hechos:'2026-01-01'}};
+ const candidate={case_id:cid,action_type:'ANALISIS',release_status:'CANDIDATE',product_hash:'a'.repeat(64),author_id:'fixture-author',output:out,output_sha256:hash(out),legal_citations:[c]};
+ const coverage={reviewer_id:'fixture-reviewer',classification:'LEGAL',complete_review:true,all_propositions_supported:true};
+ candidate.legal_coverage_receipt={...coverage,signature:sign({...coverage,case_id:cid,output_sha256:hash(out),citations_sha256:hash([c])})};
+ const proxy=()=>getPlatformProxy({configPath:'tests/fixtures/wrangler.memory-v2.toml',persist:{path:join(path,'db')},remoteBindings:false});
+ const env=x=>({DB:x.env.DB,RECEIPT_SECRET:'LOCAL_TEST_SECRET_NOT_FOR_PRODUCTION_0123456789',MEMORY_V2_TEST_ONLY:'true',D06_BRIDGE_TOKEN:transport,D06_VERIFIER:{fetch:r=>bridge.fetch(r,bridgeEnv)}});
+ const cmd=i=>({action:'legal_validate',case_id:cid,state_id:'TEST-LEGAL-JPL-'+i,operation_id:'TEST-OP-JPL-'+i,expected_revision:0});
+ const make=body=>new Request('https://test.invalid/v2/memory',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+ async function signed(body,e=candidate){const token=await issueD06(make(body),{principalSub:principal,envelope:e,memoryGrant:{principal_sub:principal,case_id:cid,permissions:['LEGAL_VALIDATE']},signingKey:key});const req=make(body);req.headers.set('x-fable-verification',JSON.stringify(token));return req}
+ let deny=false;
+ try{
+  await writeFile(join(path,'jpl_fixture.py'),"def legal_source_verifier(c):\n    return c.get('source_text') == 'Synthetic fixture, not actual law'\ndef legal_semantic_verifier(c):\n    return c.get('proposition') == 'Synthetic proposition' or (c.get('review_scope') == 'JPL_PROCEDURAL_COMPETENCE' and c.get('request', {}).get('materia') == 'TRANSITO')\ndef receipt_verifier(*args, **kwargs):\n    return False\n");
+  globalThis.fetch=async(target,init)=>{
+   assert.equal(target,upstream);assert.equal(new Headers(init.headers).get('authorization'),'Bearer '+upstreamKey);
+   const proc=spawnSync('python3',['-m','fable_runtime.mediation'],{cwd:'plugin-candidate/runtime',input:init.body,encoding:'utf8',env:{...process.env,PYTHONPATH:path,D06_HOST_PROVIDER_MODULE:deny?'missing_provider':'jpl_fixture',D06_SIGNING_KEY:key,D06_REVIEWER_KEY:reviewKey,PYTHONDONTWRITEBYTECODE:'1'}});
+   assert.equal(proc.status,0,proc.stderr);const result=JSON.parse(proc.stdout);return Response.json(result,{status:result.status==='PASS'?200:403});
+  };
+  a=await proxy();
+  const sql=(await readFile('src/memory-v2/schema.sql','utf8')).split('\n').filter(x=>!x.trimStart().startsWith('--')).join('\n');
+  for(const s of sql.split(/;\s*\n/).map(s=>s.trim()).filter(Boolean))await a.env.DB.prepare(s.replace(/;$/,'')).run();
+  await a.env.DB.prepare("INSERT INTO cases(case_id,status) VALUES(?,'synthetic')").bind(cid).run();
+  await a.env.DB.prepare('INSERT INTO grants(case_id,principal_sub) VALUES(?,?)').bind(cid,principal).run();
+  const positive=await authorizedRequest(await signed(cmd(1)),env(a),p);assert.equal(positive.status,200);const pos=await positive.json();
+  const bad=structuredClone(candidate);bad.legal_citations[0].source_text='tampered fixture';
+  const negative=await authorizedRequest(await signed(cmd(2),bad),env(a),p);assert.equal(negative.status,422);const neg=await negative.json();
+  const tampered=await signed(cmd(3));const token=JSON.parse(tampered.headers.get('x-fable-verification'));token.payload.envelope.output_sha256='0'.repeat(64);tampered.headers.set('x-fable-verification',JSON.stringify(token));
+  assert.equal((await authorizedRequest(tampered,env(a),p)).status,403);
+  deny=true;assert.equal((await authorizedRequest(await signed(cmd(3)),env(a),p)).status,403);deny=false;
+  await a.dispose();a=null;b=await proxy();
+  for(const [i,expected] of [[1,pos],[2,neg]]){const record=await load(env(b),p,cid,cmd(i).state_id);assert.deepEqual(record.receipt,expected.receipt);assert.deepEqual(JSON.parse(record.value),{schema:'FABLE_LEGAL_DECISION_V1',...expected.legal_decision});}
+  const replay=await authorizedRequest(await signed(cmd(1)),env(b),p);assert.equal(replay.status,200);assert.equal((await replay.json()).replayed,true);
+  const requests=await Promise.all([signed(cmd(3)),signed({...cmd(3),operation_id:'TEST-OP-JPL-RACE'})]);
+  const race=await Promise.all(requests.map(r=>authorizedRequest(r,env(b),p)));assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+  assert.equal((await b.env.DB.prepare('SELECT COUNT(*) AS n FROM operations').first()).n,3);
+  console.log('JPL_E2E_LOCAL_EVIDENCE',JSON.stringify({positive:pos.receipt.payload_sha256,negative:neg.receipt.payload_sha256,restart:true,replay:true,concurrency:true,tampering:true,providers:'SYNTHETIC'}));
+ }finally{globalThis.fetch=original;if(a)await a.dispose();if(b)await b.dispose();await rm(path,{recursive:true,force:true})}
+});

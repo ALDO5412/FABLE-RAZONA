@@ -1,0 +1,16 @@
+{
+  "domain": "FABLE_POLICIA",
+  "architecture": "MEMORY_V2_PR39",
+  "fail_closed": true,
+  "synthetic_only": true,
+  "ready_for_cases": false,
+  "release_authorized": false,
+  "required_controls": [
+    "D06",
+    "MEMORY_V2",
+    "LEGAL_COVERAGE",
+    "OFFICIAL_SOURCES",
+    "HUMAN_REVIEW"
+  ],
+  "independent_memory": false
+}

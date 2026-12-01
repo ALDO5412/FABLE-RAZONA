@@ -267,6 +267,14 @@ class FableGuard:
   out=e.get("output") or {}; raw=sha256_bytes(canonical(out))
   if e.get("output_sha256")!=raw: raise GateError("OUTPUT_INTEGRITY","hash de salida discordante")
   ledger=self.validate_evidence(case,e.get("evidence",[])); self.validate_claims(out,ledger); self.validate_legal_citations(e.get("legal_citations",[]),reviewer_key); self.validate_legal_coverage(e,reviewer_key)
+  # Domain specialization uses the same signed output and host-owned verifier.
+  if case.startswith("TEST-JPL-") or "jpl_request" in out:
+   from .policia import preflight
+   jpl=preflight(out.get("jpl_request"))
+   if jpl["case_id"]!=case or (e.get("legal_coverage_receipt") or {}).get("classification")!="LEGAL" or not e.get("legal_citations"):
+    raise GateError("JPL_BINDING","domain case and legal coverage required")
+   if self.legal_semantic_verifier is None or self.legal_semantic_verifier({"review_scope":"JPL_PROCEDURAL_COMPETENCE","request":out["jpl_request"],"request_sha256":jpl["request_sha256"],"required_review":jpl["required_procedural_review"],"output":out,"citations":e["legal_citations"]}) is not True:
+    raise GateError("JPL_COMPETENCE","independent procedural review required")
   for d in e.get("documents",[]):self.assert_document_safe(d,reviewer_key)
   for d in e.get("external_destinations",[]):self.assert_external_transfer(json.dumps(out,ensure_ascii=False),d)
   score=self.confidence_score(out,ledger)
