@@ -240,3 +240,100 @@ jobs:
           print(json.dumps({"scope":"credential_presence_unverified_claims_topology_negative_probe","runtime_authentication":"NOT_ACCREDITED","failed_checks":failures}))
           if failures: raise SystemExit(1)
           PY
+
+
+  remote-cryptographic-auth:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'architecture/fable-adaptive-intelligence-v1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify Access RS256 and exercise authenticated synthetic legal rejection on trusted host
+        env:
+          AUDIT_TOKEN: ${{ secrets.FABLE_AUDIT_READONLY }}
+          STAGING_JWT: ${{ secrets.STAGING_ACCESS_JWT }}
+          SIGNING_KEY: ${{ secrets.D06_SIGNING_KEY }}
+          TRANSPORT_TOKEN: ${{ secrets.D06_TRANSPORT_TOKEN }}
+          VERIFIER_URL: ${{ secrets.PYTHON_VERIFIER_URL }}
+          CF_ACCOUNT: '3543787b81dd7a1931a127706f3b1848'
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import {createPublicKey,verify,randomUUID,createHash} from 'node:crypto';
+          import {issueD06,canonical} from './scripts/issue_d06.js';
+          import {requestDigest,D06_POLICY_VERSION,D06_POLICY_SHA256,D06_VERIFIER_VERSION} from './src/d06-context.mjs';
+          const log=(check,success,extra={})=>console.log(JSON.stringify({check,success,...extra}));
+          const requireCheck=(condition,code)=>{if(!condition)throw new Error(code);};
+          const digest=v=>createHash('sha256').update(canonical(v)).digest('hex');
+          const issuer='https://odd-hat-efa1.cloudflareaccess.com';
+          const staging='https://fable-razona-staging.aldofloresp.workers.dev';
+          const env=process.env;
+          let phase='credential_presence';
+          async function jsonFetch(url,init={}){
+            const r=await fetch(url,{...init,redirect:'error',signal:AbortSignal.timeout(15000)});
+            requireCheck(r.ok,'HTTP_FAILURE');
+            const reader=r.body.getReader();let size=0;const chunks=[];
+            for(;;){const p=await reader.read();if(p.done)break;size+=p.value.length;if(size>4194304){await reader.cancel();throw Error('BODY_LIMIT');}chunks.push(Buffer.from(p.value));}
+            return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          }
+          try {
+            requireCheck(['AUDIT_TOKEN','STAGING_JWT','SIGNING_KEY','TRANSPORT_TOKEN','VERIFIER_URL'].every(k=>!!env[k]),'MISSING_SECRET');
+            phase='trusted_staging_audience';
+            const base='https://api.cloudflare.com/client/v4/accounts/'+env.CF_ACCOUNT;
+            const api=async path=>{const x=await jsonFetch(base+path,{headers:{authorization:'Bearer '+env.AUDIT_TOKEN}});requireCheck(x.success===true,'API_FAILURE');return x.result;};
+            const apps=await api('/access/apps');
+            const matches=apps.filter(a=>a.name==='FABLE RAZONA STAGING');
+            requireCheck(matches.length===1&&typeof matches[0].aud==='string'&&matches[0].aud.length>0,'STAGING_APP_NOT_UNIQUE');
+            const aud=matches[0].aud;
+            const settings=await api('/workers/scripts/fable-razona-staging/settings');
+            const binding=settings.bindings.filter(b=>b.name==='ACCESS_AUD'&&b.type==='plain_text');
+            requireCheck(binding.length===1&&binding[0].text===aud,'AUDIENCE_BINDING_MISMATCH');
+            log(phase,true);
+            phase='jwt_rs256_signature';
+            const jwt=env.STAGING_JWT;
+            const parts=jwt.split('.');
+            requireCheck(parts.length===3&&parts.every(p=>/^[A-Za-z0-9_-]+$/.test(p)),'MALFORMED_JWT');
+            const header=JSON.parse(Buffer.from(parts[0],'base64url'));
+            requireCheck(header.alg==='RS256'&&typeof header.kid==='string'&&!header.crit,'ALGORITHM_OR_HEADER');
+            const jwks=await jsonFetch(issuer+'/cdn-cgi/access/certs');
+            const keys=jwks.keys.filter(k=>k.kid===header.kid&&k.kty==='RSA'&&(!k.alg||k.alg==='RS256')&&(!k.use||k.use==='sig'));
+            requireCheck(keys.length===1,'KEY_NOT_UNIQUE');
+            const key=createPublicKey({key:keys[0],format:'jwk'});
+            requireCheck(verify('RSA-SHA256',Buffer.from(parts[0]+'.'+parts[1]),key,Buffer.from(parts[2],'base64url')),'SIGNATURE_INVALID');
+            log(phase,true);
+            phase='jwt_claims_verified';
+            const c=JSON.parse(Buffer.from(parts[1],'base64url')), now=Math.floor(Date.now()/1000);
+            requireCheck(c.iss===issuer&&(Array.isArray(c.aud)?c.aud.includes(aud):c.aud===aud),'ISSUER_OR_AUDIENCE');
+            requireCheck(Number.isFinite(c.exp)&&c.exp>now&&(!Object.hasOwn(c,'nbf')||(Number.isFinite(c.nbf)&&c.nbf<=now))&&(!Object.hasOwn(c,'iat')||(Number.isFinite(c.iat)&&c.iat<=now+60)),'JWT_EXPIRED_OR_NOT_YET_VALID');
+            requireCheck(typeof c.sub==='string'&&c.sub.length>0&&typeof c.email==='string'&&c.email.length>0,'PRINCIPAL_MISSING');
+            log(phase,true);
+            phase='trusted_host_transport';
+            const endpoint=new URL(env.VERIFIER_URL);
+            requireCheck(endpoint.protocol==='https:'&&!endpoint.username&&!endpoint.password&&!endpoint.search&&!endpoint.hash&&endpoint.pathname==='/verify'&&(!endpoint.port||endpoint.port==='443'),'INVALID_HOST_URL');
+            requireCheck(env.TRANSPORT_TOKEN.length>=32&&env.SIGNING_KEY.length>=32,'INVALID_SECRET_LENGTH');
+            const case_id='TEST-LEGAL-AUTH-'+randomUUID().replaceAll('-','').toUpperCase();
+            const body=JSON.stringify({action:'legal_validate',case_id,state_id:'TEST-LEGAL-AUTH-0001',operation_id:'TEST-OP-'+randomUUID(),expected_revision:0});
+            const request=new Request(staging+'/v2/memory',{method:'POST',headers:{'content-type':'application/json'},body});
+            const output={claims:[]};
+            const envelope={case_id,action_type:'ANALISIS',release_status:'CANDIDATE',product_hash:'a'.repeat(64),output,output_sha256:digest(output),legal_citations:[]};
+            const signed=await issueD06(request,{principalSub:c.sub,envelope,memoryGrant:{principal_sub:c.sub,case_id,permissions:['LEGAL_VALIDATE']},signingKey:env.SIGNING_KEY});
+            const context={request_sha256:await requestDigest(request),principal_sub:c.sub,nonce:randomUUID(),policy_version:D06_POLICY_VERSION,policy_sha256:D06_POLICY_SHA256,verifier_version:D06_VERIFIER_VERSION};
+            const response=await jsonFetch(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+env.TRANSPORT_TOKEN,'content-type':'application/json'},body:JSON.stringify({token:JSON.stringify(signed),...context})});
+            requireCheck(response.status==='PASS'&&Object.entries(context).every(([k,v])=>response[k]===v),'HOST_CONTEXT_MISMATCH');
+            const grant=response.memory_authorization;
+            requireCheck(grant?.case_id===case_id&&Array.isArray(grant.permissions)&&grant.permissions.length===1&&grant.permissions[0]==='LEGAL_VALIDATE'&&grant.expires_at>Date.now()/1000,'HOST_GRANT_MISMATCH');
+            const d=response.legal_decision;
+            requireCheck(d?.outcome==='FAIL'&&d.envelope_sha256===digest(envelope)&&d.output_sha256===digest(output)&&d.sources_sha256===digest([]),'EXPECTED_AUTHENTICATED_REJECTION_MISSING');
+            log(phase,true,{scope:'direct_host_synthetic_negative_only',remote_d1:false,bridge_exercised:false});
+          }catch(e){
+            log(phase,false,{error_type:e?.name||'Error'});
+            process.exitCode=1;
+          }
+          JS
