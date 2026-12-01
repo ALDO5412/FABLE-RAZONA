@@ -1,0 +1,53 @@
+{
+  "domain": "FABLE_POLICIA",
+  "status": "UNVERIFIED_CATALOG",
+  "sources": [
+    {
+      "law_number": 15231,
+      "provider": "BCN",
+      "verified": false
+    },
+    {
+      "law_number": 18287,
+      "provider": "BCN",
+      "verified": false
+    },
+    {
+      "law_number": 18290,
+      "provider": "BCN",
+      "verified": false
+    },
+    {
+      "law_number": 19496,
+      "provider": "BCN",
+      "verified": false
+    },
+    {
+      "law_number": 19925,
+      "provider": "BCN",
+      "verified": false
+    },
+    {
+      "law_number": 21442,
+      "provider": "BCN",
+      "verified": false
+    },
+    {
+      "law_number": 18695,
+      "provider": "BCN",
+      "verified": false
+    },
+    {
+      "law_number": 18490,
+      "provider": "BCN",
+      "verified": false
+    }
+  ],
+  "jurisprudence": {
+    "provider": "PJUD",
+    "verified": false
+  },
+  "municipal_ordinances": {
+    "verification": "territorial_and_temporal_required"
+  }
+}
