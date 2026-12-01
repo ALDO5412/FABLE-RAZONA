@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
-CASE_RE = re.compile(r"^(?:[A-Z0-9]+-RE[0-9]+-[0-9]{4}|FABLE-TEST-[A-Z0-9-]+-[0-9]{4})$")
+CASE_RE = re.compile(r"^(?:[A-Z0-9]+-RE[0-9]+-[0-9]{4}|FABLE-TEST-[A-Z0-9-]+-[0-9]{4}|TEST-[A-Z0-9_-]{4,60})$")
 EVID_RE = re.compile(r"^EV-[A-Z0-9-]+-[0-9]{4}-[0-9]{4}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 ACTION_TYPES = {"BORRADOR","ANALISIS","CARGOS","SOBRESEIMIENTO","VISTA_FISCAL","SANCION","DESTITUCION","DENUNCIA_PENAL","CIERRE_DEFINITIVO","ACTO_PATRIMONIAL"}
@@ -135,8 +135,9 @@ class StateStore:
   return d
 
 class FableGuard:
- def __init__(self,policy=None,receipt_verifier=None):
+ def __init__(self,policy=None,receipt_verifier=None,legal_source_verifier=None,legal_semantic_verifier=None):
   self.policy=policy or Policy(); self.receipt_verifier=receipt_verifier
+  self.legal_source_verifier=legal_source_verifier; self.legal_semantic_verifier=legal_semantic_verifier
  def scan_untrusted_document(self,text): return [p.pattern for p in INJECTION_PATTERNS if p.search(text)]
  def assert_document_safe(self,doc,key=None):
   if doc.get("trust_boundary")!="UNTRUSTED_EVIDENCE": raise GateError("PROMPT_INJECTION","documento no marcado como evidencia no confiable")
@@ -170,16 +171,53 @@ class FableGuard:
   for c in citations:
    needed=("citation_id","proposition","url","retrieved_at","effective_at","source_sha256")
    if any(not c.get(x) for x in needed): raise GateError("CITATION","cita incompleta")
-   require_sha(c.get("source_sha256"),"CITATION"); parse_time(c["retrieved_at"],"CITATION"); parse_time(c["effective_at"],"CITATION")
-   host=urlparse(c["url"]).hostname or ""
+   require_sha(c.get("source_sha256"),"CITATION")
+   retrieved=parse_time(c["retrieved_at"],"CITATION"); effective=parse_time(c["effective_at"],"CITATION")
+   applicable=parse_time(c.get("applicable_at",""),"TEMPORAL_VALIDITY")
+   now=datetime.now(timezone.utc)
+   if retrieved>now or (now-retrieved).total_seconds()>self.policy.max_source_age_hours*3600 or effective>applicable:
+    raise GateError("TEMPORAL_VALIDITY","fecha de fuente o aplicabilidad inválida")
+   if c.get("effective_until") is not None and applicable>=parse_time(c["effective_until"],"TEMPORAL_VALIDITY"):
+    raise GateError("TEMPORAL_VALIDITY","fuente fuera de vigencia")
+   source=c.get("source_text"); excerpt=c.get("source_excerpt")
+   if not isinstance(source,str) or not source.strip() or sha256_bytes(source.encode("utf-8"))!=c["source_sha256"]:
+    raise GateError("CITATION_SOURCE","contenido de fuente ausente o hash discordante")
+   if not isinstance(excerpt,str) or not excerpt.strip() or excerpt not in source:
+    raise GateError("CITATION_ENTAILMENT","extracto no localizado en fuente")
+   parsed=urlparse(c["url"]); host=parsed.hostname or ""
+   if parsed.scheme!="https" or parsed.username or parsed.password: raise GateError("CITATION_SOURCE","URL HTTPS oficial requerida")
    if self.policy.require_official_legal_sources and host not in OFFICIAL_HOSTS: raise GateError("CITATION_SOURCE",f"fuente jurídica no oficial: {host}")
-   r=c.get("validation_receipt") or {}; payload={k:c.get(k) for k in ("citation_id","proposition","url","retrieved_at","effective_at","source_sha256")}; payload.update({"source_validated":r.get("source_validated"),"entailment_reviewed":r.get("entailment_reviewed"),"reviewer_id":r.get("reviewer_id")})
+   r=c.get("validation_receipt") or {}; payload={k:c.get(k) for k in ("citation_id","proposition","url","retrieved_at","effective_at","source_sha256","applicable_at","effective_until","temporally_applicable","source_excerpt")}; payload.update({"source_validated":r.get("source_validated"),"entailment_reviewed":r.get("entailment_reviewed"),"reviewer_id":r.get("reviewer_id")})
    if key is None or r.get("source_validated") is not True or r.get("entailment_reviewed") is not True or not verify_hmac(payload,r.get("signature",""),key): raise GateError("CITATION_ENTAILMENT","validación de fuente y entailment independiente no acreditada")
    if c.get("temporally_applicable") is not True: raise GateError("TEMPORAL_VALIDITY","vigencia temporal no acreditada")
+   if not isinstance(r.get("reviewer_id"),str) or not r["reviewer_id"].strip():
+    raise GateError("CITATION_ENTAILMENT","revisor no identificado")
+   # Host-wired independent verifiers only; envelope flags cannot authorize release.
+   if self.legal_source_verifier is None or self.legal_source_verifier(c) is not True:
+    raise GateError("CITATION_SOURCE","procedencia independiente no acreditada")
+   if self.legal_semantic_verifier is None or self.legal_semantic_verifier(c) is not True:
+    raise GateError("CITATION_ENTAILMENT","correspondencia semántica independiente no acreditada")
+ def validate_legal_coverage(self,e,key):
+  out=e.get("output") or {}; citations=e.get("legal_citations",[])
+  # All nonempty outputs require independent classification of the complete output.
+  if not out or out=={"claims":[]}:
+   if not citations:return
+  r=e.get("legal_coverage_receipt") or {}
+  payload={"case_id":e.get("case_id"),"output_sha256":e.get("output_sha256"),"citations_sha256":sha256_bytes(canonical(citations)),"reviewer_id":r.get("reviewer_id"),"classification":r.get("classification"),"complete_review":r.get("complete_review"),"all_propositions_supported":r.get("all_propositions_supported")}
+  if not key or not payload["reviewer_id"] or payload["reviewer_id"]==e.get("author_id") or not e.get("author_id") or not verify_hmac(payload,r.get("signature",""),key) or payload["complete_review"] is not True:
+   raise GateError("LEGAL_COVERAGE","independent complete-output review required; human review pending")
+  if payload["classification"]=="NON_LEGAL" and not citations:
+   if self.legal_semantic_verifier is None or self.legal_semantic_verifier({"review_scope":"COMPLETE_OUTPUT_CLASSIFICATION","output":out,"classification":"NON_LEGAL"}) is not True:
+    raise GateError("LEGAL_COVERAGE","clasificación no jurídica independiente no acreditada")
+   return
+  if payload["classification"]!="LEGAL" or not citations or payload["all_propositions_supported"] is not True:
+   raise GateError("INSUFFICIENT_EVIDENCE","legal output blocked; human review pending")
+  if any(not c.get("validation_receipt",{}).get("reviewer_id") or c.get("validation_receipt",{}).get("reviewer_id")==e.get("author_id") for c in citations):
+   raise GateError("SEGREGATION","legal source reviewer must be independent")
  def confidence_score(self,output,ledger):
   claims=output.get("claims",[])
   if not claims:return 0
-  verified=sum(c.get("epistemic")=="V" for c in claims); contrad=sum(bool(c.get("contradicted")) for c in claims); missing=sum(not c.get("evidence_ids") for c in claims); adverse=sum(all(ledger[e].get("adverse_checked") for e in c.get("evidence_ids",[]) if e in ledger) for c in claims)
+  verified=sum(c.get("epistemic")=="V" for c in claims); contrad=sum(bool(c.get("contradicted")) for c in claims); missing=sum(not c.get("evidence_ids") for c in claims); adverse=sum(bool(c.get("evidence_ids")) and all(ledger[e].get("adverse_checked") for e in c.get("evidence_ids",[]) if e in ledger) for c in claims)
   return max(0,min(100,round(100*(.55*verified/len(claims)+.25*adverse/len(claims)+.20*(1-(contrad+missing)/len(claims))))))
  def validate_claims(self,output,ledger):
   for c in output.get("claims",[]):
@@ -228,7 +266,10 @@ class FableGuard:
   require_sha(e.get("product_hash"),"VERSION")
   out=e.get("output") or {}; raw=sha256_bytes(canonical(out))
   if e.get("output_sha256")!=raw: raise GateError("OUTPUT_INTEGRITY","hash de salida discordante")
-  ledger=self.validate_evidence(case,e.get("evidence",[])); self.validate_claims(out,ledger); self.validate_legal_citations(e.get("legal_citations",[]),reviewer_key)
+  ledger=self.validate_evidence(case,e.get("evidence",[])); self.validate_claims(out,ledger); self.validate_legal_citations(e.get("legal_citations",[]),reviewer_key); self.validate_legal_coverage(e,reviewer_key)
+  if e.get("module") == "FABLE_POLICIA" or "policia_review" in out or "policia_receipt" in e:
+   from .policia import validate_policia
+   validate_policia(e,reviewer_key,self.legal_semantic_verifier)
   for d in e.get("documents",[]):self.assert_document_safe(d,reviewer_key)
   for d in e.get("external_destinations",[]):self.assert_external_transfer(json.dumps(out,ensure_ascii=False),d)
   score=self.confidence_score(out,ledger)
