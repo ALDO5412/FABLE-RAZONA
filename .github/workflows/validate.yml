@@ -163,3 +163,80 @@ jobs:
           print(json.dumps({"audit":"capability_only","success":not failures,"failed_probes":failures}))
           if failures: raise SystemExit(1)
           PY
+
+
+  remote-authentication:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'architecture/fable-adaptive-intelligence-v1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Verify existing staging JWT and inventory trusted endpoints without disclosing credentials
+        env:
+          AUDIT_TOKEN: ${{ secrets.FABLE_AUDIT_READONLY }}
+          STAGING_JWT: ${{ secrets.STAGING_ACCESS_JWT }}
+          BRIDGE_TOKEN: ${{ secrets.D06_BRIDGE_TOKEN }}
+          SIGNING_KEY: ${{ secrets.D06_SIGNING_KEY }}
+          TRANSPORT_TOKEN: ${{ secrets.D06_TRANSPORT_TOKEN }}
+          VERIFIER_URL: ${{ secrets.PYTHON_VERIFIER_URL }}
+          CF_ACCOUNT: '3543787b81dd7a1931a127706f3b1848'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, json, time, base64, urllib.request, urllib.error, urllib.parse
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          failures=[]
+          def report(check,ok,**extra):
+              print(json.dumps(dict(check=check,success=bool(ok),**extra)))
+              if not ok: failures.append(check)
+          for name in ("AUDIT_TOKEN","STAGING_JWT","BRIDGE_TOKEN","SIGNING_KEY","TRANSPORT_TOKEN","VERIFIER_URL"):
+              report("present_"+name,bool(os.environ.get(name)))
+          try:
+              jwt=os.environ["STAGING_JWT"]
+              payload=jwt.split(".")[1]
+              claims=json.loads(base64.urlsafe_b64decode(payload+"="*(-len(payload)%4)))
+              issuer=claims.get("iss")
+              report("jwt_claims_unverified",issuer=="https://odd-hat-efa1.cloudflareaccess.com" and isinstance(claims.get("exp"),(int,float)) and claims["exp"]>time.time(),expired=not isinstance(claims.get("exp"),(int,float)) or claims["exp"]<=time.time())
+          except Exception:
+              report("jwt_claims_unverified",False)
+          def api(path):
+              req=urllib.request.Request("https://api.cloudflare.com/client/v4/accounts/"+os.environ["CF_ACCOUNT"]+path,headers={"Authorization":"Bearer "+os.environ["AUDIT_TOKEN"],"Accept":"application/json"})
+              with opener.open(req,timeout=15) as res:
+                  raw=res.read(4194305)
+                  if len(raw)>4194304: raise ValueError("limit")
+                  body=json.loads(raw)
+                  if body.get("success") is not True: raise ValueError("api")
+                  return body["result"]
+          try:
+              workers=api("/workers/scripts")
+              names=[w.get("id") for w in workers if isinstance(w,dict) and isinstance(w.get("id"),str)]
+              print(json.dumps({"check":"worker_inventory","names":names}))
+              report("worker_inventory",bool(names))
+              for name in names:
+                  if not name.startswith("fable-"): continue
+                  settings=api("/workers/scripts/"+urllib.parse.quote(name,safe="")+"/settings")
+                  print(json.dumps({"check":"binding_inventory","worker":name,"bindings":[{"name":b.get("name"),"type":b.get("type"),**({"service":b.get("service")} if b.get("type")=="service" else {})} for b in settings.get("bindings",[])]}))
+              apps=api("/access/apps")
+              print(json.dumps({"check":"access_inventory","apps":[{"name":a.get("name"),"domain":a.get("domain"),"type":a.get("type")} for a in apps]}))
+              report("access_inventory",bool(apps))
+          except Exception as e:
+              report("topology_inventory",False,error_type=type(e).__name__)
+          try:
+              endpoint=urllib.parse.urlsplit(os.environ["VERIFIER_URL"])
+              valid=endpoint.scheme=="https" and bool(endpoint.hostname) and not endpoint.username and not endpoint.password and not endpoint.query and not endpoint.fragment and endpoint.path=="/verify" and endpoint.port in (None,443)
+              report("verifier_url_shape",valid)
+              if valid:
+                  # No credential sent: test only reachability and denial boundary.
+                  request=urllib.request.Request(os.environ["VERIFIER_URL"],data=b"{}",headers={"Content-Type":"application/json"},method="POST")
+                  try:
+                      with opener.open(request,timeout=10) as res: status=res.status
+                  except urllib.error.HTTPError as e: status=e.code
+                  report("anonymous_verifier_denied",status in (401,403),http=status)
+          except Exception as e:
+              report("verifier_reachability",False,error_type=type(e).__name__)
+          print(json.dumps({"scope":"credential_presence_unverified_claims_topology_negative_probe","runtime_authentication":"NOT_ACCREDITED","failed_checks":failures}))
+          if failures: raise SystemExit(1)
+          PY
