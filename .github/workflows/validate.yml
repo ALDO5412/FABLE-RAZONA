@@ -103,6 +103,63 @@ jobs:
           probe("d1_list",prefix+"/d1/database")
           probe("access_apps",prefix+"/access/apps")
           probe("tunnels",prefix+"/cfd_tunnel")
+          # Compare immutable deployed versions, not just the latest uploaded script.
+          import hashlib, uuid
+          worker=prefix+"/workers/scripts/fable-razona-d06-prod"
+          baseline="cce03871-7e02-49e1-a682-734ad9b99f31"
+          def get_json(path):
+              req=urllib.request.Request(base+path,headers={"Authorization":"Bearer "+token,"Accept":"application/json"})
+              with opener.open(req,timeout=15) as response:
+                  body=json.loads(response.read(4194304))
+                  if body.get("success") is not True: raise ValueError("API_FAILURE")
+                  return body["result"]
+          def digest_content(version):
+              req=urllib.request.Request(base+worker+"/versions/"+version+"/content",headers={"Authorization":"Bearer "+token})
+              with opener.open(req,timeout=15) as response:
+                  raw=response.read(16777217)
+                  if not raw or len(raw)>16777216: raise ValueError("CONTENT_LIMIT")
+                  # Multipart boundaries can vary; compare decoded named module bytes.
+                  import email, email.policy
+                  ct=response.headers.get("Content-Type","")
+                  if ct.lower().startswith("multipart/"):
+                      msg=email.message_from_bytes(("Content-Type: "+ct+"\r\nMIME-Version: 1.0\r\n\r\n").encode()+raw,policy=email.policy.default)
+                      parts=[]
+                      for part in msg.iter_parts():
+                          name=part.get_param("name",header="content-disposition")
+                          if not name: raise ValueError("UNNAMED_PART")
+                          payload=part.get_payload(decode=True)
+                          if payload is None: raise ValueError("MISSING_PART")
+                          if name=="metadata":
+                              payload=json.dumps(json.loads(payload),sort_keys=True,separators=(",",":")).encode()
+                          parts.append((name,hashlib.sha256(payload).hexdigest()))
+                      if not parts or len({p[0] for p in parts})!=len(parts): raise ValueError("INVALID_PARTS")
+                      return hashlib.sha256(json.dumps(sorted(parts),separators=(",",":")).encode()).hexdigest()
+                  return hashlib.sha256(raw).hexdigest()
+          try:
+              deployments=get_json(worker+"/deployments")
+              rows=deployments.get("deployments",[]) if isinstance(deployments,dict) else deployments
+              if not rows: raise ValueError("NO_DEPLOYMENT")
+              versions=rows[0]["versions"]
+              if len(versions)!=1 or versions[0]["percentage"]!=100: raise ValueError("SPLIT_DEPLOYMENT")
+              active=str(uuid.UUID(versions[0]["version_id"]))
+              a,b=digest_content(baseline),digest_content(active)
+              print(json.dumps({"identity":"D06_BASELINE_CONTENT","baseline":baseline,"active":active,"baseline_sha256":a,"active_sha256":b,"matches":a==b}))
+              if a!=b: failures.append("d06_baseline_content")
+          except Exception as e:
+              failures.append("d06_baseline_content")
+              print(json.dumps({"identity":"D06_BASELINE_CONTENT","error_type":type(e).__name__,"matches":False}))
+          try:
+              settings=get_json(worker+"/settings")
+              bindings=settings.get("bindings",[])
+              safe=[{"name":x.get("name"),"type":x.get("type")} for x in bindings]
+              expected={"D06_BRIDGE_TOKEN","PYTHON_VERIFIER_URL","PYTHON_VERIFIER_TOKEN","PYTHON_ACCESS_CLIENT_ID","PYTHON_ACCESS_CLIENT_SECRET"}
+              actual={x["name"] for x in safe}
+              match=actual==expected
+              print(json.dumps({"configuration":"D06_BINDING_NAMES","bindings":safe,"matches":match,"scope":"names_only"}))
+              if not match: failures.append("d06_binding_names")
+          except Exception as e:
+              failures.append("d06_binding_names")
+              print(json.dumps({"configuration":"D06_BINDING_NAMES","error_type":type(e).__name__,"matches":False}))
           print(json.dumps({"audit":"capability_only","success":not failures,"failed_probes":failures}))
           if failures: raise SystemExit(1)
           PY
