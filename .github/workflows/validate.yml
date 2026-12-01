@@ -284,6 +284,10 @@ jobs:
             httpStatus=null;
             const r=await fetch(url,{...init,redirect:'error',signal:AbortSignal.timeout(15000)});
             httpStatus=r.status;
+            if(!r.ok&&phase==='trusted_host_transport'){
+              const mime=(r.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
+              log('host_http_evidence',false,{http_status:r.status,cloudflare_edge:r.headers.has('cf-ray'),access_header_present:r.headers.has('cf-access-denied')||r.headers.has('cf-access-authenticated-user-email'),response_format:mime==='application/json'?'JSON':mime==='text/html'?'HTML':'OTHER'});
+            }
             requireCheck(r.ok,'HTTP_FAILURE');
             const reader=r.body.getReader();let size=0;const chunks=[];
             for(;;){const p=await reader.read();if(p.done)break;size+=p.value.length;if(size>4194304){await reader.cancel();throw Error('BODY_LIMIT');}chunks.push(Buffer.from(p.value));}
@@ -324,6 +328,12 @@ jobs:
             httpStatus=null;
             const endpoint=new URL(env.VERIFIER_URL);
             requireCheck(endpoint.protocol==='https:'&&!endpoint.username&&!endpoint.password&&!endpoint.search&&!endpoint.hash&&endpoint.pathname==='/verify'&&(!endpoint.port||endpoint.port==='443'),'INVALID_HOST_URL');
+            const host=endpoint.hostname.toLowerCase();
+            const suffixes=[['onrender.com','RENDER'],['workers.dev','CLOUDFLARE_WORKERS'],['trycloudflare.com','CLOUDFLARE_QUICK_TUNNEL'],['vercel.app','VERCEL'],['railway.app','RAILWAY'],['fly.dev','FLY'],['ngrok-free.app','NGROK'],['ngrok.io','NGROK'],['oraclecloud.com','ORACLE_CLOUD']];
+            const provider=suffixes.find(([suffix])=>host===suffix||host.endsWith('.'+suffix))?.[1]||'CUSTOM_OR_UNKNOWN';
+            const destinations=apps.flatMap(a=>[a.domain,...(Array.isArray(a.self_hosted_domains)?a.self_hosted_domains:[]),...(Array.isArray(a.destinations)?a.destinations.map(d=>d?.uri):[])]).filter(v=>typeof v==='string');
+            const exactMatch=destinations.some(v=>{try{return new URL(v.includes('://')?v:'https://'+v).hostname.toLowerCase()===host;}catch{return false;}});
+            log('verifier_host_classification',true,{provider,exact_access_host_match:exactMatch,scope:'account_inventory_only'});
             requireCheck(env.TRANSPORT_TOKEN.length>=32&&env.SIGNING_KEY.length>=32,'INVALID_SECRET_LENGTH');
             const case_id='TEST-LEGAL-AUTH-'+randomUUID().replaceAll('-','').toUpperCase();
             const body=JSON.stringify({action:'legal_validate',case_id,state_id:'TEST-LEGAL-AUTH-0001',operation_id:'TEST-OP-'+randomUUID(),expected_revision:0});
