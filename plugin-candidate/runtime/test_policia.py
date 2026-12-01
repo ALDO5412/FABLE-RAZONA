@@ -38,3 +38,26 @@ class TestPolicia(unittest.TestCase):
     def test_invalid_input_type(self):
         with self.assertRaises(GateError):
             preflight([])
+
+    def test_canonical_guard_requires_domain_review(self):
+        from fable_runtime.core import FableGuard, canonical, sha256_bytes
+        from unittest.mock import patch
+        output={"claims":[], "jpl_request":self.request}
+        envelope=dict(case_id=self.request["case_id"],action_type="ANALISIS",
+                      release_status="CANDIDATE",product_hash="a"*64,output=output,
+                      output_sha256=sha256_bytes(canonical(output)),
+                      legal_citations=[{"synthetic":True}],
+                      legal_coverage_receipt={"classification":"LEGAL"})
+        # Isolate the domain gate; existing suite tests cryptographic citation checks.
+        for verifier in (None,lambda request:False):
+            guard=FableGuard(legal_semantic_verifier=verifier)
+            with patch.object(guard,"validate_legal_citations"), patch.object(guard,"validate_legal_coverage"):
+                with self.assertRaises(GateError):
+                    guard.validate_output(envelope)
+        guard=FableGuard(legal_semantic_verifier=lambda request:True)
+        with patch.object(guard,"validate_legal_citations"), patch.object(guard,"validate_legal_coverage"):
+            self.assertEqual(guard.validate_output(envelope)["status"],"PASS")
+            output["jpl_request"]=dict(self.request,case_id="TEST-JPL-OTHER")
+            envelope["output_sha256"]=sha256_bytes(canonical(output))
+            with self.assertRaises(GateError):
+                guard.validate_output(envelope)
