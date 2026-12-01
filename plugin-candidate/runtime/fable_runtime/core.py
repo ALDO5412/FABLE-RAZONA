@@ -267,6 +267,9 @@ class FableGuard:
   out=e.get("output") or {}; raw=sha256_bytes(canonical(out))
   if e.get("output_sha256")!=raw: raise GateError("OUTPUT_INTEGRITY","hash de salida discordante")
   ledger=self.validate_evidence(case,e.get("evidence",[])); self.validate_claims(out,ledger); self.validate_legal_citations(e.get("legal_citations",[]),reviewer_key); self.validate_legal_coverage(e,reviewer_key)
+  if e.get("module") == "FABLE_POLICIA" or "policia_review" in out or "policia_receipt" in e:
+   from .policia import validate_policia
+   validate_policia(e,reviewer_key,self.legal_semantic_verifier)
   for d in e.get("documents",[]):self.assert_document_safe(d,reviewer_key)
   for d in e.get("external_destinations",[]):self.assert_external_transfer(json.dumps(out,ensure_ascii=False),d)
   score=self.confidence_score(out,ledger)
