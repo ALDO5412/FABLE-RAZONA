@@ -276,8 +276,12 @@ jobs:
           const staging='https://fable-razona-staging.aldofloresp.workers.dev';
           const env=process.env;
           let phase='credential_presence';
+          let httpStatus=null;
+          const safeCodes=new Set(['MISSING_SECRET','HTTP_FAILURE','BODY_LIMIT','API_FAILURE','STAGING_APP_NOT_UNIQUE','AUDIENCE_BINDING_MISMATCH','MALFORMED_JWT','ALGORITHM_OR_HEADER','KEY_NOT_UNIQUE','SIGNATURE_INVALID','ISSUER_OR_AUDIENCE','JWT_EXPIRED_OR_NOT_YET_VALID','PRINCIPAL_MISSING','INVALID_HOST_URL','INVALID_SECRET_LENGTH','INVALID_ISSUER_INPUT','MEMORY_GRANT_REQUIRED','CASE_MISMATCH','HOST_CONTEXT_MISMATCH','HOST_GRANT_MISMATCH','EXPECTED_AUTHENTICATED_REJECTION_MISSING']);
           async function jsonFetch(url,init={}){
+            httpStatus=null;
             const r=await fetch(url,{...init,redirect:'error',signal:AbortSignal.timeout(15000)});
+            httpStatus=r.status;
             requireCheck(r.ok,'HTTP_FAILURE');
             const reader=r.body.getReader();let size=0;const chunks=[];
             for(;;){const p=await reader.read();if(p.done)break;size+=p.value.length;if(size>4194304){await reader.cancel();throw Error('BODY_LIMIT');}chunks.push(Buffer.from(p.value));}
@@ -315,6 +319,7 @@ jobs:
             requireCheck(typeof c.sub==='string'&&c.sub.length>0&&typeof c.email==='string'&&c.email.length>0,'PRINCIPAL_MISSING');
             log(phase,true);
             phase='trusted_host_transport';
+            httpStatus=null;
             const endpoint=new URL(env.VERIFIER_URL);
             requireCheck(endpoint.protocol==='https:'&&!endpoint.username&&!endpoint.password&&!endpoint.search&&!endpoint.hash&&endpoint.pathname==='/verify'&&(!endpoint.port||endpoint.port==='443'),'INVALID_HOST_URL');
             requireCheck(env.TRANSPORT_TOKEN.length>=32&&env.SIGNING_KEY.length>=32,'INVALID_SECRET_LENGTH');
@@ -333,7 +338,8 @@ jobs:
             requireCheck(d?.outcome==='FAIL'&&d.envelope_sha256===digest(envelope)&&d.output_sha256===digest(output)&&d.sources_sha256===digest([]),'EXPECTED_AUTHENTICATED_REJECTION_MISSING');
             log(phase,true,{scope:'direct_host_synthetic_negative_only',remote_d1:false,bridge_exercised:false});
           }catch(e){
-            log(phase,false,{error_type:e?.name||'Error'});
+            const code=safeCodes.has(e?.message)?e.message:(e instanceof SyntaxError?'INVALID_JSON':e?.name==='TimeoutError'?'TIMEOUT':e?.name==='AbortError'?'ABORTED':e instanceof TypeError?'TYPE_OR_NETWORK_FAILURE':'UNCLASSIFIED_FAILURE');
+            log(phase,false,{error_code:code,http_status:httpStatus});
             process.exitCode=1;
           }
           JS
