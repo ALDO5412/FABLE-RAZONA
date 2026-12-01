@@ -262,6 +262,8 @@ jobs:
           SIGNING_KEY: ${{ secrets.D06_SIGNING_KEY }}
           TRANSPORT_TOKEN: ${{ secrets.D06_TRANSPORT_TOKEN }}
           VERIFIER_URL: ${{ secrets.PYTHON_VERIFIER_URL }}
+          ACCESS_CLIENT_ID: ${{ secrets.PYTHON_ACCESS_CLIENT_ID }}
+          ACCESS_CLIENT_SECRET: ${{ secrets.PYTHON_ACCESS_CLIENT_SECRET }}
           CF_ACCOUNT: '3543787b81dd7a1931a127706f3b1848'
         shell: bash
         run: |
@@ -277,7 +279,7 @@ jobs:
           const env=process.env;
           let phase='credential_presence';
           let httpStatus=null;
-          const safeCodes=new Set(['MISSING_SECRET','HTTP_FAILURE','BODY_LIMIT','API_FAILURE','STAGING_APP_NOT_UNIQUE','AUDIENCE_BINDING_MISMATCH','MALFORMED_JWT','ALGORITHM_OR_HEADER','KEY_NOT_UNIQUE','SIGNATURE_INVALID','ISSUER_OR_AUDIENCE','JWT_EXPIRED_OR_NOT_YET_VALID','PRINCIPAL_MISSING','INVALID_HOST_URL','INVALID_SECRET_LENGTH','INVALID_ISSUER_INPUT','MEMORY_GRANT_REQUIRED','CASE_MISMATCH','HOST_CONTEXT_MISMATCH','HOST_GRANT_MISMATCH','EXPECTED_AUTHENTICATED_REJECTION_MISSING']);
+          const safeCodes=new Set(['MISSING_SECRET','HTTP_FAILURE','BODY_LIMIT','API_FAILURE','STAGING_APP_NOT_UNIQUE','AUDIENCE_BINDING_MISMATCH','MALFORMED_JWT','ALGORITHM_OR_HEADER','KEY_NOT_UNIQUE','SIGNATURE_INVALID','ISSUER_OR_AUDIENCE','JWT_EXPIRED_OR_NOT_YET_VALID','PRINCIPAL_MISSING','INVALID_HOST_URL','INVALID_SECRET_LENGTH','ACCESS_SERVICE_CREDENTIALS_INCOMPLETE','INVALID_ISSUER_INPUT','MEMORY_GRANT_REQUIRED','CASE_MISMATCH','HOST_CONTEXT_MISMATCH','HOST_GRANT_MISMATCH','EXPECTED_AUTHENTICATED_REJECTION_MISSING']);
           async function jsonFetch(url,init={}){
             httpStatus=null;
             const r=await fetch(url,{...init,redirect:'error',signal:AbortSignal.timeout(15000)});
@@ -330,7 +332,11 @@ jobs:
             const envelope={case_id,action_type:'ANALISIS',release_status:'CANDIDATE',product_hash:'a'.repeat(64),output,output_sha256:digest(output),legal_citations:[]};
             const signed=await issueD06(request,{principalSub:c.sub,envelope,memoryGrant:{principal_sub:c.sub,case_id,permissions:['LEGAL_VALIDATE']},signingKey:env.SIGNING_KEY});
             const context={request_sha256:await requestDigest(request),principal_sub:c.sub,nonce:randomUUID(),policy_version:D06_POLICY_VERSION,policy_sha256:D06_POLICY_SHA256,verifier_version:D06_VERIFIER_VERSION};
-            const response=await jsonFetch(endpoint.href,{method:'POST',headers:{authorization:'Bearer '+env.TRANSPORT_TOKEN,'content-type':'application/json'},body:JSON.stringify({token:JSON.stringify(signed),...context})});
+            requireCheck(Boolean(env.ACCESS_CLIENT_ID)===Boolean(env.ACCESS_CLIENT_SECRET),'ACCESS_SERVICE_CREDENTIALS_INCOMPLETE');
+            const headers={authorization:'Bearer '+env.TRANSPORT_TOKEN,'content-type':'application/json'};
+            if(env.ACCESS_CLIENT_ID){headers['CF-Access-Client-Id']=env.ACCESS_CLIENT_ID;headers['CF-Access-Client-Secret']=env.ACCESS_CLIENT_SECRET;}
+            log('trusted_host_access_credentials',true,{service_token_configured:Boolean(env.ACCESS_CLIENT_ID)});
+            const response=await jsonFetch(endpoint.href,{method:'POST',headers,body:JSON.stringify({token:JSON.stringify(signed),...context})});
             requireCheck(response.status==='PASS'&&Object.entries(context).every(([k,v])=>response[k]===v),'HOST_CONTEXT_MISMATCH');
             const grant=response.memory_authorization;
             requireCheck(grant?.case_id===case_id&&Array.isArray(grant.permissions)&&grant.permissions.length===1&&grant.permissions[0]==='LEGAL_VALIDATE'&&grant.expires_at>Date.now()/1000,'HOST_GRANT_MISMATCH');
