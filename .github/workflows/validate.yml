@@ -142,12 +142,24 @@ jobs:
               versions=rows[0]["versions"]
               if len(versions)!=1 or versions[0]["percentage"]!=100: raise ValueError("SPLIT_DEPLOYMENT")
               active=str(uuid.UUID(versions[0]["version_id"]))
+              # Official version metadata is supplementary evidence, not a substitute for the original content gate.
+              try:
+                  va,vb=(get_json(worker+"/versions/"+v) for v in (baseline,active))
+                  ea,eb=(v.get("resources",{}).get("script",{}).get("etag") for v in (va,vb))
+                  print(json.dumps({"identity":"D06_VERSION_METADATA","baseline":baseline,"active":active,"etag_available":bool(ea and eb),"etag_matches":bool(ea and eb and ea==eb)}))
+                  for label,v in (("baseline",va),("active",vb)):
+                      bindings=v.get("resources",{}).get("bindings",[])
+                      print(json.dumps({"check":"D06_VERSION_BINDINGS","version":label,"bindings":[{"name":x.get("name"),"type":x.get("type")} for x in bindings]}))
+              except urllib.error.HTTPError as e:
+                  print(json.dumps({"check":"D06_VERSION_METADATA","http":e.code,"success":False}))
+              except Exception as e:
+                  print(json.dumps({"check":"D06_VERSION_METADATA","error_type":type(e).__name__,"success":False}))
               a,b=digest_content(baseline),digest_content(active)
               print(json.dumps({"identity":"D06_BASELINE_CONTENT","baseline":baseline,"active":active,"baseline_sha256":a,"active_sha256":b,"matches":a==b}))
               if a!=b: failures.append("d06_baseline_content")
           except Exception as e:
               failures.append("d06_baseline_content")
-              print(json.dumps({"identity":"D06_BASELINE_CONTENT","error_type":type(e).__name__,"matches":False}))
+              print(json.dumps({"identity":"D06_BASELINE_CONTENT","error_type":type(e).__name__,"http":e.code if isinstance(e,urllib.error.HTTPError) else None,"matches":False}))
           try:
               settings=get_json(worker+"/settings")
               bindings=settings.get("bindings",[])
@@ -160,6 +172,17 @@ jobs:
           except Exception as e:
               failures.append("d06_binding_names")
               print(json.dumps({"configuration":"D06_BINDING_NAMES","error_type":type(e).__name__,"matches":False}))
+          # Inventory the isolated canonical Worker independently; never retarget historical controls.
+          try:
+              canonical_settings=get_json(prefix+"/workers/scripts/fable-memory-v2-canonical/settings")
+              cb=canonical_settings.get("bindings",[])
+              required={"ACCESS_ALLOWED_EMAIL":"plain_text","ACCESS_AUD":"plain_text","ACCESS_TEAM_DOMAIN":"plain_text","DB":"d1","MEMORY_V2_TEST_ONLY":"plain_text","D06_VERIFIER":"service","D06_BRIDGE_TOKEN":"secret_text"}
+              missing=[k for k,t in required.items() if sum(x.get("name")==k and x.get("type")==t for x in cb)!=1]
+              print(json.dumps({"check":"CANONICAL_D06_D1_BINDINGS","missing_or_wrong_type":missing,"bindings":[{"name":x.get("name"),"type":x.get("type"),**({"service":x.get("service")} if x.get("type")=="service" else {})} for x in cb],"success":not missing,"scope":"inventory_only"}))
+              if missing: failures.append("canonical_d06_d1_bindings")
+          except Exception as e:
+              failures.append("canonical_d06_d1_bindings")
+              print(json.dumps({"check":"CANONICAL_D06_D1_BINDINGS","error_type":type(e).__name__,"success":False}))
           print(json.dumps({"audit":"capability_only","success":not failures,"failed_probes":failures}))
           if failures: raise SystemExit(1)
           PY
