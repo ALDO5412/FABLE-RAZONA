@@ -267,8 +267,15 @@ class FableGuard:
   out=e.get("output") or {}; raw=sha256_bytes(canonical(out))
   if e.get("output_sha256")!=raw: raise GateError("OUTPUT_INTEGRITY","hash de salida discordante")
   quiebra=e.get("module") == "FABLE_QUIEBRA" or "quiebra_review" in out or "quiebra_receipt" in e
+  tributario=e.get("module") == "FABLE_TRIBUTARIO" or "tributario_review" in out or "tributario_receipt" in e
   official_hosts=OFFICIAL_HOSTS | {"www.superir.gob.cl", "superir.gob.cl"} if quiebra else OFFICIAL_HOSTS
+  if tributario:
+   from .tributario import HOSTS as tributario_hosts
+   official_hosts=official_hosts | tributario_hosts
   ledger=self.validate_evidence(case,e.get("evidence",[])); self.validate_claims(out,ledger); self.validate_legal_citations(e.get("legal_citations",[]),reviewer_key,official_hosts=official_hosts); self.validate_legal_coverage(e,reviewer_key)
+  if tributario:
+   from .tributario import validate_tributario
+   validate_tributario(e,reviewer_key,self.legal_semantic_verifier,ledger)
   if quiebra:
    from .quiebra import validate_quiebra
    validate_quiebra(e,reviewer_key,self.legal_semantic_verifier,ledger)
@@ -283,5 +290,7 @@ class FableGuard:
   gates={"CASE":"PASS","ACTION_TYPE":"PASS","INTEGRITY":"PASS","EVIDENCE":"PASS","CITATION":"PASS" if e.get("legal_citations") else "NOT_APPLICABLE","DOCUMENT":"PASS" if e.get("documents") else "NOT_APPLICABLE","EXTERNAL_TRANSFER":"PASS" if e.get("external_destinations") else "NOT_APPLICABLE","PERSISTENCE":"PASS" if e.get("final") else "NOT_APPLICABLE","HUMAN":"PASS" if e.get("action_type") in CRITICAL_ACTIONS else "NOT_APPLICABLE"}
   if quiebra:
    gates["QUIEBRA_TEST_REVIEW"]="PASS"
+  if tributario:
+   gates["TRIBUTARIO_TEST_REVIEW"]="PASS"
   return {"status":"PASS","case_id":case,"structural_coverage":{"score":score,"label":"STRUCTURAL_COVERAGE_NOT_TRUST"},"validated_at":utcnow(),"policy_version":self.policy.policy_version,"gates":gates}
 

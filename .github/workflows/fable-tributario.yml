@@ -1,0 +1,56 @@
+name: FABLE TRIBUTARIO - candidato aislado
+on:
+  push:
+    branches: [specialization/fable-tributario-pr39]
+  pull_request:
+    paths:
+      - '.github/workflows/fable-tributario.yml'
+      - 'plugin-candidate/runtime/fable_runtime/tributario.py'
+      - 'plugin-candidate/runtime/fable_runtime/core.py'
+      - 'plugin-candidate/runtime/test_tributario.py'
+      - 'src/memory-v2/tributario-projection.ts'
+      - 'tests/tributario-projection.test.mjs'
+permissions:
+  contents: read
+jobs:
+  tributario-test-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Ejecutar 400 pruebas tributarias y 420 regresiones canónicas
+        working-directory: plugin-candidate/runtime
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 -V | tee tributario-environment.log
+          git rev-parse HEAD | tee -a tributario-environment.log
+          python3 -m unittest -v test_tributario 2>&1 | tee tributario-tests.log
+          grep -Eq '^Ran 400 tests in ' tributario-tests.log
+          python3 -m unittest -v test_quiebra test_legal_adversarial test_pjud_evidence test_policia 2>&1 | tee tributario-regressions.log
+          grep -Eq '^Ran 420 tests in ' tributario-regressions.log
+      - name: Probar la proyección Facturas con el motor tributario
+        shell: bash
+        run: |
+          set -o pipefail
+          npm ci --no-audit --no-fund
+          npx tsc --strict --target ES2022 --module NodeNext --moduleResolution NodeNext --rootDir src --outDir .test-build src/memory-v2/tributario-projection.ts
+          node --test tests/tributario-projection.test.mjs 2>&1 | tee plugin-candidate/runtime/tributario-facturas.log
+      - name: Registrar huellas del código y las pruebas
+        if: always()
+        shell: bash
+        run: |
+          set -o pipefail
+          sha256sum plugin-candidate/runtime/fable_runtime/{core,mediation,quiebra,tributario}.py \
+            plugin-candidate/runtime/policy.json plugin-candidate/runtime/test_tributario.py \
+            src/memory-v2/tributario-projection.ts tests/tributario-projection.test.mjs \
+            plugin-candidate/runtime/tributario-*.log > plugin-candidate/runtime/tributario-sha256.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fable-tributario-test-evidence
+          path: plugin-candidate/runtime/tributario-*.log
+          if-no-files-found: error
