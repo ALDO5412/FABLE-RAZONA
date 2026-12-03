@@ -1,0 +1,45 @@
+-- Memory V2: dedicated synthetic-only database. Never apply to the existing fable-razona-db.
+PRAGMA foreign_keys = ON;
+CREATE TABLE cases(
+ case_id TEXT PRIMARY KEY CHECK(case_id GLOB 'TEST-*'),
+ status TEXT NOT NULL CHECK(status='synthetic')
+);
+CREATE TABLE grants(
+ case_id TEXT NOT NULL REFERENCES cases(case_id),
+ principal_sub TEXT NOT NULL,
+ PRIMARY KEY(case_id,principal_sub)
+);
+CREATE TABLE heads(
+ case_id TEXT NOT NULL REFERENCES cases(case_id),
+ state_id TEXT NOT NULL,
+ revision INTEGER NOT NULL CHECK(revision>=1),
+ payload_json TEXT NOT NULL,
+ payload_sha256 TEXT NOT NULL,
+ operation_id TEXT NOT NULL UNIQUE,
+ receipt_mac TEXT NOT NULL,
+ PRIMARY KEY(case_id,state_id)
+);
+CREATE TABLE operations(
+ operation_id TEXT PRIMARY KEY,
+ case_id TEXT NOT NULL REFERENCES cases(case_id),
+ state_id TEXT NOT NULL,
+ principal_sub TEXT NOT NULL,
+ expected_revision INTEGER NOT NULL,
+ revision INTEGER NOT NULL,
+ payload_sha256 TEXT NOT NULL,
+ receipt_mac TEXT NOT NULL,
+ created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TABLE audit(
+ audit_id TEXT PRIMARY KEY,
+ operation_id TEXT,
+ case_id TEXT NOT NULL REFERENCES cases(case_id),
+ principal_sub TEXT NOT NULL,
+ action TEXT NOT NULL,
+ outcome TEXT NOT NULL,
+ created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TRIGGER no_ops_update BEFORE UPDATE ON operations BEGIN SELECT RAISE(ABORT,'IMMUTABLE_OPERATIONS'); END;
+CREATE TRIGGER no_ops_delete BEFORE DELETE ON operations BEGIN SELECT RAISE(ABORT,'IMMUTABLE_OPERATIONS'); END;
+CREATE TRIGGER no_audit_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT,'IMMUTABLE_AUDIT'); END;
+CREATE TRIGGER no_audit_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT,'IMMUTABLE_AUDIT'); END;

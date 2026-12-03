@@ -1,0 +1,67 @@
+import {createRemoteJWKSet,jwtVerify} from 'jose';
+import {mediate} from './mediation.js';
+import {load,save,MemoryFault,type Env as StoreEnv,type SaveCommand} from './service.js';
+
+export interface WorkerEnv extends StoreEnv {
+ ACCESS_TEAM_DOMAIN?:string;
+ ACCESS_AUD?:string;
+ ACCESS_ALLOWED_EMAIL?:string;
+ D06_VERIFIER?:Pick<Fetcher,'fetch'>;
+}
+const headers={'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'};
+const json=(payload:unknown,status=200)=>Response.json(payload,{status,headers});
+
+export async function authenticate(request:Request,env:WorkerEnv):Promise<{sub:string}|null>{
+ if(env.MEMORY_V2_TEST_ONLY!=='true'||!env.ACCESS_TEAM_DOMAIN||!env.ACCESS_AUD||!env.ACCESS_ALLOWED_EMAIL)return null;
+ if(!/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(env.ACCESS_TEAM_DOMAIN))return null;
+ const token=request.headers.get('cf-access-jwt-assertion');if(!token)return null;
+ try {
+  const issuer='https://'+env.ACCESS_TEAM_DOMAIN;
+  const keyset=createRemoteJWKSet(new URL(issuer+'/cdn-cgi/access/certs'));
+  const verified=await jwtVerify(token,keyset,{issuer,audience:env.ACCESS_AUD,algorithms:['RS256'],requiredClaims:['sub','exp','email']});
+  const email=verified.payload.email;
+  if(typeof verified.payload.sub!=='string'||!verified.payload.sub
+    ||typeof email!=='string'||email.trim().toLowerCase()!==env.ACCESS_ALLOWED_EMAIL.toLowerCase())return null;
+  return {sub:verified.payload.sub};
+ }catch{return null}
+}
+
+// Only called after an authenticated request by the worker entrypoint.
+export async function authorizedRequest(request:Request,env:WorkerEnv,principal:{sub:string}):Promise<Response>{
+ const denied=await mediate(request,env,principal.sub);
+ if(denied)return denied;
+ const url=new URL(request.url);
+ try {
+  if(request.method==='GET'){
+   if(url.searchParams.size!==2||url.searchParams.getAll('case_id').length!==1||url.searchParams.getAll('state_id').length!==1)return json({ok:false,error:'INVALID_QUERY'},400);
+   const result=await load(env,principal,url.searchParams.get('case_id')||'',url.searchParams.get('state_id')||'');
+   return json({ok:true,...result});
+  }
+  if(request.method!=='POST')return json({ok:false,error:'METHOD_NOT_ALLOWED'},405);
+  if(request.headers.get('content-type')?.split(';')[0].trim()!=='application/json')return json({ok:false,error:'JSON_REQUIRED'},400);
+  const content=await request.text();
+  if(content.length>2048)return json({ok:false,error:'TOO_LARGE'},413);
+  let body:unknown;
+  try{body=JSON.parse(content)}catch{return json({ok:false,error:'INVALID_JSON'},400)}
+  if(!body||typeof body!=='object'||Array.isArray(body))return json({ok:false,error:'INVALID_COMMAND'},400);
+  const allowed=['case_id','state_id','operation_id','expected_revision','value'];
+  const obj=body as Record<string,unknown>;
+  if(Object.keys(obj).length!==allowed.length||Object.keys(obj).some(x=>!allowed.includes(x)))return json({ok:false,error:'INVALID_COMMAND'},400);
+  const result=await save(env,principal,obj as SaveCommand);
+  return json({ok:true,...result});
+ }catch(error){
+  if(error instanceof MemoryFault)return json({ok:false,error:error.code},error.status);
+  console.error('MEMORY_V2_UNEXPECTED');
+  return json({ok:false,error:'MEMORY_UNAVAILABLE'},503);
+ }
+}
+export default {
+ async fetch(request:Request,env:WorkerEnv):Promise<Response>{
+  const path=new URL(request.url).pathname;
+  if(request.method==='GET'&&path==='/healthz')return json({ok:true,readyForCases:false});
+  if(path!=='/v2/memory')return json({ok:false,error:'NOT_FOUND'},404);
+  const principal=await authenticate(request,env);
+  if(!principal)return json({ok:false,error:'UNAUTHORIZED'},401);
+  return authorizedRequest(request,env,principal);
+ }
+};
