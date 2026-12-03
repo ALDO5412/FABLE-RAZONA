@@ -1,3 +1,4 @@
+# FABLE checks run without network access after dependencies are prepared.
 name: OpenClaw technical profile smoke test
 
 on:
