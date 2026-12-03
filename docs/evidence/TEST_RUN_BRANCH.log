@@ -1,0 +1,17 @@
+[NO EXECUTED — NOT A TEST LOG]
+UTC 2026-10-21T12:14:19Z
+Ejecutor: ChatGPT
+Rama objetivo: fix/auditoria-p0
+Intentado: git ls-remote https://github.com/ALDO5412/FABLE-RAZONA.git HEAD
+Salida literal:
+fatal: unable to access 'https://github.com/ALDO5412/FABLE-RAZONA.git/': Could not resolve host: github.com
+Entorno local: git 2.47.3; Node v22.16.0; npm 10.9.2.
+[ND] npm ci y npm test NO se ejecutaron: no está disponible el checkout completo de la rama.
+[ND] Total ejecutadas/aprobadas/fallidas: NO DETERMINADO para este SHA.
+Comando pendiente (registrar SHA antes y después):
+git checkout fix/auditoria-p0
+git rev-parse HEAD
+npm ci
+npm test -- --reporter=verbose > docs/evidence/TEST_RUN_BRANCH.log 2>&1
+echo "EXIT=$?"
+NOTA: esa invocación con --reporter puede no pasar flags correctamente al node --test detrás de npm script; validar y usar node --test --test-reporter=spec tests/*.test.mjs tras compilación si falla por argumentos.

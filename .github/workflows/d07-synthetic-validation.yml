@@ -1,0 +1,59 @@
+name: D07 synthetic CI validation (no deploy)
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'package*.json'
+      - '.github/workflows/d07-synthetic-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: d07-validation-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: 'true'
+      NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+      NPM_CONFIG_FETCH_RETRIES: '4'
+      NPM_CONFIG_FETCH_RETRY_MINTIMEOUT: '20000'
+      NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT: '120000'
+      WRANGLER_SEND_METRICS: 'false'
+      READY_FOR_CASES: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund --prefer-offline
+      - name: Verify toolchain
+        run: node -e "for(const n of ['esbuild','typescript','wrangler','@cloudflare/workers-types']) console.log(n,require.resolve(n+'/package.json'))"
+      - name: Typecheck
+        run: npm run check
+      - name: Synthetic D07 policy and integration
+        run: |
+          set -o pipefail
+          node --test --test-reporter=tap tests/at-rest.test.mjs tests/d07-at-rest-integration.test.mjs 2>&1 | tee d07-tests.tap
+      - name: Full test suite
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee full-tests.log
+      - name: Upload CI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: d07-ci-evidence-${{ github.run_id }}
+          path: |
+            d07-tests.tap
+            full-tests.log
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,0 +1,17 @@
+✔ D07 Chat A -> Worker entry -> durable storage -> fresh Chat B: SHA-256, identity, revision and receipt PASS (597.5961ms)
+✔ D07 permissions: authenticated unauthorized identity and cross-case/state references are denied before storage (264.0917ms)
+✔ D07 failed readback: corrupted stored bytes are rejected, never delivered as verified memory (296.9399ms)
+✔ D07 rejects forged receipt, changed native revision and stale revision references (778.6304ms)
+✔ D07 conditional updates reject stale writers and preserve case/state/created_at (289.1348ms)
+✔ D07 idempotent retry survives runtime replacement; changed operation content is rejected (483.4101ms)
+✔ D07 receipt-save failure returns no PASS; retry reconciles the stored operation without rewriting (481.7332ms)
+✔ D07 write readback mismatch cannot be repaired into a forged PASS on retry (252.4704ms)
+✔ D07 inherits mandatory D06 and denies missing configuration or unavailable concurrency (501.3904ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4655.9618

@@ -1,0 +1,28 @@
+# TEST staging only. Paid always-on instance: review its cost before Apply.
+services:
+  - type: web
+    name: fable-python-d06
+    runtime: docker
+    branch: integration/staging-deploy
+    plan: "0.5c-512mb"
+    dockerfilePath: ./d06-bridge-worker/Dockerfile.python
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeployTrigger: "off"
+    envVars:
+      - key: PORT
+        value: "8788"
+      - key: D06_PORT
+        value: "8788"
+      - key: D06_BIND_HOST
+        value: "0.0.0.0"
+      - key: PYTHONDONTWRITEBYTECODE
+        value: "1"
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: D06_TRANSPORT_TOKEN
+        sync: false
+      - key: D06_SIGNING_KEY
+        sync: false
+      - key: D06_REVIEWER_KEY
+        sync: false

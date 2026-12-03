@@ -8,7 +8,7 @@ const scope="https://www.googleapis.com/auth/drive.file";
 const owner="aldofloresp@gmail.com";
 function setup(options={}) {
   const items=new Map(), calls=[];
-  const env={GOOGLE_CLIENT_ID:"synthetic-client", GOOGLE_CLIENT_SECRET:"synthetic-secret-not-a-real-credential",
+  const env={ENCRYPTION_MASTER_KEY:"11".repeat(32),GOOGLE_CLIENT_ID:"synthetic-client", GOOGLE_CLIENT_SECRET:"synthetic-secret-not-a-real-credential",
     FABLE_AUTH_KV:{get:async key=>items.get(key)??null,put:async(key,value)=>{items.set(key,value);},delete:async key=>{items.delete(key);}}};
   let content;
   const fakeFetch=async(url,init={})=>{
@@ -80,7 +80,7 @@ async function connect(env) {
 }
 test("Drive setup fails closed without KV; start GET has no side effects",async()=>{
   const missing=await handleGoogleDrive(req("/api/drive"),{});
-  assert.equal(missing.status,503);
+  assert.equal(missing.status,403);
   const f=setup();
   const response=await handleGoogleDrive(req("/oauth/google/start"),f.env);
   assert.equal(response.status,200);assert.equal(f.items.size,0);
@@ -168,7 +168,7 @@ test("Changing the vault secret or corrupting ciphertext fails closed",async()=>
   const f=setup();
   await withFetch(f.fakeFetch,async()=>{
     await connect(f.env);
-    f.env.GOOGLE_CLIENT_SECRET="another-synthetic-secret";
+    f.env.ENCRYPTION_MASTER_KEY="22".repeat(32);
     const response=await handleGoogleDrive(req("/api/drive"),f.env);
     assert.equal(response.status,502);
     assert.equal((await response.json()).error,"DRIVE_OPERATION_FAILED");
@@ -182,15 +182,20 @@ test("Dashboard bundle enforces a signed Access identity before OAuth and Drive 
     if(String(url)==="https://odd-hat-efa1.cloudflareaccess.com/cdn-cgi/access/certs") return Response.json({keys:[key]});
     return f.fakeFetch(url,init);
   };
-  const sign=email=>new SignJWT({email}).setProtectedHeader({alg:"RS256",kid:"synthetic-key"})
+  const sign=(email,expires=true)=>new SignJWT({email,...(expires?{exp:Math.floor(Date.now()/1000)+300}:{})}).setProtectedHeader({alg:"RS256",kid:"synthetic-key"})
     .setIssuer("https://odd-hat-efa1.cloudflareaccess.com")
     .setAudience("e82bd3b9c133aac421586cbdb14db55ab65fb3c7ce7429e7e8d5aa817a223749")
-    .setSubject("synthetic-subject").setIssuedAt().setExpirationTime("5m").sign(privateKey);
+    .setSubject("synthetic-subject").setIssuedAt().sign(privateKey);
   await withFetch(mock,async()=>{
     assert.equal((await worker.fetch(req("/oauth/google/start"),f.env)).status,401);
     const wrong=new Request(origin+"/oauth/google/start",{headers:{"cf-access-jwt-assertion":await sign("other@example.test")}});
     assert.equal((await worker.fetch(wrong,f.env)).status,401);
     const correct=new Request(origin+"/oauth/google/start",{headers:{"cf-access-jwt-assertion":await sign(owner)}});
+    assert.equal((await worker.fetch(correct,f.env)).status,403,"signed identity still needs D06");
+    const noExpiry=new Request(origin+"/oauth/google/start",{headers:{"cf-access-jwt-assertion":await sign(owner,false)}});
+    assert.equal((await worker.fetch(noExpiry,f.env)).status,401);
+    f.env.D06_VERIFIER={fetch:async request=>Response.json({status:"PASS",...await request.json()})};
+    correct.headers.set("x-fable-verification","synthetic-attestation");
     assert.equal((await worker.fetch(correct,f.env)).status,200);
   });
 });
@@ -347,4 +352,34 @@ test("Review cannot bypass selection, CSRF or source identifier validation",asyn
     assert.equal(denied.status,409);const r=await denied.json();assert.equal(r.error,"SOURCE_NOT_ACCESSIBLE");
     assert.ok(!JSON.stringify(r).includes("PRIVATE_DETAIL"));
   });
+});
+
+test("P1 KV: encrypted OAuth state survives handler restart and tampering fails closed",async()=>{
+  const f=setup();
+  const pending=await begin(f.env);
+  const key="oauth-state:"+pending.state;
+  const stored=f.items.get(key);
+  assert.ok(stored);
+  assert.equal(stored.includes(pending.state),false);
+  // New request/handler invocation uses the same persisted KV namespace.
+  const tampered=JSON.parse(stored);
+  tampered.data=tampered.data.slice(0,-4)+"AAAA";
+  f.items.set(key,JSON.stringify(tampered));
+  const response=await handleGoogleDrive(req("/oauth/google/callback?state="+pending.state+"&code=synthetic-code","GET",pending.cookie),f.env);
+  assert.notEqual(response.status,303);
+  assert.equal(f.calls.length,0,"corrupted KV must never reach token exchange");
+});
+
+test("P1 KV: failed state persistence and missing state never authorize OAuth callback",async()=>{
+  const f=setup();
+  f.env.FABLE_AUTH_KV.put=async()=>{throw Error("synthetic KV unavailable");};
+  const failed=await submit(f.env,"/oauth/google/start");
+  assert.notEqual(failed.status,303);
+  assert.equal(f.items.size,0);
+  const other=setup();
+  const pending=await begin(other.env);
+  other.items.delete("oauth-state:"+pending.state);
+  const response=await handleGoogleDrive(req("/oauth/google/callback?state="+pending.state+"&code=synthetic-code","GET",pending.cookie),other.env);
+  assert.equal(response.status,400);
+  assert.equal(other.calls.length,0);
 });

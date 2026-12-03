@@ -1,3 +1,4 @@
+import {build} from "esbuild";
 // Real Chromium navigation between two local HTTPS fixtures; no user account or external network.
 import assert from "node:assert/strict";
 import https from "node:https";
@@ -5,7 +6,7 @@ import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 const tls={key:await readFile("/tmp/fable-test-key.pem"),cert:await readFile("/tmp/fable-test-cert.pem")};
 const store=new Map();
-const env={GOOGLE_CLIENT_ID:"synthetic-client",GOOGLE_CLIENT_SECRET:"synthetic-browser-only-secret",
+const env={ENCRYPTION_MASTER_KEY:"11".repeat(32),GOOGLE_CLIENT_ID:"synthetic-client",GOOGLE_CLIENT_SECRET:"synthetic-browser-only-secret",
   FABLE_AUTH_KV:{get:async k=>store.get(k)??null,put:async(k,v)=>store.set(k,v),delete:async k=>store.delete(k)}};
 let handler,appOrigin,providerOrigin,forceNoReferrer=false,observedOrigin,postStatus,accountsReached=false,fixtureError;
 const provider=https.createServer(tls,(request,response)=>{
@@ -52,7 +53,7 @@ let browser;
 try {
   appOrigin=await listen(application);providerOrigin=await listen(provider);
   // Only the fixture origins are substituted; production identities and keys are never used.
-  const source=(await readFile(new URL("../../.test-build/google-drive.js",import.meta.url),"utf8"))
+  const source=(await build({entryPoints:["src/google-drive.js"],bundle:true,write:false,format:"esm",platform:"browser",target:"es2022"})).outputFiles[0].text
     .replaceAll("https://fable-razona.aldofloresp.workers.dev",appOrigin)
     .replaceAll("https://accounts.google.com",providerOrigin);
   handler=(await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"))).handleGoogleDrive;

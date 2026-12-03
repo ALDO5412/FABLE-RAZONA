@@ -1,0 +1,67 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm.
+
+> fable-razona-worker@0.3.2-rc.1 test
+> tsc --noEmit false --outDir .test-build && node --test tests/*.test.mjs
+
+✔ native Worker requires signed owner JWT, exp, subject, issuer and audience (881.740014ms)
+✔ Read-only inspection binds source, case, state and native revision without claiming import (4.588593ms)
+✔ Cross-case state, source mismatch and duplicate identities fail closed (0.408114ms)
+✔ Legacy revisions and competing pending sections require reconciliation (0.432531ms)
+✔ Every tab participates in identity validation (0.636367ms)
+✔ Document content cannot grant persistence, approval or evidence status (0.323337ms)
+✔ Reject oversized states, invalid references and alias promotion (0.801596ms)
+✔ Drive setup fails closed without KV; start GET has no side effects (18.111906ms)
+✔ OAuth uses minimal scope, PKCE, encrypted state and secure session cookie (10.367957ms)
+✔ Cross-origin requests, invalid callback state and unexpected content are rejected (3.114795ms)
+✔ OAuth requires the same browser cookie and never calls Google for mismatched state (6.166487ms)
+✔ Reject other Google account without persisting a connection (5.47714ms)
+✔ Reject unverified email without persisting a connection (7.868927ms)
+✔ Reject missing refresh token without persisting a connection (5.970201ms)
+✔ Reject broad Drive scope without persisting a connection (3.527557ms)
+✔ Successful OAuth stores encrypted credentials, clears state and verifies refreshed identity (6.739357ms)
+✔ Fresh requests can use persisted authorization to create and read a synthetic test (17.665926ms)
+✔ A readback mismatch never reports PASS (12.109347ms)
+✔ Changing the vault secret or corrupting ciphertext fails closed (6.180738ms)
+✔ Dashboard bundle enforces a signed Access identity before OAuth and Drive routes (147.336112ms)
+✔ Forms identify the release and contain action-bound tokens without persisting credentials (3.257911ms)
+✔ Missing or null Origin still requires encrypted token, matching cookie and Access at caller (11.389414ms)
+✔ Explicit external Origin or cross-site fetch metadata fails even with a genuine token (5.482968ms)
+✔ Tokens cannot be transplanted to another action or used without the host cookie (15.586998ms)
+✔ Expired and tampered tokens fail closed; rejected forms have no state writes (12.098671ms)
+✔ Oversized posts and extra fields are rejected without writing or contacting Google (2.360521ms)
+✔ Diagnostics expose deployment version and configuration presence, never credentials (0.402405ms)
+✔ Only the OAuth start form permits redirects to Google's exact authorization host (3.204781ms)
+✔ OAuth errors identify the failing step without exposing provider descriptions or credentials (13.682653ms)
+✔ Unknown provider messages are not reflected to the browser (5.958523ms)
+✔ KV failure is attributed without leaking the exception text (4.056302ms)
+✔ State review reads one authorized Google Doc without writes or payload disclosure (24.072083ms)
+✔ Review cannot bypass selection, CSRF or source identifier validation (11.941504ms)
+✔ project memory survives fresh module loads and cannot be changed in process (3.021295ms)
+✔ memory reports the actual limits of persistence (0.257788ms)
+✔ anonymous access to / fails closed (5.820947ms)
+✔ anonymous access to /api/health fails closed (0.851441ms)
+✔ anonymous access to /api/memory fails closed (0.573513ms)
+✔ anonymous access to /api/cases fails closed (0.83064ms)
+✔ forged identity headers and malformed tokens cannot grant memory access (1.158583ms)
+✔ liveness exposes no memory or case data (0.627935ms)
+✔ local SQLite survives runtime replacement, rejects stale writer and records one atomic event (1088.348017ms)
+✔ null, array and unsafe revisions fail closed (158.985291ms)
+✔ revision guard rejects identity changes and audit failure rolls back state (438.784669ms)
+✔ durable operations replay original receipt after lost response and runtime replacement (790.961088ms)
+✔ fail closed when synthetic tests disabled or D1 unavailable (7.65121ms)
+✔ invalid identifiers, unknown cases, and real-looking payloads rejected (9.792651ms)
+✔ create, read and isolate two independent synthetic cases (14.51143ms)
+✔ optimistic versions reject collisions and accept valid update (6.188188ms)
+✔ tampered stored JSON or checksum cannot be returned (4.505428ms)
+✔ Worker identity and locked package version agree (2.136474ms)
+✔ Native Workers reproduces the former unsupported redirect mode failure (272.607911ms)
+✔ Native Workers exchanges and refreshes synthetic authorization with manual redirects (220.371568ms)
+✔ Native Workers refuses to follow token redirects to another host (175.183624ms)
+ℹ tests 54
+ℹ suites 0
+ℹ pass 54
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3045.110144

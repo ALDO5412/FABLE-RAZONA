@@ -1,0 +1,23 @@
+{
+  "project_id": "FABLE",
+  "case_id": null,
+  "as_of": "2026-10-22",
+  "package_version": "4.3.2-rc.1",
+  "candidate_release_id": null,
+  "source_release_id": "pluginrel_6abbb63b10608191945bf95ecfbb3d54",
+  "canonical": false,
+  "release_status": "VALIDATION_PENDING",
+  "deployment_status": "NOT_PUBLISHED",
+  "runtime_mode": "ASSISTED_NOT_UNIVERSALLY_MEDIATED",
+  "runtime_execution_status": "NOT_END_TO_END_VERIFIED",
+  "persistent_memory_status": "NOT_END_TO_END_VERIFIED",
+  "documentary_canon": {
+    "index": "4.1.0-RC2",
+    "state_master": "4.2.7",
+    "reconciled": false
+  },
+  "policy_version": "4.3.2-rc.1",
+  "production_write_allowed": false,
+  "legal_catalog_status": "APPROVAL_NOT_VERIFIED",
+  "next_step": "Validate candidate offline; bind actual release ID only after authorized publication and readback; then isolated E2E."
+}

@@ -1,0 +1,82 @@
+# PRODUCTION PREPARATION — readyForCases=false. No routes until Access is configured.
+name = "fable-razona-prod"
+main = "src/d07-worker.ts"
+compatibility_date = "2026-10-01"
+keep_vars = false
+workers_dev = true
+preview_urls = false
+# Attach fable-razona.cl only after the Access application and private services are ready.
+# routes = [{ pattern = "fable-razona.cl", custom_domain = true }]
+
+[vars]
+D07_STORAGE_KIND = "GOOGLE_DRIVE"
+D07_DRIVE_POLICY = "PRODUCTION_SYNTHETIC_DRIVE_V1"
+READY_FOR_CASES = "false" # Administrative guard; does not replace runtime checks.
+GOOGLE_OAUTH_ORIGIN = "https://fable-razona-prod.aldofloresp.workers.dev"
+ENABLE_SYNTHETIC_TESTS = "false" # D1 synthetic endpoint remains disabled; this policy affects only D07 Drive TEST-PROD.
+ACCESS_TEAM_DOMAIN = "odd-hat-efa1.cloudflareaccess.com"
+ACCESS_AUD = "746e01835ab7b930c69e6a285fbe5ecce2c79f1f27475d65d64205cb58a33fe2"
+
+[[kv_namespaces]]
+binding = "FABLE_AUTH_KV"
+id = "93237581603641f889cc3521884dfb4a"
+
+[[d1_databases]]
+binding = "FABLE_DB"
+database_name = "fable-razona-prod-db"
+database_id = "3c85254a-9c3e-4916-b026-a3ed065fc423"
+migrations_dir = "migrations"
+
+# Deploy private dependencies using the named configurations below, then the frontal Worker.
+[[services]]
+binding = "D06_VERIFIER"
+service = "fable-razona-d06-prod"
+
+[[services]]
+binding = "D07_STORAGE"
+service = "fable-razona-d07-prod"
+
+# FASE7 PRODUCTION SYNTHETIC: required dedicated Worker secrets (not TOML values):
+# D07_PROD_SYNTHETIC_DOC_ID, D07_PROD_SYNTHETIC_ACCESS_SUB,
+# D07_PROD_SYNTHETIC_CASE_ACL, D07_PROD_SYNTHETIC_RECEIPT_KEY.
+# Separate secrets GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, D07_GOOGLE_ACCESS_SUB and
+# OAuth vault must also be correctly configured. Missing secrets fail closed (503).
+# Production secrets: DOC_ID, ACCESS_SUB, CASE_ACL, RECEIPT_KEY. Staging Doc comparator optional.
+# Staging and production MAY use the same verified Access sub; never reuse the same Doc or ACL.
+# D07_CASE_ACL and D07_RECEIPT_KEY remain staging-only and must not be reused.
+# Missing configuration keeps the adapter fail-closed. Never add test signing keys here.
+
+# The backend Workers are named environments in this file. Bindings are not inherited.
+[env.d06_bridge]
+name = "fable-razona-d06-prod"
+main = "d06-bridge-worker/src/index.ts"
+workers_dev = false
+preview_urls = false
+vars = {}
+kv_namespaces = []
+services = []
+
+[[env.d06_bridge.d1_databases]]
+binding = "D06_NONCES"
+database_name = "fable-razona-prod-db"
+database_id = "3c85254a-9c3e-4916-b026-a3ed065fc423"
+migrations_dir = "migrations"
+
+[env.d07_storage]
+name = "fable-razona-d07-prod"
+main = "d07-storage-worker/src/index.ts"
+workers_dev = false
+preview_urls = false
+vars = {}
+kv_namespaces = []
+d1_databases = []
+services = []
+
+[[env.d07_storage.durable_objects.bindings]]
+name = "D07_OBJECTS"
+class_name = "D07StorageObject"
+
+[[env.d07_storage.migrations]]
+tag = "d07-sqlite-v1"
+new_sqlite_classes = ["D07StorageObject"]
+
