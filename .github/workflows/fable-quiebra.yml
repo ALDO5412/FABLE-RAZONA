@@ -1,0 +1,42 @@
+name: FABLE QUIEBRA - candidato aislado
+on:
+  push:
+    branches: [specialization/fable-quiebra-pr39]
+  pull_request:
+    paths:
+      - 'plugin-candidate/runtime/fable_runtime/quiebra.py'
+      - 'plugin-candidate/runtime/fable_runtime/core.py'
+      - 'plugin-candidate/runtime/test_quiebra.py'
+      - '.github/workflows/fable-quiebra.yml'
+permissions:
+  contents: read
+jobs:
+  quiebra-local-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: plugin-candidate/runtime
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ejecutar las 400 pruebas especializadas
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 -V | tee quiebra-environment.log
+          git rev-parse HEAD | tee -a quiebra-environment.log
+          python3 -m unittest -v test_quiebra 2>&1 | tee quiebra-tests.log
+          grep -Eq '^Ran 400 tests? in ' quiebra-tests.log
+      - name: Ejecutar regresiones jurídicas existentes y registrar hashes
+        if: always()
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 -m unittest -v test_legal_adversarial test_pjud_evidence test_policia 2>&1 | tee quiebra-regressions.log
+          sha256sum fable_runtime/core.py fable_runtime/mediation.py fable_runtime/quiebra.py policy.json test_quiebra.py quiebra-*.log | tee quiebra-sha256.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fable-quiebra-local-evidence
+          path: plugin-candidate/runtime/quiebra-*.log
+          if-no-files-found: error
