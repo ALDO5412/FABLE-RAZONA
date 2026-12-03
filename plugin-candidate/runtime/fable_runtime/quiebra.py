@@ -54,6 +54,9 @@ MODULES = MappingProxyType(dict(
     REVOCATORIA=spec("Acciones revocatorias y efectos civiles", "acto fecha_acto contraparte contraprestacion", "CONCURSAL CIVIL", "Identificar acto, vinculación y hechos relevantes sin imputar fraude."),
     LABORAL=spec("Relaciones laborales y créditos", "vinculo remuneraciones termino cotizaciones", "CONCURSAL LABORAL", "Conciliar antecedentes laborales, previsionales y posibles preferencias."),
     TRIBUTARIO=spec("Obligaciones y créditos tributarios", "impuesto periodo acto_fiscal saldo", "CONCURSAL TRIBUTARIO", "Separar determinación, exigibilidad, impugnación y privilegio."),
+    SUCESIONES=spec("Sucesiones, cesiones y patrimonio concursal", "fecha_fallecimiento calidad_invocada titulo_sucesorio inventario cesiones individualizacion_cuota", "CIVIL CONCURSAL", "Separar titularidad y cuota hereditaria de bienes singulares; contrastar pasivo hereditario y efectos concursales sin presumir dominio ni oponibilidad."),
+    EXTINCION=spec("Extinción de obligaciones y saldos insolutos", "resolucion_termino fecha_termino firmeza obligaciones excepciones garantes", "CIVIL CONCURSAL", "Distinguir modo civil de extinción, término concursal, excepciones, mala fe y alcance respecto de garantes; no presume extinción universal."),
+    TRANSFRONTERIZA=spec("Insolvencia transfronteriza", "estado_origen resolucion_extranjera representacion_extranjera centro_intereses bienes_en_chile pretension_reconocimiento", "CONCURSAL PROCESAL", "Separar acceso, reconocimiento, carácter principal o no principal, medidas y alcance territorial; no presume eficacia automática."),
     PENAL_CONCURSAL=spec("Riesgos penales concursales", "hecho fecha_hecho intervinientes evidencia_cargo evidencia_descargo", "CONCURSAL PENAL", "Contrastar elementos, indicios y descargos sin atribuir responsabilidad."),
 ))
 
@@ -103,7 +106,7 @@ OPTIONS = MappingProxyType({
     "tipo_deudor": frozenset(("PERSONA", "EMPRESA", "EN_DISCUSION")),
     "tamano_empresa": frozenset(("MICRO", "PEQUENA", "MEDIANA", "GRANDE", "NO_APLICA", "EN_DISCUSION")),
 })
-DATE_FIELDS = frozenset(("fecha_inicio", "hecho_inicial", "fecha_acto", "fecha_hecho"))
+DATE_FIELDS = frozenset(("fecha_inicio", "hecho_inicial", "fecha_acto", "fecha_hecho", "fecha_fallecimiento", "fecha_termino"))
 
 def module_checklist(module_id):
     """Structured intake for the existing Fable client; not a second reasoning engine."""

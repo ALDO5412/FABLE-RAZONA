@@ -20,10 +20,14 @@ TEST_TAXPAYER = re.compile(r"TEST-TAX-[A-Z0-9-]{4,56}\Z")
 PERIOD = re.compile(r"\d{4}-(?:0[1-9]|1[0-2])\Z", re.ASCII)
 CONTROLS = frozenset(("vigencia", "sujeto", "periodo", "respaldo", "redondeo"))
 HOSTS = frozenset(("sii.cl", "www.sii.cl", "tta.cl", "www.tta.cl", "www.tgr.cl", "tgr.cl"))
-NORM = MappingProxyType({"6374":"CT", "1207746":"CUMPLIMIENTO", "6368":"RENTA",
+NORM = MappingProxyType({"28367":"HERENCIAS", "128563":"TERRITORIAL", "1984":"PENAL", "6374":"CT", "1207746":"CUMPLIMIENTO", "6368":"RENTA",
                          "6369":"IVA", "1210921":"IVA", "172986":"CIVIL",
                          "1974":"COMERCIO", "1058072":"CONCURSAL"})
 OFFICIAL = MappingProxyType({
+    "HERENCIAS":"https://www.bcn.cl/leychile/navegar?idNorma=172986&idParte=8720755",
+    "TERRITORIAL":"https://www.bcn.cl/leychile/navegar?idNorma=128563",
+    "PENAL":"https://www.bcn.cl/leychile/navegar?idNorma=1984",
+    "CGR":"https://www.contraloria.cl/",
     "CT":"https://www.bcn.cl/leychile/navegar?idNorma=6374",
     "CUMPLIMIENTO":"https://www.bcn.cl/leychile/navegar?idNorma=1207746",
     "RENTA":"https://www.bcn.cl/leychile/navegar?idNorma=6368",
@@ -68,6 +72,15 @@ MODULES = MappingProxyType(dict(
     REAJUSTES=rule("Conciliación de reajustes, intereses y multas", "acto principal cargos pagos", "CT", "SALDOS"),
     CONTRATOS=rule("Contratos, sociedades y actos patrimoniales", "acto contrato partes contraprestacion", "CT CIVIL COMERCIO", link="FABLE_CIVIL"),
     CONCURSAL=rule("Créditos y contingencias tributarias en insolvencia", "resolucion credito verificacion preferencia", "CT CONCURSAL", link="FABLE_QUIEBRA"),
+    HERENCIAS_DONACIONES=rule("Herencias, cesiones y donaciones", "acto fecha_devengo vinculo inventario valorizacion asignacion exencion donaciones_previas", "HERENCIAS CIVIL", None, "FABLE_CIVIL"),
+    INMOBILIARIA=rule("Tributación inmobiliaria", "hecho_gravado inmueble titulo fecha_operacion avaluo costo tributacion_arriendo exenciones", "TERRITORIAL RENTA CIVIL", None, "FABLE_CIVIL"),
+    PLANIFICACION_LICITA=rule("Planificación tributaria lícita", "alternativas proposito_economico sustancia validez_civil efecto_patrimonial analisis_antielusivo", "CT RENTA CIVIL", None, "FABLE_CIVIL"),
+    COBRANZA_FISCAL=rule("Cobranza fiscal", "titulo_ejecutivo requerimiento notificacion convenio embargo excepciones", "CT TGR"),
+    PENAL_TRIBUTARIO=rule("Responsabilidad penal tributaria", "hecho fecha_hecho tipo_invocado persona evidencia_cargo evidencia_descargo via_procesal", "CT PENAL"),
+    INTERNACIONAL=rule("Tributación internacional", "jurisdiccion residencia fuente_renta renta establecimiento_permanente convenio credito_exterior", "CT RENTA SII"),
+    ANTIELUSION=rule("Control antielusivo y de cumplimiento", "actos proposito_economico contraprestacion vinculos simulacion abuso descargos", "CT CIVIL"),
+    AUDITORIA_TRIBUTARIA=rule("Auditoría tributaria", "alcance declaraciones libro conciliacion diferencia materialidad contingencia", "CT IVA", None, "FABLE_FACTURAS"),
+    SECTOR_PUBLICO=rule("Tributación del sector público", "organismo potestad tipo_operacion hecho_gravado retencion respaldo exenciones", "CT IVA CGR"),
     EVALUACION=rule("Auditoría y evaluación económica", "escenario flujos horizonte tasa", "CT", "VAN"),
 ))
 
@@ -189,6 +202,8 @@ def _source_family(raw):
             if nums or len(q["idLey"])!=1:
                 deny("FUENTE","identificador normativo ambiguo")
             return {"21713":"CUMPLIMIENTO","20720":"CONCURSAL"}.get(q["idLey"][0])
+        if nums == ["172986"] and q.get("idParte") in (["8720755"], ["8720756"]):
+            return "HERENCIAS"
         return NORM.get(nums[0]) if len(nums)==1 else None
     if u.hostname in {"www.sii.cl","sii.cl"}:
         return "SII"
@@ -198,6 +213,8 @@ def _source_family(raw):
         return "TTA"
     if u.hostname in {"www.pjud.cl","pjud.cl","juris.pjud.cl"}:
         return "PJUD"
+    if u.hostname in {"www.contraloria.cl", "contraloria.cl"}:
+        return "CGR"
     return None
 
 def _date(value, gate):

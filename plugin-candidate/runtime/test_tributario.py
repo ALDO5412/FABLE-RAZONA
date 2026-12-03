@@ -1,4 +1,4 @@
-"""380 module vectors and 20 targeted tests, all with synthetic inputs."""
+"""551 module vectors and 24 targeted tests, all with synthetic inputs."""
 from copy import deepcopy
 from datetime import datetime,timedelta,timezone
 import json
@@ -258,6 +258,31 @@ except GateError as e:
             Path(receipt["file_id"]).write_bytes(canonical(dict(db.read(CASE),taxpayer_id="TEST-TAX-OTHER")))
             self.assertFalse(db.verify_receipt(receipt))
             with self.assertRaises(GateError): db.recover("TEST-OTHER-TAX",backup)
+
+class RecoveredDesignTests(unittest.TestCase):
+    def test_06_civil_code_does_not_replace_inheritance_tax_law(self):
+        e = fixture("HERENCIAS_DONACIONES")
+        e["legal_citations"][0]["url"] = OFFICIAL["CIVIL"]
+        with self.assertRaisesRegex(GateError, "TRIBUTARIO_FUENTE"):
+            guard().validate_output(seal(e), KEY)
+
+    def test_07_income_tax_does_not_replace_territorial_tax_law(self):
+        e = fixture("INMOBILIARIA")
+        e["legal_citations"][0]["url"] = OFFICIAL["RENTA"]
+        with self.assertRaisesRegex(GateError, "TRIBUTARIO_FUENTE"):
+            guard().validate_output(seal(e), KEY)
+
+    def test_08_financial_comparison_does_not_replace_review_of_economic_substance(self):
+        e = fixture("PLANIFICACION_LICITA")
+        del e["output"]["tributario_review"]["facts"]["sustancia"]
+        with self.assertRaisesRegex(GateError, "TRIBUTARIO_HECHO"):
+            guard().validate_output(seal(e), KEY)
+
+    def test_18_audit_requires_linked_native_document_review(self):
+        e = fixture("AUDITORIA_TRIBUTARIA")
+        e["output"]["tributario_review"]["linked_reviews"].clear()
+        with self.assertRaisesRegex(GateError, "TRIBUTARIO_ENLACE"):
+            guard().validate_output(seal(e), KEY)
 
 if __name__=="__main__":
     unittest.main()

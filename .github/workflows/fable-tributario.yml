@@ -8,6 +8,8 @@ on:
       - 'plugin-candidate/runtime/fable_runtime/tributario.py'
       - 'plugin-candidate/runtime/fable_runtime/core.py'
       - 'plugin-candidate/runtime/test_tributario.py'
+      - 'plugin-candidate/runtime/test_quiebra.py'
+      - 'plugin-candidate/runtime/fable_runtime/quiebra.py'
       - 'src/memory-v2/tributario-projection.ts'
       - 'tests/tributario-projection.test.mjs'
 permissions:
@@ -21,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Ejecutar 400 pruebas tributarias y 420 regresiones canónicas
+      - name: Ejecutar 575 pruebas tributarias y 489 regresiones canónicas
         working-directory: plugin-candidate/runtime
         shell: bash
         run: |
@@ -29,9 +31,9 @@ jobs:
           python3 -V | tee tributario-environment.log
           git rev-parse HEAD | tee -a tributario-environment.log
           python3 -m unittest -v test_tributario 2>&1 | tee tributario-tests.log
-          grep -Eq '^Ran 400 tests in ' tributario-tests.log
+          grep -Eq '^Ran 575 tests in ' tributario-tests.log
           python3 -m unittest -v test_quiebra test_legal_adversarial test_pjud_evidence test_policia 2>&1 | tee tributario-regressions.log
-          grep -Eq '^Ran 420 tests in ' tributario-regressions.log
+          grep -Eq '^Ran 489 tests in ' tributario-regressions.log
       - name: Probar la proyección Facturas con el motor tributario
         shell: bash
         run: |
@@ -45,7 +47,7 @@ jobs:
         run: |
           set -o pipefail
           sha256sum plugin-candidate/runtime/fable_runtime/{core,mediation,quiebra,tributario}.py \
-            plugin-candidate/runtime/policy.json plugin-candidate/runtime/test_tributario.py \
+            plugin-candidate/runtime/policy.json plugin-candidate/runtime/{test_tributario,test_quiebra}.py \
             src/memory-v2/tributario-projection.ts tests/tributario-projection.test.mjs \
             plugin-candidate/runtime/tributario-*.log > plugin-candidate/runtime/tributario-sha256.log
       - uses: actions/upload-artifact@v4
