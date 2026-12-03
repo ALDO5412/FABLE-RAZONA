@@ -1,0 +1,37 @@
+name: OpenJarvis isolated installation verification
+on:
+  push:
+    branches: [audit/openjarvis-isolation-20261114]
+    paths: ['.github/workflows/openjarvis-install-isolated.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FABLE_OPENJARVIS_ENABLED: 'false'
+      FABLE_OPENJARVIS_SYNTHETIC_ONLY: 'true'
+      OPENJARVIS_DISABLE_TELEMETRY: '1'
+      DO_NOT_TRACK: '1'
+    steps:
+      - name: Checkout pinned upstream source
+        uses: actions/checkout@v4
+        with:
+          repository: open-jarvis/OpenJarvis
+          ref: 3b1aa1792af41c5dfb14b31ed15a3d4573b58067
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install in disposable virtual environment
+        run: |
+          python -m venv /tmp/openjarvis-venv
+          /tmp/openjarvis-venv/bin/python -m pip install --upgrade pip
+          /tmp/openjarvis-venv/bin/python -m pip install --no-cache-dir .
+      - name: Verify installed distribution without launching agents
+        run: |
+          /tmp/openjarvis-venv/bin/python -c "from importlib.metadata import version; print('OpenJarvis installed:', version('OpenJarvis'))"
+          /tmp/openjarvis-venv/bin/python -m pip show OpenJarvis
+          /tmp/openjarvis-venv/bin/python -m pip check

@@ -1,0 +1,48 @@
+name: OpenCode cloud installation verification (isolated)
+on:
+  push:
+    branches:
+      - audit/openjarvis-isolation-20261114
+    paths:
+      - .github/workflows/opencode-cloud-install.yml
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: opencode-cloud-install-isolated
+  cancel-in-progress: false
+jobs:
+  install-and-verify:
+    if: github.ref == 'refs/heads/audit/openjarvis-isolation-20261114'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CI: 'true'
+      OPENCODE_DISABLE_AUTOUPDATE: 'true'
+    steps:
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          check-latest: false
+      - name: Install OpenCode in ephemeral runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm --version
+          npm install --global --no-audit --no-fund opencode-ai@latest
+          command -v opencode
+          opencode --version
+          opencode --help >/dev/null
+      - name: Record installation evidence (no repository checkout)
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo '## OpenCode ephemeral installation'
+            echo "- GitHub ref: ${GITHUB_REF}"
+            echo "- Runner OS: ${RUNNER_OS}"
+            echo "- Version: $(opencode --version)"
+            echo '- Smoke check: opencode --help succeeded.'
+            echo '- No repository checkout, no secrets, no agent invocation, no model access.'
+            echo '- Installation exists only for this temporary GitHub Actions job.'
+          } >> "$GITHUB_STEP_SUMMARY"

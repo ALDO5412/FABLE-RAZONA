@@ -1,0 +1,201 @@
+name: OpenJarvis isolated offline tests
+on:
+  push:
+    branches:
+      - audit/openjarvis-isolation-20261114
+  pull_request:
+    paths:
+      - 'integrations/openjarvis/**'
+      - '.github/workflows/openjarvis-offline-tests.yml'
+permissions:
+  contents: read
+jobs:
+  offline-unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run isolated offline unit tests
+        env:
+          FABLE_OPENJARVIS_ENABLED: 'false'
+        run: |
+          cd integrations/openjarvis
+          python -m unittest -v test_adapter.py
+
+  upstream-install-attestation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      FABLE_OPENJARVIS_ENABLED: 'false'
+      FABLE_OPENJARVIS_SYNTHETIC_ONLY: 'true'
+      OPENJARVIS_DISABLE_TELEMETRY: '1'
+      DO_NOT_TRACK: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+    steps:
+      - name: Checkout pinned upstream (not FABLE files)
+        uses: actions/checkout@v4
+        with:
+          repository: open-jarvis/OpenJarvis
+          ref: 3b1aa1792af41c5dfb14b31ed15a3d4573b58067
+          persist-credentials: false
+      - name: Checkout FABLE isolated branch to separate path
+        uses: actions/checkout@v4
+        with:
+          repository: ALDO5412/FABLE-RAZONA
+          ref: audit/openjarvis-isolation-20261114
+          path: fable-synthetic
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install upstream in disposable environment
+        run: |
+          python -m venv /tmp/openjarvis-venv
+          /tmp/openjarvis-venv/bin/python -m pip install --no-cache-dir .
+      - name: Attest distribution and dependency resolution
+        run: |
+          /tmp/openjarvis-venv/bin/python -c "from importlib.metadata import version; print('OpenJarvis version:', version('OpenJarvis'))"
+          /tmp/openjarvis-venv/bin/python -m pip show OpenJarvis
+          /tmp/openjarvis-venv/bin/python -m pip check
+      - name: Run actual upstream SimpleAgent with deterministic synthetic inference
+        env:
+          FABLE_OPENJARVIS_REAL_AGENT_TEST: 'true'
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          cd fable-synthetic
+          /tmp/openjarvis-venv/bin/python tests/openjarvis_upstream_agent_smoke.py | tee /tmp/openjarvis-synthetic-evidence.json
+          test -s /tmp/openjarvis-synthetic-evidence.json
+          cat /tmp/openjarvis-synthetic-evidence.json >> "$GITHUB_STEP_SUMMARY"
+
+  p0-contract-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install cryptography dependency
+        run: python -m pip install 'cryptography==46.0.7'
+      - name: Run synthetic-only P0 contract and negative tests
+        env:
+          READY_FOR_CASES: 'false'
+          FABLE_OPENJARVIS_ENABLED: 'false'
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          python -m unittest -v tests/test_openjarvis_p0_contracts.py tests/test_openjarvis_p0_crypto.py
+
+  real-model-isolated-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      OPENJARVIS_DISABLE_TELEMETRY: '1'
+      DO_NOT_TRACK: '1'
+    steps:
+      - name: Checkout pinned upstream
+        uses: actions/checkout@v4
+        with:
+          repository: open-jarvis/OpenJarvis
+          ref: 3b1aa1792af41c5dfb14b31ed15a3d4573b58067
+          path: upstream
+          persist-credentials: false
+      - name: Checkout isolated FABLE branch
+        uses: actions/checkout@v4
+        with:
+          repository: ALDO5412/FABLE-RAZONA
+          ref: audit/openjarvis-isolation-20261114
+          path: fable
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download public tiny model and record exact revision
+        run: |
+          python -m pip install 'huggingface_hub==0.36.0'
+          mkdir -p "$RUNNER_TEMP/model"
+          python - <<'PY'
+          from huggingface_hub import HfApi, snapshot_download
+          from pathlib import Path
+          revision = HfApi().model_info("sshleifer/tiny-gpt2").sha
+          assert len(revision) == 40
+          snapshot_download(repo_id="sshleifer/tiny-gpt2", revision=revision,
+                            local_dir=str(Path.home() / "model-staging"),
+                            allow_patterns=["*.json", "*.txt", "*.safetensors", "*.bin"])
+          import shutil
+          shutil.copytree(Path.home() / "model-staging",
+                          Path(__import__("os").environ["RUNNER_TEMP"]) / "model",
+                          dirs_exist_ok=True)
+          (Path(__import__("os").environ["RUNNER_TEMP"]) / "model" / "revision.txt").write_text(revision)
+          print("Public model revision:", revision)
+          PY
+      - name: Build disposable CPU inference container
+        run: |
+          cat > "$RUNNER_TEMP/Dockerfile.openjarvis" <<'EOF'
+          FROM python:3.12-slim
+          ENV PIP_DISABLE_PIP_VERSION_CHECK=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+          RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.5.1
+          RUN pip install --no-cache-dir 'transformers==4.46.3' 'huggingface_hub==0.36.0'
+          COPY upstream /opt/openjarvis-src
+          RUN printf 'huggingface-hub==0.36.0\n' > /tmp/constraints.txt \
+              && pip install --no-cache-dir -c /tmp/constraints.txt /opt/openjarvis-src \
+              && pip check
+          USER 65534:65534
+          WORKDIR /fable
+          CMD ["python", "/fable/tests/openjarvis_real_model_e2e.py"]
+          EOF
+          docker build -t fable-openjarvis-real-e2e -f "$RUNNER_TEMP/Dockerfile.openjarvis" .
+      - name: Execute real model with kernel-level network isolation
+        env:
+          FABLE_OPENJARVIS_REAL_MODEL_TEST: 'true'
+          READY_FOR_CASES: 'false'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/evidence"
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 128 --memory 4g --cpus 2 \
+            --tmpfs /tmp:rw,noexec,nosuid,size=128m \
+            --mount type=bind,source="$PWD/fable/tests",target=/fable/tests,readonly \
+            --mount type=bind,source="$PWD/fable/experiments/openjarvis_adapter",target=/fable/experiments/openjarvis_adapter,readonly \
+            --mount type=bind,source="$RUNNER_TEMP/model",target=/model,readonly \
+            -e FABLE_OPENJARVIS_REAL_MODEL_TEST=true -e READY_FOR_CASES=false \
+            -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
+            fable-openjarvis-real-e2e | tee "$RUNNER_TEMP/evidence/real-model-e2e.json"
+          python -m json.tool "$RUNNER_TEMP/evidence/real-model-e2e.json" >/dev/null
+          python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["model_executed"] is True and d["network_blocked"] is True and d["main_runner_blocked"] is True and d["institutional_case_rejected"] is True and d["ready_for_cases"] is False and d["agent_calls"]==1' "$RUNNER_TEMP/evidence/real-model-e2e.json"
+          cat "$RUNNER_TEMP/evidence/real-model-e2e.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Assert negative filesystem capability network and syscall isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/evidence"
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 128 --memory 4g --cpus 2 \
+            --tmpfs /tmp:rw,noexec,nosuid,size=128m \
+            --mount type=bind,source="$PWD/fable/tests",target=/fable/tests,readonly \
+            --mount type=bind,source="$PWD/fable/experiments/openjarvis_adapter",target=/fable/experiments/openjarvis_adapter,readonly \
+            --mount type=bind,source="$RUNNER_TEMP/model",target=/model,readonly \
+            --entrypoint python fable-openjarvis-real-e2e \
+            /fable/tests/openjarvis_isolation_negative.py | tee "$RUNNER_TEMP/evidence/isolation-negative.json"
+          python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["result"]=="PASS" and d["capabilities_zero"] and d["uid_nonroot"] and d["institutional_paths_absent"] and d["unshare_namespace_denied_errno"] in (1,13)' "$RUNNER_TEMP/evidence/isolation-negative.json"
+          cat "$RUNNER_TEMP/evidence/isolation-negative.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openjarvis-real-model-e2e-evidence
+          path: ${{ runner.temp }}/evidence/
+          retention-days: 14
