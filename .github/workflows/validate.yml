@@ -103,63 +103,57 @@ jobs:
           probe("d1_list",prefix+"/d1/database")
           probe("access_apps",prefix+"/access/apps")
           probe("tunnels",prefix+"/cfd_tunnel")
-          # Compare immutable deployed versions, not just the latest uploaded script.
-          import hashlib, uuid
+          # The historical content anchor belongs to Memory V2, not the D06 verifier.
+          import base64, hashlib, uuid
           worker=prefix+"/workers/scripts/fable-razona-d06-prod"
+          canonical="fable-memory-v2-canonical"
           baseline="cce03871-7e02-49e1-a682-734ad9b99f31"
-          def get_json(path):
+          def get_json(path, limit=4194304):
               req=urllib.request.Request(base+path,headers={"Authorization":"Bearer "+token,"Accept":"application/json"})
               with opener.open(req,timeout=15) as response:
-                  body=json.loads(response.read(4194304))
+                  raw=response.read(limit+1)
+                  if len(raw)>limit: raise ValueError("RESPONSE_LIMIT")
+                  body=json.loads(raw)
                   if body.get("success") is not True: raise ValueError("API_FAILURE")
                   return body["result"]
-          def digest_content(version):
-              req=urllib.request.Request(base+worker+"/versions/"+version+"/content",headers={"Authorization":"Bearer "+token})
-              with opener.open(req,timeout=15) as response:
-                  raw=response.read(16777217)
-                  if not raw or len(raw)>16777216: raise ValueError("CONTENT_LIMIT")
-                  # Multipart boundaries can vary; compare decoded named module bytes.
-                  import email, email.policy
-                  ct=response.headers.get("Content-Type","")
-                  if ct.lower().startswith("multipart/"):
-                      msg=email.message_from_bytes(("Content-Type: "+ct+"\r\nMIME-Version: 1.0\r\n\r\n").encode()+raw,policy=email.policy.default)
-                      parts=[]
-                      for part in msg.iter_parts():
-                          name=part.get_param("name",header="content-disposition")
-                          if not name: raise ValueError("UNNAMED_PART")
-                          payload=part.get_payload(decode=True)
-                          if payload is None: raise ValueError("MISSING_PART")
-                          if name=="metadata":
-                              payload=json.dumps(json.loads(payload),sort_keys=True,separators=(",",":")).encode()
-                          parts.append((name,hashlib.sha256(payload).hexdigest()))
-                      if not parts or len({p[0] for p in parts})!=len(parts): raise ValueError("INVALID_PARTS")
-                      return hashlib.sha256(json.dumps(sorted(parts),separators=(",",":")).encode()).hexdigest()
-                  return hashlib.sha256(raw).hexdigest()
-          try:
-              deployments=get_json(worker+"/deployments")
+          def deployed_version(name):
+              deployments=get_json(prefix+"/workers/scripts/"+name+"/deployments")
               rows=deployments.get("deployments",[]) if isinstance(deployments,dict) else deployments
               if not rows: raise ValueError("NO_DEPLOYMENT")
               versions=rows[0]["versions"]
               if len(versions)!=1 or versions[0]["percentage"]!=100: raise ValueError("SPLIT_DEPLOYMENT")
-              active=str(uuid.UUID(versions[0]["version_id"]))
-              # Official version metadata is supplementary evidence, not a substitute for the original content gate.
-              try:
-                  va,vb=(get_json(worker+"/versions/"+v) for v in (baseline,active))
-                  ea,eb=(v.get("resources",{}).get("script",{}).get("etag") for v in (va,vb))
-                  print(json.dumps({"identity":"D06_VERSION_METADATA","baseline":baseline,"active":active,"etag_available":bool(ea and eb),"etag_matches":bool(ea and eb and ea==eb)}))
-                  for label,v in (("baseline",va),("active",vb)):
-                      bindings=v.get("resources",{}).get("bindings",[])
-                      print(json.dumps({"check":"D06_VERSION_BINDINGS","version":label,"bindings":[{"name":x.get("name"),"type":x.get("type")} for x in bindings]}))
-              except urllib.error.HTTPError as e:
-                  print(json.dumps({"check":"D06_VERSION_METADATA","http":e.code,"success":False}))
-              except Exception as e:
-                  print(json.dumps({"check":"D06_VERSION_METADATA","error_type":type(e).__name__,"success":False}))
-              a,b=digest_content(baseline),digest_content(active)
-              print(json.dumps({"identity":"D06_BASELINE_CONTENT","baseline":baseline,"active":active,"baseline_sha256":a,"active_sha256":b,"matches":a==b}))
-              if a!=b: failures.append("d06_baseline_content")
+              return str(uuid.UUID(versions[0]["version_id"]))
+          def digest_modules(name, version):
+              result=get_json(prefix+"/workers/workers/"+name+"/versions/"+version+"?include=modules", 16777216)
+              if str(uuid.UUID(result["id"]))!=version: raise ValueError("VERSION_MISMATCH")
+              modules=result["modules"]
+              if not isinstance(modules,list) or not modules: raise ValueError("NO_MODULES")
+              manifest={}
+              for module in modules:
+                  name=module["name"]
+                  if not isinstance(name,str) or not name or name in manifest:
+                      raise ValueError("INVALID_MODULE_NAME")
+                  payload=base64.b64decode(module["content_base64"],validate=True)
+                  manifest[name]={"content_type":module["content_type"],"sha256":hashlib.sha256(payload).hexdigest()}
+              return hashlib.sha256(json.dumps(manifest,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+          try:
+              active=deployed_version(canonical)
+              a,b=(digest_modules(canonical,v) for v in (baseline,active))
+              print(json.dumps({"identity":"CANONICAL_BASELINE_CONTENT","baseline":baseline,"active":active,"baseline_sha256":a,"active_sha256":b,"matches":a==b}))
+              if a!=b: failures.append("canonical_baseline_content")
           except Exception as e:
-              failures.append("d06_baseline_content")
-              print(json.dumps({"identity":"D06_BASELINE_CONTENT","error_type":type(e).__name__,"http":e.code if isinstance(e,urllib.error.HTTPError) else None,"matches":False}))
+              failures.append("canonical_baseline_content")
+              print(json.dumps({"identity":"CANONICAL_BASELINE_CONTENT","error_type":type(e).__name__,"http":e.code if isinstance(e,urllib.error.HTTPError) else None,"matches":False}))
+          bridge="fable-razona-d06-staging"
+          try:
+              bridge_version=deployed_version(bridge)
+              bridge_sha256=digest_modules(bridge,bridge_version)
+              print(json.dumps({"identity":"D06_BRIDGE_CONTENT_OBSERVED","worker":bridge,"version":bridge_version,"sha256":bridge_sha256,"scope":"observation_only"}))
+          except Exception as e:
+              print(json.dumps({"identity":"D06_BRIDGE_CONTENT_OBSERVED","error_type":type(e).__name__,"http":e.code if isinstance(e,urllib.error.HTTPError) else None,"success":False}))
+          # A deployment observation cannot establish the independent verifier's baseline.
+          failures.append("d06_baseline_content")
+          print(json.dumps({"identity":"D06_BASELINE_CONTENT","matches":False,"reason":"INDEPENDENT_VERIFIER_ARTIFACT_DIGEST_UNVERIFIED"}))
           try:
               settings=get_json(worker+"/settings")
               bindings=settings.get("bindings",[])
