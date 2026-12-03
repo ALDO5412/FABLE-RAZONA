@@ -49,7 +49,10 @@ class Policy:
  require_explicit_user_instruction_for_documents:bool=False
  @classmethod
  def from_json(cls,path):
-  d=json.loads(Path(path).read_text()); keys={k:d[k] for k in cls.__dataclass_fields__ if k in d}; return cls(**keys)
+  return cls.from_bytes(Path(path).read_bytes())
+ @classmethod
+ def from_bytes(cls, raw):
+  d=json.loads(raw.decode("utf-8")); keys={k:d[k] for k in cls.__dataclass_fields__ if k in d}; return cls(**keys)
 
 class StateStore:
  """Local synthetic/reference store. Interprocess lock covers read/compare/write."""

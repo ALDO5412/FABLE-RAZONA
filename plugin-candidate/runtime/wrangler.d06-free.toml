@@ -1,0 +1,9 @@
+name = "fable-d06-free-candidate"
+main = "d06_worker.py"
+compatibility_date = "2026-12-03"
+compatibility_flags = ["python_workers"]
+workers_dev = false
+preview_urls = false
+
+[build]
+command = "python3 build_d06_policy.py"

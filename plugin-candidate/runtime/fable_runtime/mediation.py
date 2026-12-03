@@ -17,13 +17,14 @@ from .core import FableGuard, Policy, GateError, canonical, sha256_bytes, verify
 POLICY_PATH = Path(__file__).resolve().parents[1] / "policy.json"
 VERIFIER_VERSION = "d06-2"
 
-def verify(message, signing_key, reviewer_key=None, receipt_verifier=None, *, legal_source_verifier=None, legal_semantic_verifier=None):
+def verify(message, signing_key, reviewer_key=None, receipt_verifier=None, *, legal_source_verifier=None, legal_semantic_verifier=None, policy_bytes=None):
     try:
         if not isinstance(signing_key, bytes) or len(signing_key) < 32:
             raise ValueError("host signing key required")
-        policy_bytes = POLICY_PATH.read_bytes()
+        if policy_bytes is None:
+            policy_bytes = POLICY_PATH.read_bytes()
         policy_hash = hashlib.sha256(policy_bytes).hexdigest()
-        policy = Policy.from_json(POLICY_PATH)
+        policy = Policy.from_bytes(policy_bytes)
         if (message["policy_version"] != policy.policy_version
             or message["policy_sha256"] != policy_hash
             or message["verifier_version"] != VERIFIER_VERSION):
@@ -81,14 +82,14 @@ def verify(message, signing_key, reviewer_key=None, receipt_verifier=None, *, le
         return {"status":"FAIL"}
 
 def verify_host(message):
-    """Resolve providers exclusively from trusted host configuration.
+    """Use only the Render host's trusted environment."""
+    return verify_configured(message, os.environ.get)
 
-    An unconfigured host retains fail-closed legal validation. Provider modules
-    are deployment-owned Python code, never selected from the request.
-    """
+def verify_configured(message, setting, *, policy_bytes=None):
+    """Resolve providers and keys exclusively from the trusted host."""
     try:
         import importlib
-        module_name = os.environ.get("D06_HOST_PROVIDER_MODULE", "")
+        module_name = setting("D06_HOST_PROVIDER_MODULE") or ""
         providers = {}
         if module_name:
             module = importlib.import_module(module_name)
@@ -97,8 +98,9 @@ def verify_host(message):
                 if not callable(provider):
                     raise ValueError("invalid host provider")
                 providers[name] = provider
-        return verify(message, os.environ.get("D06_SIGNING_KEY", "").encode(),
-                      os.environ.get("D06_REVIEWER_KEY", "").encode() or None, **providers)
+        return verify(message, (setting("D06_SIGNING_KEY") or "").encode(),
+                      (setting("D06_REVIEWER_KEY") or "").encode() or None,
+                      policy_bytes=policy_bytes, **providers)
     except Exception:
         return {"status":"FAIL"}
 
