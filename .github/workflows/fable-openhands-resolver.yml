@@ -1,0 +1,37 @@
+name: FABLE Gemini API smoke test (manual, disabled by default)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fable-gemini-smoke-test
+  cancel-in-progress: false
+
+jobs:
+  gemini_smoke_test:
+    if: vars.FABLE_GEMINI_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Run no-tools Gemini connectivity smoke test
+        id: gemini
+        uses: google-github-actions/run-gemini-cli@v0.1.22
+        with:
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          prompt: |
+            This is a connectivity and authentication smoke test only.
+            Do not access repository files, credentials, GitHub API, shell,
+            external resources, or private administrative information.
+            Do not propose or execute code changes.
+            Reply with precisely: FABLE_GEMINI_TEST_OK
+          settings: '{"tools":{"core":[]},"telemetry":{"enabled":false}}'
+          upload_artifacts: 'false'
+      - name: Finish without modifying repository
+        if: always()
+        run: |
+          echo "## FABLE Gemini API smoke test" >> "$GITHUB_STEP_SUMMARY"
+          echo "Read-only API authentication test; evaluate action status and output in logs." >> "$GITHUB_STEP_SUMMARY"
+          echo "This is NOT code review, production approval or evidence of PR automation." >> "$GITHUB_STEP_SUMMARY"
