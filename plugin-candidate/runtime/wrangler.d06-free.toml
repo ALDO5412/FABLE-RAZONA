@@ -1,7 +1,8 @@
 name = "fable-d06-free-candidate"
 main = "d06_worker.py"
 compatibility_date = "2026-12-03"
-compatibility_flags = ["python_workers"]
+# Selección explícita del SDK incluido en workerd; no depende de un paquete no fijado.
+compatibility_flags = ["python_workers", "disable_python_external_sdk"]
 workers_dev = false
 preview_urls = false
 

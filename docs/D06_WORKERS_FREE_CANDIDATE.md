@@ -32,3 +32,18 @@ en el repositorio.
   La falta de proveedores confiables debe mantener cerrado el control legal.
 - No suspender ni dar de baja Render hasta que el candidato supere los
   controles, exista reversión verificada y se autorice el retiro del servicio.
+
+## Prueba local de transporte
+     
+Se usa el SDK incluido de Python en workerd, seleccionado explícitamente en
+la configuración. La prueba usa un invocador local separado, un enlace de
+servicio y claves de ejemplo, jamás las credenciales del proyecto. Con
+workerd 1.20261129.1 y su bundle Pyodide oficial, copiar \`local.capnp\` y
+\`caller.mjs\` de \`tests/fixtures/d06-workers-free\` al directorio del
+empaquetado. Desde allí levantar \`workerd serve local.capnp\`. Luego, desde
+\`plugin-candidate/runtime\` ejecutar
+\`PYTHONPATH=. python3 ../../tests/fixtures/d06-workers-free/smoke.py\`.
+     
+Esta prueba no mide la cuota de CPU en la nube ni prueba Access o la D1
+remota. Un HTTP 200 con decisión legal FAIL acredita que el rechazo
+autenticado llegó a través del enlace, no que la solicitud jurídica se aprobó.
