@@ -1,0 +1,5 @@
+name = "fable-electrico"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+# NO binding to RAZONA D1, KV, secrets or Access policy.
+# Provision dedicated FABLE_ELECTRICO_DB and FABLE_ELECTRICO_KV before production.

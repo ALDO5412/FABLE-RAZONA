@@ -1,0 +1,22 @@
+name: FABLE Electrico isolated checks
+on:
+  pull_request:
+    paths:
+      - 'fable-electrico/**'
+      - 'docs/architecture/FABLE_ELECTRICO_ISOLATION_V0_1.md'
+      - '.github/workflows/fable-electrico-isolation.yml'
+  workflow_dispatch:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fable-electrico
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts
+      - run: npm run check
+      - run: npm test
