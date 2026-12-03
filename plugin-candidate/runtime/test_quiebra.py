@@ -1,4 +1,4 @@
-"""396 module vectors + 4 integration cases; synthetic inputs only."""
+"""462 module vectors, 4 integration cases and 3 focused cases; synthetic inputs only."""
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -237,6 +237,26 @@ except GateError as e:
             self.assertFalse(StateStore(d).verify_receipt(receipt))
             with self.assertRaises(GateError):
                 StateStore(d).recover("TEST-OTHER-CASE",backup)
+
+class RecoveredDesignTests(unittest.TestCase):
+    def test_fq12_death_date_after_cutoff(self):
+        e = fixture("SUCESIONES")
+        e["output"]["quiebra_review"]["facts"]["fecha_fallecimiento"]["value"] = "2099-01-01"
+        with self.assertRaisesRegex(GateError, "QUIEBRA_FECHA_HECHO"):
+            guard().validate_output(seal(e), KEY)
+
+    def test_fq14_civil_source_not_substituted_by_insolvency_source(self):
+        e = fixture("EXTINCION")
+        c = next(c for c in e["legal_citations"] if c["citation_id"] == "CIVIL")
+        c["url"] = OFFICIAL_SOURCES["CONCURSAL"]
+        with self.assertRaisesRegex(GateError, "QUIEBRA_FUENTE"):
+            guard().validate_output(seal(e), KEY)
+
+    def test_fq17_local_assets_not_inferred_from_foreign_order(self):
+        e = fixture("TRANSFRONTERIZA")
+        del e["output"]["quiebra_review"]["facts"]["bienes_en_chile"]
+        with self.assertRaisesRegex(GateError, "QUIEBRA_HECHO"):
+            guard().validate_output(seal(e), KEY)
 
 if __name__ == "__main__":
     unittest.main()
