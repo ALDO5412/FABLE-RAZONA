@@ -2,6 +2,7 @@
 import {mkdir,writeFile} from "node:fs/promises";
 import {resolve} from "node:path";
 import {pathToFileURL} from "node:url";
+import {probeGoogleApis} from "./google-api-probe.mjs";
 import {oauthCredentialHints} from "./oauth-credential-hints.mjs";
 import {diagnose} from "./diagnose-staging.js";
 import {human,google,RemoteError} from "./test-remote-e2e-drive.js";
@@ -16,7 +17,7 @@ function googleError(error){
   /^GOOGLE_REFRESH_HTTP_[0-9]{3}_(?:INVALID_CLIENT|INVALID_GRANT|UNAUTHORIZED_CLIENT|INVALID_REQUEST|UNSUPPORTED_GRANT_TYPE|INVALID_SCOPE|ACCESS_DENIED)$/.test(error.code))
   ?error.code:"PREFLIGHT_OPERATION_FAILED";
 }
-export async function preflightStaging(env=process.env,{probe=diagnose,authorize=human,grant=google,serviceAccount=googleServiceAccount}={}){
+export async function preflightStaging(env=process.env,{probe=diagnose,authorize=human,grant=google,serviceAccount=googleServiceAccount,apiProbe=null}={}){
  const report=await probe(env,{authorize:c=>authorize(c,{minTTL:1200})});
  report.scope="READ_ONLY_ACCESS_PYTHON_GOOGLE_PREFLIGHT";
  report.PROMOTE=false;
@@ -26,7 +27,11 @@ export async function preflightStaging(env=process.env,{probe=diagnose,authorize
  report.status="FAIL";
  try{
   report.google_auth_mode=googleAuthMode(env);
-  const checked=await checkStagingGoogle(env,{grant,serviceAccount});
+  const checked=await checkStagingGoogle(env,{grant:async config=>{
+   const access=await grant(config);
+   if(apiProbe)report.google_api_readiness=await apiProbe(access);
+   return access;
+  },serviceAccount});
   report.google_auth_mode=checked.mode;
   report.checks.google={status:"PASS"};
   report.google="PASS";report.status="PASS";
@@ -39,7 +44,7 @@ export async function preflightStaging(env=process.env,{probe=diagnose,authorize
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  if(!process.argv.includes("--execute"))console.log("PLAN ONLY: read-only Access/Python/Google preflight; no storage or deployment.");
  else{
-  const report=await preflightStaging();
+  const report=await preflightStaging(process.env,{apiProbe:probeGoogleApis});
   try{
    if(!process.env.REMOTE_PUBLIC_DIR)throw Error();
    await mkdir(process.env.REMOTE_PUBLIC_DIR,{recursive:true});
