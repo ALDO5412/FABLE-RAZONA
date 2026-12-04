@@ -41,6 +41,7 @@ test('actual Facturas projection enters the canonical Python test guard',async()
     'e=fixture("FACTURAS_RCV")',
     'e["output"]["tributario_review"]["linked_reviews"]=[input["link"]]',
     'def review(q):',
+    ' if q.get("review_scope")=="FABLE_STRATEGY_V1": return host_review(q)',
     ' return (host_review(q) and sha256_bytes(canonical(input["artifact"]))==q["review"]["linked_reviews"][0]["artifact_sha256"]) if "review_scope" in q else host_source(q)',
     'assert FableGuard(legal_source_verifier=host_source,legal_semantic_verifier=review).validate_output(seal(e),KEY)["gates"]["TRIBUTARIO_TEST_REVIEW"]=="PASS"'
   ].join('\n');

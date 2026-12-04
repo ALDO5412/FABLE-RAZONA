@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from strategy_fixture import strategy_fixture
 
 from fable_runtime import mediation
 from fable_runtime.core import FableGuard,GateError,StateStore,canonical,sha256_bytes
@@ -35,6 +36,8 @@ VALUES={
 def host_source(c):
     return c.get("source_text","").startswith("Fuente sintética")
 def host_review(c):
+    if c.get("review_scope")=="FABLE_STRATEGY_V1":
+        return c.get("case_id")==CASE
     if c.get("review_scope")==SCHEMA:
         return c["case_id"]==CASE and c["taxpayer_id"]==TENANT
     return host_source(c)
@@ -76,7 +79,7 @@ def fixture(module_id):
         computation=calc,citation_ids=[c["citation_id"] for c in citations],controls={k:dict(status="PASS",reason="Revisión sintética",citation_id=citations[0]["citation_id"]) for k in CONTROLS})
     return seal(dict(module=MODULE,final=False,action_type="ANALISIS",case_id=CASE,state_id="TEST-STATE",
                      release_id="TEST-PR39",release_status="CANDIDATE",product_hash="a"*64,author_id="test-author",
-                     output={"claims":[],"tributario_review":review},legal_citations=citations,
+                     output={"strategy":strategy_fixture(),"claims":[],"tributario_review":review},legal_citations=citations,
                      evidence=[dict(evidence_id=EVID,case_id=CASE,taxpayer_id=TENANT,period=period,status="RETRIEVED",
                                     locator="TEST-LOCATOR",source_sha256="b"*64,retrieved_at=(now-timedelta(minutes=2)).isoformat())]))
 

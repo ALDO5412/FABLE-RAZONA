@@ -282,15 +282,20 @@ class FableGuard:
   if e.get("module") == "FABLE_POLICIA" or "policia_review" in out or "policia_receipt" in e:
    from .policia import validate_policia
    validate_policia(e,reviewer_key,self.legal_semantic_verifier)
+  strategic = bool(e.get("legal_citations")) or e.get("final") or e["action_type"] in CRITICAL_ACTIONS or quiebra or tributario or e.get("module") == "FABLE_POLICIA" or bool(out and out != {"claims":[]})
+  if strategic:
+   from .strategy import validate_strategy
+   validate_strategy(e,ledger,self.legal_semantic_verifier)
   for d in e.get("documents",[]):self.assert_document_safe(d,reviewer_key)
   for d in e.get("external_destinations",[]):self.assert_external_transfer(json.dumps(out,ensure_ascii=False),d)
   score=self.confidence_score(out,ledger)
   if e.get("final",False) and score<self.policy.min_confidence_for_final: raise GateError("CONFIDENCE",f"puntaje {score} inferior a {self.policy.min_confidence_for_final}")
   if e.get("final",False):self.validate_receipt(e)
   gates={"CASE":"PASS","ACTION_TYPE":"PASS","INTEGRITY":"PASS","EVIDENCE":"PASS","CITATION":"PASS" if e.get("legal_citations") else "NOT_APPLICABLE","DOCUMENT":"PASS" if e.get("documents") else "NOT_APPLICABLE","EXTERNAL_TRANSFER":"PASS" if e.get("external_destinations") else "NOT_APPLICABLE","PERSISTENCE":"PASS" if e.get("final") else "NOT_APPLICABLE","HUMAN":"PASS" if e.get("action_type") in CRITICAL_ACTIONS else "NOT_APPLICABLE"}
+  if strategic:
+   gates["STRATEGY_REVIEW"]="PASS"
   if quiebra:
    gates["QUIEBRA_TEST_REVIEW"]="PASS"
   if tributario:
    gates["TRIBUTARIO_TEST_REVIEW"]="PASS"
   return {"status":"PASS","case_id":case,"structural_coverage":{"score":score,"label":"STRUCTURAL_COVERAGE_NOT_TRUST"},"validated_at":utcnow(),"policy_version":self.policy.policy_version,"gates":gates}
-

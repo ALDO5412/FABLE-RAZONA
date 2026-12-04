@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from strategy_fixture import strategy_fixture
 
 from fable_runtime.core import FableGuard, GateError, StateStore, canonical, sha256_bytes
 from fable_runtime import mediation
@@ -63,7 +64,7 @@ def fixture(module_id):
     return seal(dict(case_id=CASE, state_id="TEST-STATE", action_type="ANALISIS",
                      release_status="CANDIDATE", release_id="TEST-MEMORY-V2-PR39",
                      module=MODULE, final=False, product_hash="a"*64, author_id="test-author",
-                     output={"claims":[], "quiebra_review":{
+                     output={"strategy":strategy_fixture(), "claims":[], "quiebra_review":{
                          "module_id":module_id, "as_of":applicable, "finance":finance,
                          "facts":{k:dict(value=v, evidence_id=EVID) for k,v in values.items()},
                          "citation_ids":[c["citation_id"] for c in sources],
@@ -79,6 +80,8 @@ def allow_fixture_source(c):
     return c.get("source_text","").startswith("Synthetic text fixture only: ")
 
 def allow_fixture_review(x):
+    if x.get("review_scope")=="FABLE_STRATEGY_V1":
+        return x.get("case_id")==CASE
     if x.get("review_scope") == SCHEMA:
         return x["case_id"] == CASE and x["state_id"] == "TEST-STATE"
     return allow_fixture_source(x)

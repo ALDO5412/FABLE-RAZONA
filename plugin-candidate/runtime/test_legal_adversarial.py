@@ -2,6 +2,7 @@ import copy
 import hashlib
 import hmac
 import unittest
+from strategy_fixture import strategy_fixture
 from datetime import datetime, timedelta, timezone
 from fable_runtime.core import FableGuard, GateError, canonical, sha256_bytes
 
@@ -102,7 +103,7 @@ class LegalAdversarial(unittest.TestCase):
         now=time.time()
         context=dict(request_sha256="a"*64, principal_sub="synthetic", nonce="synthetic-nonce", policy_version=mediation.Policy.from_json(mediation.POLICY_PATH).policy_version, policy_sha256=hashlib.sha256(mediation.POLICY_PATH.read_bytes()).hexdigest(), verifier_version=mediation.VERIFIER_VERSION)
         grant=dict(case_id="TEST-LEGAL-WIRING",permissions=["MEMORY_READ"],issued_at=now,expires_at=now+30)
-        output={"claims":[{"epistemic":"I","inference_chain":["synthetic"],"evidence_ids":[]}]}
+        output={"strategy":strategy_fixture(),"claims":[{"epistemic":"I","inference_chain":["synthetic"],"evidence_ids":[]}]}
         envelope=dict(case_id=grant["case_id"],action_type="ANALISIS",release_status="CANDIDATE",product_hash="a"*64,author_id="synthetic-author",output=output,output_sha256=sha256_bytes(canonical(output)),legal_citations=[self.c])
         coverage=dict(reviewer_id="synthetic-reviewer",classification="LEGAL",complete_review=True,all_propositions_supported=True)
         def message():
@@ -167,7 +168,7 @@ class LegalAdversarial(unittest.TestCase):
         now=time.time()
         context=dict(request_sha256="a"*64, principal_sub="synthetic", nonce="synthetic-nonce", policy_version=mediation.Policy.from_json(mediation.POLICY_PATH).policy_version, policy_sha256=hashlib.sha256(mediation.POLICY_PATH.read_bytes()).hexdigest(), verifier_version=mediation.VERIFIER_VERSION)
         grant=dict(case_id="TEST-LEGAL-WIRING",permissions=["MEMORY_READ"],issued_at=now,expires_at=now+30)
-        output={"claims":[{"epistemic":"I","inference_chain":["synthetic"],"evidence_ids":[]}]}
+        output={"strategy":strategy_fixture(),"claims":[{"epistemic":"I","inference_chain":["synthetic"],"evidence_ids":[]}]}
         envelope=dict(case_id=grant["case_id"],action_type="ANALISIS",release_status="CANDIDATE",product_hash="a"*64,author_id="synthetic-author",output=output,output_sha256=sha256_bytes(canonical(output)),legal_citations=[self.c])
         coverage=dict(reviewer_id="synthetic-reviewer",classification="LEGAL",complete_review=True,all_propositions_supported=True)
         def message():
@@ -184,7 +185,7 @@ class LegalAdversarial(unittest.TestCase):
                 "def legal_source_verifier(c):\n"
                 "    return c.get('source_text') == 'Synthetic fixture, not actual law'\n"
                 "def legal_semantic_verifier(c):\n"
-                "    return c.get('proposition') == 'Synthetic proposition'\n"
+                "    return c.get('proposition') == 'Synthetic proposition' or (c.get('review_scope') == 'FABLE_STRATEGY_V1' and c.get('case_id') == 'TEST-LEGAL-WIRING')\n"
                 "def receipt_verifier(*args, **kwargs):\n"
                 "    return False\n", encoding="utf-8")
             env = dict(os.environ, PYTHONPATH=directory+os.pathsep+os.environ.get("PYTHONPATH",""),

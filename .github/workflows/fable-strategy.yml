@@ -1,0 +1,44 @@
+name: FABLE RAZONA - estrategia aislada
+on:
+  push:
+    branches: [experiment/strategic-reasoning-pr39]
+permissions:
+  contents: read
+jobs:
+  strategy-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Control canónico y regresiones de especialidades
+        working-directory: plugin-candidate/runtime
+        shell: bash
+        run: |
+          set -o pipefail
+          git rev-parse HEAD | tee strategy-environment.log
+          python3 -V | tee -a strategy-environment.log
+          python3 -m unittest -v test_strategy test_legal_adversarial test_pjud_evidence test_policia test_quiebra test_tributario 2>&1 | tee strategy-tests.log
+          grep -Eq '^Ran 1079 tests in ' strategy-tests.log
+      - name: Proyección Facturas hasta el control canónico
+        shell: bash
+        run: |
+          set -o pipefail
+          npm ci --no-audit --no-fund
+          npx tsc --strict --target ES2022 --module NodeNext --moduleResolution NodeNext --rootDir src --outDir .test-build src/memory-v2/tributario-projection.ts
+          node --test tests/tributario-projection.test.mjs 2>&1 | tee plugin-candidate/runtime/strategy-facturas.log
+      - name: Registrar huellas
+        if: always()
+        shell: bash
+        run: |
+          sha256sum plugin-candidate/runtime/fable_runtime/{core,strategy}.py \
+            plugin-candidate/runtime/{test_strategy,strategy_fixture}.py \
+            plugin-candidate/runtime/strategy-*.log > plugin-candidate/runtime/strategy-sha256.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fable-strategy-pr39-evidence
+          path: plugin-candidate/runtime/strategy-*.log
+          if-no-files-found: error
