@@ -1,0 +1,45 @@
+name: FABLE D06 - candidato electrico aislado
+on:
+  push:
+    branches: [specialization/d06-electrico-pr39]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run canonical regressions and actual loopback D06 HTTP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir d06-evidence
+          git rev-parse HEAD | tee d06-evidence/commit.log
+          cd plugin-candidate/runtime
+          python3 -m unittest -v test_d06_electrico_http 2>&1 | tee ../../d06-evidence/d06-http.log
+          python3 -m unittest discover -q 2>&1 | tee ../../d06-evidence/regressions.log
+      - name: Build and check private verifier container
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build -f d06-candidate/Dockerfile -t d06-candidate:test .
+          docker image inspect d06-candidate:test --format '{{.Id}}' | tee d06-evidence/container-id.log
+          docker run --rm --network none --entrypoint python d06-candidate:test -c '
+          from fable_runtime import electrico, strategy, mediation
+          assert not electrico.FABLE_ELECTRICO_READY_FOR_CASES
+          assert len(electrico.ROUTES) == 8
+          assert strategy.SCHEMA == "FABLE_STRATEGY_V1"
+          assert mediation.verify_host({})["status"] == "FAIL"
+          assert mediation.POLICY_PATH.is_file()
+          print("Container includes both scopes; no unconfigured attestation is accepted.")
+          ' | tee d06-evidence/container-smoke.log
+          sha256sum d06-candidate/Dockerfile docs/D06_ELECTRICO_CANDIDATO.md             plugin-candidate/runtime/fable_runtime/{core,electrico,mediation,strategy}.py             plugin-candidate/runtime/{policy.json,test_d06_electrico_http.py}             d06-evidence/* > d06-evidence.sha256
+          mv d06-evidence.sha256 d06-evidence/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d06-electrico-evidence
+          path: d06-evidence/

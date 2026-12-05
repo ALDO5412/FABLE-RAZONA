@@ -53,11 +53,16 @@ def verify(message, signing_key, reviewer_key=None, receipt_verifier=None, *, le
             or grant["issued_at"] != payload["issued_at"] or grant["expires_at"] != payload["expires_at"]
             or payload["envelope"].get("case_id") != grant["case_id"]):
             raise ValueError("invalid memory authorization")
+        envelope = payload["envelope"]
+        output = envelope.get("output") or {}
+        electrical = (envelope.get("module") == "FABLE_ELECTRICO"
+                      or "electrico_review" in output or "electrico_receipt" in envelope)
+        if electrical and grant["permissions"] != ["LEGAL_VALIDATE"]:
+            raise ValueError("electrical review requires dedicated legal authorization")
         # Dedicated legal transaction: the transport decision grants no general memory rights.
         if "LEGAL_VALIDATE" in grant["permissions"]:
             if grant["permissions"] != ["LEGAL_VALIDATE"]:
                 raise ValueError("mixed legal permission")
-            envelope = payload["envelope"]
             decision = {"outcome":"FAIL", "envelope_sha256":sha256_bytes(canonical(envelope)),
                         "output_sha256":sha256_bytes(canonical(envelope.get("output") or {})),
                         "sources_sha256":sha256_bytes(canonical(envelope.get("legal_citations", [])))}
