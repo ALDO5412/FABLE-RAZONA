@@ -1,0 +1,46 @@
+name: FABLE Electrico - candidato aislado
+on:
+  push:
+    branches: [specialization/fable-electrico-pr39]
+    paths:
+      - '.github/workflows/fable-electrico-candidate.yml'
+      - 'plugin-candidate/runtime/**'
+      - 'docs/FABLE_ELECTRICO.md'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: bash
+        working-directory: plugin-candidate/runtime
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Identify revision and run isolated tests
+        run: |
+          set -euo pipefail
+          mkdir -p electrico-evidence
+          git rev-parse HEAD | tee electrico-evidence/commit.txt
+          python3 -V | tee electrico-evidence/environment.txt
+          python3 -m unittest -v test_electrico 2>&1 | tee electrico-evidence/electrico.log
+          grep -Eq '^Ran [1-9][0-9]{2,} tests in ' electrico-evidence/electrico.log
+      - name: Run canonical regressions and catalog entry point
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -q 2>&1 | tee electrico-evidence/regression-and-electrico.log
+          python3 -m fable_runtime.electrico ESCALAMIENTO | tee electrico-evidence/catalog.json
+          python3 -c 'import json; assert json.load(open("electrico-evidence/catalog.json"))["ready_for_cases"] is False'
+      - name: Hash evidence and relevant source files
+        if: always()
+        run: |
+          sha256sum fable_runtime/{core,electrico,strategy}.py test_electrico.py             ../../docs/FABLE_ELECTRICO.md             electrico-evidence/* > electrico-evidence.sha256
+          mv electrico-evidence.sha256 electrico-evidence/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: electrico-evidence
+          path: plugin-candidate/runtime/electrico-evidence/

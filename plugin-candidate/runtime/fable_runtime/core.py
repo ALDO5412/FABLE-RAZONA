@@ -268,11 +268,20 @@ class FableGuard:
   if e.get("output_sha256")!=raw: raise GateError("OUTPUT_INTEGRITY","hash de salida discordante")
   quiebra=e.get("module") == "FABLE_QUIEBRA" or "quiebra_review" in out or "quiebra_receipt" in e
   tributario=e.get("module") == "FABLE_TRIBUTARIO" or "tributario_review" in out or "tributario_receipt" in e
+  electrico=e.get("module") == "FABLE_ELECTRICO" or "electrico_review" in out or "electrico_receipt" in e
+  policia=e.get("module") == "FABLE_POLICIA" or "policia_review" in out or "policia_receipt" in e
+  if electrico and (quiebra or tributario or policia): raise GateError("ELECTRICO_AISLAMIENTO","especialidades mezcladas")
   official_hosts=OFFICIAL_HOSTS | {"www.superir.gob.cl", "superir.gob.cl"} if quiebra else OFFICIAL_HOSTS
   if tributario:
    from .tributario import HOSTS as tributario_hosts
    official_hosts=official_hosts | tributario_hosts
+  if electrico:
+   from .electrico import HOSTS as electrico_hosts
+   official_hosts=official_hosts | electrico_hosts
   ledger=self.validate_evidence(case,e.get("evidence",[])); self.validate_claims(out,ledger); self.validate_legal_citations(e.get("legal_citations",[]),reviewer_key,official_hosts=official_hosts); self.validate_legal_coverage(e,reviewer_key)
+  if electrico:
+   from .electrico import validate_electrico
+   validate_electrico(e,reviewer_key,self.legal_semantic_verifier,ledger)
   if tributario:
    from .tributario import validate_tributario
    validate_tributario(e,reviewer_key,self.legal_semantic_verifier,ledger)
@@ -282,7 +291,7 @@ class FableGuard:
   if e.get("module") == "FABLE_POLICIA" or "policia_review" in out or "policia_receipt" in e:
    from .policia import validate_policia
    validate_policia(e,reviewer_key,self.legal_semantic_verifier)
-  strategic = bool(e.get("legal_citations")) or e.get("final") or e["action_type"] in CRITICAL_ACTIONS or quiebra or tributario or e.get("module") == "FABLE_POLICIA" or bool(out and out != {"claims":[]})
+  strategic = bool(e.get("legal_citations")) or e.get("final") or e["action_type"] in CRITICAL_ACTIONS or quiebra or tributario or electrico or e.get("module") == "FABLE_POLICIA" or bool(out and out != {"claims":[]})
   if strategic:
    from .strategy import validate_strategy
    validate_strategy(e,ledger,self.legal_semantic_verifier)
@@ -298,4 +307,6 @@ class FableGuard:
    gates["QUIEBRA_TEST_REVIEW"]="PASS"
   if tributario:
    gates["TRIBUTARIO_TEST_REVIEW"]="PASS"
+  if electrico:
+   gates["ELECTRICO_TEST_REVIEW"]="PASS"
   return {"status":"PASS","case_id":case,"structural_coverage":{"score":score,"label":"STRUCTURAL_COVERAGE_NOT_TRUST"},"validated_at":utcnow(),"policy_version":self.policy.policy_version,"gates":gates}
