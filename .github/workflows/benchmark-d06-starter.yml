@@ -1,0 +1,49 @@
+name: FABLE D06 - benchmark Starter aislado
+on:
+  push:
+    branches: [benchmark/d06-render-starter]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Measure candidate under 0.5 CPU and 512 MiB cgroup limits
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir d06-capacity
+          git rev-parse HEAD > d06-capacity/commit.txt
+          docker build -q -f d06-candidate/Dockerfile -t d06-capacity:test . > d06-capacity/image.txt
+          FIXTURE="$(mktemp -d)"
+          chmod 755 "$FIXTURE"
+          cp plugin-candidate/runtime/{test_electrico,strategy_fixture}.py "$FIXTURE/"
+          printf '%s\n' 'from test_electrico import source as legal_source_verifier, host as legal_semantic_verifier' 'def receipt_verifier(r): return False' > "$FIXTURE/d06_capacity_provider.py"
+          printf '%s\n' 'from test_electrico import KEY' > "$FIXTURE/key_export.py"
+          trap 'docker rm -f d06-capacity >/dev/null 2>&1 || true; rm -rf "$FIXTURE"' EXIT
+          docker run --detach --name d06-capacity --cpus 0.5 --memory 512m --memory-swap 512m \
+            -p 127.0.0.1::8788 -v "$FIXTURE:/synthetic:ro" -e PYTHONPATH=/synthetic \
+            -e D06_BIND_HOST=0.0.0.0 -e D06_HOST_PROVIDER_MODULE=d06_capacity_provider \
+            -e D06_SIGNING_KEY=synthetic-d06-http-signing-fixture \
+            -e D06_TRANSPORT_TOKEN=synthetic-d06-http-transport-fixture \
+            -e "D06_REVIEWER_KEY=$(cd plugin-candidate/runtime && python3 -c 'from test_electrico import KEY; print(KEY.decode())')" d06-capacity:test >/dev/null
+          TARGET="http://$(docker port d06-capacity 8788/tcp)"
+          for _ in {1..30}; do
+            if curl --silent --fail --max-time 1 "$TARGET/healthz" >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --silent --fail --max-time 2 "$TARGET/healthz" | tee d06-capacity/health.json
+          docker exec d06-capacity sh -c 'cat /sys/fs/cgroup/cpu.max /sys/fs/cgroup/memory.max' | tee d06-capacity/limits.txt
+          python3 plugin-candidate/runtime/benchmark_d06_capacity.py "$TARGET" | tee d06-capacity/metrics.json
+          docker exec d06-capacity cat /sys/fs/cgroup/memory.peak | tee d06-capacity/memory-peak-bytes.txt
+          sha256sum d06-capacity/* > d06-capacity.sha256
+          mv d06-capacity.sha256 d06-capacity/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d06-starter-benchmark
+          path: d06-capacity/
