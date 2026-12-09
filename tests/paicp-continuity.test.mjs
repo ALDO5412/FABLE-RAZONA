@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {advanceContinuity as advance, createContinuity as create, resumeContinuity as resume, MAX_CONTINUITY_BLOCKS} from "./paicp-continuity.mjs";
+import {advanceContinuity as advance, createContinuity as create, resumeContinuity as resume, MAX_CONTINUITY_BLOCKS} from '../src/memory-v2/paicp/paicp-continuity.mjs';
 const id={case_id:"TEST-PAICP01",manifest_sha256:"a".repeat(64),test_only:true};
 const a="1".repeat(64),b="2".repeat(64),c="3".repeat(64),r="d".repeat(64),q="e".repeat(64);
 const initial=()=>create({...id,block_sha256s:[a,b,c]});

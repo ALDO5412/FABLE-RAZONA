@@ -1,3 +1,4 @@
+import {reconstructDeclaredTimeline} from './paicp-chronology.mjs';
 import {assessDocumentCoverage} from './paicp-coverage.mjs';
 import {auditPaicpEvidence} from './paicp-evidence.mjs';
 /** PAICP protocol, structural stage only. Never accepts a caller's assertion of verification. */
@@ -63,10 +64,12 @@ export function assessPaicp(packet, verifiedCheckpoint) {
   if (packet.inventory?.sourceSha256!==packet.manifestDigest)
     return disposition('INGESTION_PENDING','INVENTORY_BINDING_MISMATCH');
   const analysis=auditPaicpEvidence(packet.evidencePacket,packet.inventory);
+  const chronology=reconstructDeclaredTimeline(packet.chronology,packet.evidencePacket);
+  analysis.gaps.push(...chronology.gaps);
   const continuity={complete:verifiedCheckpoint.status==='BLOCKS_COMPLETE'};
   const result=resumeStage({caseId:packet.caseId,manifestDigest:packet.manifestDigest,coverage,analysis,continuity});
   return {...result, counts:{coverage:coverage.counts, evidence:analysis.counts},
-    gaps:[...coverage.gaps,...analysis.gaps], trust:'STRUCTURAL_ONLY'};
+    timeline:chronology.timeline, gaps:[...coverage.gaps,...analysis.gaps], trust:'STRUCTURAL_ONLY'};
  } catch {
   return disposition('EVIDENCE_INCOMPLETE','INVALID_REVIEW_PACKET');
  }
