@@ -1,6 +1,7 @@
 // FABLE Memory V2. Single canonical synthetic-only persistence service.
 import type {LegalDecision} from './mediation.js';
-import {assessPaicp} from './paicp/paicp-closure.mjs';
+import {assessPaicp,ACCREDITATION} from './paicp/paicp-closure.mjs';
+import {snapshotPaicpPacket,snapshotPaicpBlockOutputs,verifyPaicpBlockOutputs} from './paicp/paicp-binding.mjs';
 import {advanceContinuity,createContinuity,resumeContinuity,ContinuityFault} from './paicp/paicp-continuity.mjs';
 import {embeddingInput,embeddingSource,observeEmbedding,EMBEDDING_MODEL,type EmbeddingEnv,type EmbeddingProvenanceV1,type ProvenanceType} from './embeddings.js';
 export interface Env { DB?: D1Database; RECEIPT_SECRET?:string; MEMORY_V2_TEST_ONLY?:string }
@@ -160,7 +161,7 @@ export async function checkpointPaicp(env:Env,p:Principal,cmd:WriteIdentity,inpu
  const value=JSON.stringify({schema:'FABLE_PAICP_CHECKPOINT_V1',progress:state});
  return persist(db,env,p,{...cmd,value},async stored=>stored===value);
 }
-export async function resumePaicp(env:Env,p:Principal,caseId:string,stateId:string,manifestSha256:string){
+async function readPaicpCheckpoint(env:Env,p:Principal,caseId:string,stateId:string,manifestSha256:string){
  if(!paicpStateId.test(stateId))throw new MemoryFault('INVALID_PAICP_SCOPE',400);
  const {value,receipt}=await load(env,p,caseId,stateId);
  try {
@@ -168,16 +169,26 @@ export async function resumePaicp(env:Env,p:Principal,caseId:string,stateId:stri
   if(packet?.schema!=='FABLE_PAICP_CHECKPOINT_V1'||packet.progress?.revision!==receipt.revision-1)
    throw new MemoryFault('PAICP_CHECKPOINT_INTEGRITY_FAILED');
   const progress=resumeContinuity(packet.progress,{case_id:caseId,manifest_sha256:manifestSha256,test_only:true});
-  return {progress,receipt};
+  return {progress,receipt,checkpoint:packet.progress};
  }catch(error){
   if(error instanceof ContinuityFault)throw new MemoryFault(error.code);
   if(error instanceof SyntaxError)throw new MemoryFault('PAICP_CHECKPOINT_INTEGRITY_FAILED');
   throw error;
  }
 }
-export async function reviewPaicpStructure(env:Env,p:Principal,caseId:string,stateId:string,manifestSha256:string,packet:unknown){
- const {progress,receipt}=await resumePaicp(env,p,caseId,stateId,manifestSha256);
- const result=assessPaicp(packet,{case_id:caseId,manifest_sha256:manifestSha256,status:progress.status});
+export async function resumePaicp(env:Env,p:Principal,caseId:string,stateId:string,manifestSha256:string){
+ const {progress,receipt}=await readPaicpCheckpoint(env,p,caseId,stateId,manifestSha256);
+ return {progress,receipt};
+}
+export async function reviewPaicpStructure(env:Env,p:Principal,caseId:string,stateId:string,manifestSha256:string,packet:unknown,blockOutputs?:readonly string[]){
+ const snapshot=snapshotPaicpPacket(packet);
+ const outputs=snapshotPaicpBlockOutputs(blockOutputs);
+ const {progress,receipt,checkpoint}=await readPaicpCheckpoint(env,p,caseId,stateId,manifestSha256);
+ if(progress.status==='BLOCKS_COMPLETE'){
+  const code=await verifyPaicpBlockOutputs(snapshot,outputs,checkpoint,stateId);
+  if(code)return {receipt,result:{state:'VALIDATION_FAILED',code,definitive:false,details:{},accreditation:ACCREDITATION,gaps:[]}};
+ }
+ const result=assessPaicp(snapshot,{case_id:caseId,manifest_sha256:manifestSha256,status:progress.status});
  return {result,receipt};
 }
 async function persist(db:D1Database,env:Env,p:Principal,cmd:SaveCommand,matches:(value:string)=>Promise<boolean>):Promise<WriteResult>{
@@ -327,4 +338,5 @@ async function provenanceOf(value:string):Promise<{provenance_type?:ProvenanceTy
 }
 
 export async function authorizeEmbedding(env:Env,p:Principal,caseId:string){const db=configured(env);scope(p,caseId,'TEST-CONTEXT');await grant(db,p,caseId);}
+
 

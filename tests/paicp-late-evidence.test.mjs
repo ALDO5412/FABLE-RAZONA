@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {paicpBlockBytes,paicpBlockCommitment,paicpCoverageCommitment} from '../src/memory-v2/paicp/paicp-binding.mjs';
 import {assessPaicp, insufficiencyNotice} from '../src/memory-v2/paicp/paicp-closure.mjs';
 
 const CASE='TEST-CASE-PAICP-LATE';
@@ -106,6 +107,16 @@ test('la defensa presentada tras reinicio se evalúa sobre el checkpoint D1 rest
  let a,b;
  const principal={sub:'paicp-late-fixture-owner'};
  const scope={case_id:CASE,state_id:'TEST-PAICP-LATE-0001'};
+ const packet=appendLate(early());
+ const firstPacket=early();
+ const chunk=(source,offset,blockSha256,coverageSha256)=>({
+  schema:'FABLE_PAICP_BLOCK_OUTPUT_V1',caseId:CASE,stateId:scope.state_id,manifestDigest:manifest,blockSha256,coverageSha256,
+  rows:Object.fromEntries([...Object.entries(source.evidencePacket),...Object.entries(source.chronology)]
+   .filter(([k])=>k!=='caseId').map(([k,rows])=>[k,rows.slice(offset?(firstPacket.evidencePacket[k]||firstPacket.chronology[k]).length:0)]))
+ });
+ const outputs=[paicpBlockBytes(chunk(firstPacket,false,H('b'),null)),
+   paicpBlockBytes(chunk(packet,true,H('c'),await paicpCoverageCommitment(packet)))];
+ const [hashOne,hashTwo]=await Promise.all(outputs.map(paicpBlockCommitment));
  const command=(n)=>({...scope,operation_id:'TEST-OP-PAICP-LATE-'+String(n).padStart(5,'0'),expected_revision:n-1});
  const env=x=>({DB:x.env.DB,RECEIPT_SECRET:'LOCAL_TEST_ONLY_PAICP_LATE_0123456789',MEMORY_V2_TEST_ONLY:'true'});
  try {
@@ -119,7 +130,7 @@ test('la defensa presentada tras reinicio se evalúa sobre el checkpoint D1 rest
   await checkpointPaicp(env(a),principal,command(1),
    {action:'init',manifest_sha256:manifest,block_sha256s:[H('b'),H('c')]});
   const prior=await checkpointPaicp(env(a),principal,command(2),
-   {action:'advance',manifest_sha256:manifest,block_sha256:H('b'),result_sha256:H('d')});
+   {action:'advance',manifest_sha256:manifest,block_sha256:H('b'),result_sha256:hashOne});
   const r1=await reviewPaicpStructure(env(a),principal,CASE,scope.state_id,manifest,early());
   assert.equal(r1.result.state,'EVIDENCE_INCOMPLETE');
   await a.dispose();a=null;
@@ -128,17 +139,23 @@ test('la defensa presentada tras reinicio se evalúa sobre el checkpoint D1 rest
   assert.deepEqual(recovered.receipt,prior.receipt);
   assert.equal(recovered.progress.next_block_sha256,H('c'));
   await checkpointPaicp(env(b),principal,command(3),
-   {action:'advance',manifest_sha256:manifest,block_sha256:H('c'),result_sha256:H('e')});
-  const packet=appendLate(early());
-  const r2=await reviewPaicpStructure(env(b),principal,CASE,scope.state_id,manifest,packet);
+   {action:'advance',manifest_sha256:manifest,block_sha256:H('c'),result_sha256:hashTwo});
+  const r2=await reviewPaicpStructure(env(b),principal,CASE,scope.state_id,manifest,packet,outputs);
   assert.equal(r2.result.state,'CONTRADICTIONS_PENDING');
   assert.equal(r2.result.definitive,false);
   assert.equal(r2.receipt.revision,3);
   assert(r2.result.gaps.some(x=>x.code==='MATERIAL_ADVERSE_OPEN'&&x.field==='exculpatory'));
+  const omitted=structuredClone(packet);
+  omitted.evidencePacket.exculpatory=[];
+  const rejected=await reviewPaicpStructure(env(b),principal,CASE,scope.state_id,manifest,omitted,outputs);
+  assert.equal(rejected.result.state,'VALIDATION_FAILED');
+  assert.equal(rejected.result.code,'PAICP_CONSOLIDATED_ROWS_MISMATCH');
+  const unbound=await reviewPaicpStructure(env(b),principal,CASE,scope.state_id,manifest,packet);
+  assert.equal(unbound.result.code,'PAICP_BLOCK_OUTPUTS_REQUIRED');
   handle(packet.evidencePacket.contradictions[0],'synthetic-contradiction-review');
   handle(packet.evidencePacket.exculpatory[0],'synthetic-exculpatory-review');
-  const r3=await reviewPaicpStructure(env(b),principal,CASE,scope.state_id,manifest,packet);
-  assert.equal(r3.result.state,'VALIDATION_PENDING');
+  const r3=await reviewPaicpStructure(env(b),principal,CASE,scope.state_id,manifest,packet,outputs);
+  assert.equal(r3.result.code,'PAICP_CONSOLIDATED_ROWS_MISMATCH');
   assert.deepEqual(r3.receipt,r2.receipt); // review did not write a new checkpoint or accreditation
  }finally{if(a)await a.dispose();if(b)await b.dispose();await rm(path,{recursive:true,force:true});}
 });
