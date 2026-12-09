@@ -1,0 +1,144 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {assessPaicp, insufficiencyNotice} from '../src/memory-v2/paicp/paicp-closure.mjs';
+
+const CASE='TEST-CASE-PAICP-LATE';
+const H=x=>x.repeat(64);
+const manifest=H('a');
+const row=(id,attrs)=>({caseId:CASE,id,...attrs});
+const originals=[
+ {documentId:'FIRST',sha256:H('1'),pages:[{ordinal:1,sha256:H('2'),printedFolio:'101'}]},
+ {documentId:'LATE',sha256:H('3'),pages:[{ordinal:1,sha256:H('4'),printedFolio:'902'}]},
+];
+const exhibit=(id,original)=>row(id,{documentId:original.documentId,sourceSha256:original.sha256,
+ locator:'foja '+original.pages[0].printedFolio,pageOrdinal:1,pageSha256:original.pages[0].sha256});
+const claim=(id,prop,...evidenceIds)=>row(id,{kind:'FACT',material:true,legal:false,quantitative:false,
+ proposition:prop,evidenceIds,citationIds:[],calculationIds:[],basisClaimIds:[]});
+const review=d=>({documentId:d.documentId,sha256:d.sha256,sourceVersion:'v1',
+ original:{sha256:d.sha256,ref:'original-'+d.documentId},integrityReceiptRef:'integrity-'+d.documentId,
+ classificationRef:'class-'+d.documentId,indexRef:'index-'+d.documentId,
+ pages:d.pages.map(p=>({...p,reviewStatus:'EXAMINED',folioReviewRef:'folio-'+d.documentId,
+  reviewRef:'page-'+d.documentId,textStatus:'NATIVE_TEXT_VERIFIED',textReviewRef:'text-'+d.documentId}))});
+const binding=status=>({case_id:CASE,manifest_sha256:manifest,status});
+const assess=(p,status)=>assessPaicp(p,binding(status));
+const early=()=>({
+ caseId:CASE,manifestDigest:manifest,
+ inventory:{inventoryId:'late-test-inventory',sourceVersion:'v1',sourceSha256:manifest,
+  authorityReceiptRef:'synthetic-inventory-receipt',expectedDocumentCount:2,expectedPageCount:2,documents:originals},
+ documentReviews:[review(originals[0])],
+ duplicateReview:{inventorySourceSha256:manifest,partialScan:{scannerVersion:'synthetic-test-v1',scanReceiptRef:'test-scan',policySha256:H('9')},exactGroups:[],partialCandidates:[]},
+ evidencePacket:{caseId:CASE,evidence:[exhibit('E-FIRST',originals[0])],claims:[
+  claim('C-FIRST','El primer registro de prueba atribuye la entrega a la fecha prevista.','E-FIRST')],
+  citations:[],calculations:[],contradictions:[],exculpatory:[],reviews:[]},
+ chronology:{caseId:CASE,actors:[row('ACTOR',{roleRef:'fixture-role',evidenceIds:['E-FIRST']})],
+  obligations:[],events:[row('EVENT-FIRST',{actorId:'ACTOR',kind:'OBSERVATION',orientation:'SUPPORTING',
+   startUTC:'2025-01-04T00:00:00Z',endUTC:'2025-01-04T00:00:00Z',evidenceIds:['E-FIRST']})],
+  causalHypotheses:[]},
+});
+function appendLate(p) {
+ p.documentReviews.push(review(originals[1]));
+ const e=p.evidencePacket;
+ e.evidence.push(exhibit('E-LATE',originals[1]));
+ e.claims.push(claim('C-LATE','Un registro de recepción de prueba señala una fecha efectiva distinta.','E-LATE'));
+ e.contradictions.push(row('CONFLICT',{material:true,state:'open',evidenceIds:['E-FIRST','E-LATE'],claimIds:['C-FIRST','C-LATE']}));
+ e.exculpatory.push(row('EXCULPATORY',{material:true,state:'open',evidenceIds:['E-LATE'],claimIds:['C-FIRST']}));
+ p.chronology.events.push(row('EVENT-LATE',{actorId:'ACTOR',kind:'OBSERVATION',orientation:'FAVORABLE',
+  startUTC:'2025-01-03T00:00:00Z',endUTC:'2025-01-03T00:00:00Z',evidenceIds:['E-LATE']}));
+ return p;
+}
+const handle=(entry,id)=>Object.assign(entry,{state:'addressed',
+ disposition:'La fecha de recepción contradice la fecha preliminar y queda como alternativa material.',
+ canonicalAdverseReviewRef:id});
+
+test('el bloque tardío impide cierre prematuro y favorable, incluso tras completar todos los checkpoints',()=>{
+ const first=early();
+ // The early review is still incomplete if submitted when the host has finished processing both blocks.
+ for(const status of ['ANALYSIS_IN_PROGRESS','BLOCKS_COMPLETE']){
+  const r=assess(first,status);
+  assert.equal(r.state,'EVIDENCE_INCOMPLETE');
+  assert.equal(r.definitive,false);
+  assert.equal(r.gaps.some(x=>x.code==='DOCUMENT_REVIEW_MISSING'),true);
+ }
+ const completePacket=appendLate(early());
+ const pre=assess(completePacket,'ANALYSIS_IN_PROGRESS');
+ assert.equal(pre.state,'ANALYSIS_IN_PROGRESS');
+ assert.equal(pre.definitive,false);
+ const after=assess(completePacket,'BLOCKS_COMPLETE');
+ assert.equal(after.state,'CONTRADICTIONS_PENDING');
+ assert.equal(after.definitive,false);
+ assert.equal(after.gaps.filter(x=>x.code==='MATERIAL_ADVERSE_OPEN').length,2);
+ assert.equal(after.timeline.find(x=>x.id==='EVENT-LATE').orientation,'FAVORABLE');
+ assert.deepEqual(after.timeline.map(x=>x.id),['EVENT-LATE','EVENT-FIRST']);
+ handle(completePacket.evidencePacket.contradictions[0],'synthetic-contradiction-review');
+ const half=assess(completePacket,'BLOCKS_COMPLETE');
+ assert.equal(half.state,'CONTRADICTIONS_PENDING');
+ assert.equal(insufficiencyNotice(half).definitive,false);
+ assert(half.gaps.some(x=>x.code==='MATERIAL_ADVERSE_OPEN'&&x.field==='exculpatory'));
+ handle(completePacket.evidencePacket.exculpatory[0],'synthetic-exculpatory-review');
+ const fullyAddressed=assess(completePacket,'BLOCKS_COMPLETE');
+ assert.equal(fullyAddressed.gaps.length,0,JSON.stringify(fullyAddressed.gaps));
+ assert.equal(fullyAddressed.state,'VALIDATION_PENDING');
+ assert.equal(fullyAddressed.definitive,false);
+ assert.equal(fullyAddressed.trust,'STRUCTURAL_ONLY');
+ assert(Object.values(fullyAddressed.accreditation).every(v=>v===false));
+});
+
+test('un descargo de otro documento no puede sustituir una foja tardía autenticada',()=>{
+ const packet=appendLate(early());
+ handle(packet.evidencePacket.contradictions[0],'synthetic-contradiction-review');
+ handle(packet.evidencePacket.exculpatory[0],'synthetic-exculpatory-review');
+ packet.evidencePacket.evidence[1].pageSha256=H('2');
+ const result=assess(packet,'BLOCKS_COMPLETE');
+ assert.equal(result.state,'EVIDENCE_INCOMPLETE');
+ assert.equal(result.definitive,false);
+ assert(result.gaps.some(x=>x.code==='TRACE'&&x.ref==='E-LATE'));
+});
+
+
+test('la defensa presentada tras reinicio se evalúa sobre el checkpoint D1 restaurado',async()=>{
+ const {mkdtemp,readFile,rm}=await import('node:fs/promises');
+ const {join}=await import('node:path');
+ const {tmpdir}=await import('node:os');
+ const {getPlatformProxy}=await import('wrangler');
+ const {checkpointPaicp,reviewPaicpStructure,resumePaicp}=await import('../.test-build/memory-v2/service.js');
+ const path=await mkdtemp(join(tmpdir(),'paicp-late-d1-'));
+ const open=()=>getPlatformProxy({configPath:'tests/fixtures/wrangler.memory-v2.toml',persist:{path},remoteBindings:false});
+ let a,b;
+ const principal={sub:'paicp-late-fixture-owner'};
+ const scope={case_id:CASE,state_id:'TEST-PAICP-LATE-0001'};
+ const command=(n)=>({...scope,operation_id:'TEST-OP-PAICP-LATE-'+String(n).padStart(5,'0'),expected_revision:n-1});
+ const env=x=>({DB:x.env.DB,RECEIPT_SECRET:'LOCAL_TEST_ONLY_PAICP_LATE_0123456789',MEMORY_V2_TEST_ONLY:'true'});
+ try {
+  a=await open();
+  const db=a.env.DB;
+  const sql=(await readFile('src/memory-v2/schema.sql','utf8')).split('\n').filter(s=>!s.trimStart().startsWith('--')).join('\n');
+  for(const statement of sql.split(/;\s*\n/).map(x=>x.trim()).filter(Boolean))
+   await db.prepare(statement.replace(/;$/,'')).run();
+  await db.prepare("INSERT INTO cases(case_id,status) VALUES(?,'synthetic')").bind(CASE).run();
+  await db.prepare('INSERT INTO grants(case_id,principal_sub) VALUES(?,?)').bind(CASE,principal.sub).run();
+  await checkpointPaicp(env(a),principal,command(1),
+   {action:'init',manifest_sha256:manifest,block_sha256s:[H('b'),H('c')]});
+  const prior=await checkpointPaicp(env(a),principal,command(2),
+   {action:'advance',manifest_sha256:manifest,block_sha256:H('b'),result_sha256:H('d')});
+  const r1=await reviewPaicpStructure(env(a),principal,CASE,scope.state_id,manifest,early());
+  assert.equal(r1.result.state,'EVIDENCE_INCOMPLETE');
+  await a.dispose();a=null;
+  b=await open();
+  const recovered=await resumePaicp(env(b),principal,CASE,scope.state_id,manifest);
+  assert.deepEqual(recovered.receipt,prior.receipt);
+  assert.equal(recovered.progress.next_block_sha256,H('c'));
+  await checkpointPaicp(env(b),principal,command(3),
+   {action:'advance',manifest_sha256:manifest,block_sha256:H('c'),result_sha256:H('e')});
+  const packet=appendLate(early());
+  const r2=await reviewPaicpStructure(env(b),principal,CASE,scope.state_id,manifest,packet);
+  assert.equal(r2.result.state,'CONTRADICTIONS_PENDING');
+  assert.equal(r2.result.definitive,false);
+  assert.equal(r2.receipt.revision,3);
+  assert(r2.result.gaps.some(x=>x.code==='MATERIAL_ADVERSE_OPEN'&&x.field==='exculpatory'));
+  handle(packet.evidencePacket.contradictions[0],'synthetic-contradiction-review');
+  handle(packet.evidencePacket.exculpatory[0],'synthetic-exculpatory-review');
+  const r3=await reviewPaicpStructure(env(b),principal,CASE,scope.state_id,manifest,packet);
+  assert.equal(r3.result.state,'VALIDATION_PENDING');
+  assert.deepEqual(r3.receipt,r2.receipt); // review did not write a new checkpoint or accreditation
+ }finally{if(a)await a.dispose();if(b)await b.dispose();await rm(path,{recursive:true,force:true});}
+});
