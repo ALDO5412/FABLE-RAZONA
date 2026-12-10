@@ -229,3 +229,63 @@ test('custody restores exact prior analysis after restart without resubmitting t
   await assert.rejects(resumePaicpInvestigation(env(c),principal,CASE,old.state_id,manifest),/PAICP_CUSTODY_RECORD_MISSING/);
  }finally{if(a)await a.dispose();if(b)await b.dispose();if(c)await c.dispose();await rm(path,{recursive:true,force:true});}
 });
+
+test('a separate session binds only the exact independently returned D06 receipt; no accreditation by association',async()=>{
+ const {mkdtemp,readFile,rm}=await import('node:fs/promises');
+ const {join}=await import('node:path');
+ const {tmpdir}=await import('node:os');
+ const {getPlatformProxy}=await import('wrangler');
+ const {checkpointPaicp,persistPaicpInvestigationBlock,recoverPaicpSession}=await import('../.test-build/memory-v2/service.js');
+ const {authorizedRequest}=await import('../.test-build/memory-v2/worker.js');
+ const path=await mkdtemp(join(tmpdir(),'paicp-d06-linked-'));
+ const open=()=>getPlatformProxy({configPath:'tests/fixtures/wrangler.memory-v2.toml',persist:{path},remoteBindings:false});
+ let a;
+ const principal={sub:'paicp-session-owner'};
+ const env=()=>({DB:a.env.DB,RECEIPT_SECRET:'LOCAL_TEST_ONLY_PAICP_D06_SESSION1111111',MEMORY_V2_TEST_ONLY:'true'});
+ const base={caseId:CASE,stateId:'TEST-PAICP-D06-SESSION',manifestSha256:manifest,revision:2};
+ const sequence=n=>'TEST-OP-SESSION-'+String(n).padStart(5,'0');
+ const cmd=(n,rev)=>({case_id:CASE,state_id:base.stateId,operation_id:sequence(n),expected_revision:rev});
+ const p=appendLate(early());
+ handle(p.evidencePacket.contradictions[0],'test-contradiction-review');
+ handle(p.evidencePacket.exculpatory[0],'test-exculpatory-review');
+ const coverage={inventory:p.inventory,documentReviews:p.documentReviews,duplicateReview:p.duplicateReview};
+ const output=paicpBlockBytes({schema:'FABLE_PAICP_BLOCK_OUTPUT_V1',caseId:CASE,stateId:base.stateId,
+  manifestDigest:manifest,blockSha256:H('b'),coverageSha256:await paicpCoverageCommitment(p),
+  rows:Object.fromEntries([...Object.entries(p.evidencePacket),...Object.entries(p.chronology)].filter(([k])=>k!=='caseId'))});
+ try{
+  a=await open();
+  const sql=(await readFile('src/memory-v2/schema.sql','utf8')).split('\n').filter(s=>!s.trimStart().startsWith('--')).join('\n');
+  for(const statement of sql.split(/;\s*\n/).map(s=>s.trim()).filter(Boolean))await a.env.DB.prepare(statement.replace(/;$/,'')).run();
+  await a.env.DB.prepare("INSERT INTO cases(case_id,status) VALUES(?,'synthetic')").bind(CASE).run();
+  await a.env.DB.prepare('INSERT INTO grants(case_id,principal_sub) VALUES(?,?)').bind(CASE,principal.sub).run();
+  await checkpointPaicp(env(),principal,cmd(1,0),{action:'init',manifest_sha256:manifest,block_sha256s:[H('b')]});
+  const incomplete=await recoverPaicpSession(env(),principal,{...base,revision:1});
+  assert.equal(incomplete.decisionStatus,'NOT_ELIGIBLE');
+  assert.equal(incomplete.target,undefined);
+  await persistPaicpInvestigationBlock(env(),principal,cmd(2,1),{manifest_sha256:manifest,block_sha256:H('b'),output,coverage});
+  await assert.rejects(recoverPaicpSession(env(),principal,{...base,revision:1}),/PAICP_SESSION_REVISION_CHANGED/);
+  const pending=await recoverPaicpSession(env(),principal,base);
+  assert.equal(pending.decisionStatus,'D06_RECEIPT_PENDING');
+  const req=(n)=>new Request('https://local.test/v2/memory',{method:'POST',headers:{'content-type':'application/json','x-fable-verification':'LOCAL_TEST_D06_TRANSPORT_ONLY'},body:JSON.stringify({
+   action:'legal_validate',case_id:CASE,state_id:pending.target.decisionStateId,operation_id:sequence(n),expected_revision:0})});
+  // Simulate only the independent network boundary; exercise real Worker mediation, persistence and readback.
+  const config=hash=>({...env(),D06_BRIDGE_TOKEN:'ONLY_LOCAL_D06_FIXTURE_12345678901234',D06_VERIFIER:{async fetch(request){
+   const x=await request.json(),now=Date.now()/1000;
+   return Response.json({...x,status:'PASS',memory_authorization:{case_id:CASE,permissions:['LEGAL_VALIDATE'],issued_at:now-1,expires_at:now+10},
+    legal_decision:{outcome:'PASS',envelope_sha256:H('1'),output_sha256:hash,sources_sha256:H('2')}});
+  }}});
+  assert.equal((await authorizedRequest(req(3),env(),principal)).status,403);
+  assert.equal((await authorizedRequest(req(4),config(H('e')),principal)).status,400);
+  assert.equal((await authorizedRequest(req(5),config(pending.target.outputSha256),principal)).status,200);
+  await a.dispose();a=null;a=await open();
+  const restored=await recoverPaicpSession(env(),principal,base);
+  assert.equal(restored.decisionStatus,'D06_LEGAL_RECEIPT_LINKED');
+  assert.equal(restored.decision.outcome,'PASS');
+  assert.deepEqual(restored.target,pending.target);
+  assert.deepEqual(restored.packet,p);
+  assert.equal(restored.paicpIndependentlyVerified,false);
+  assert.equal(restored.readyForCases,false);
+  await a.env.DB.prepare('DELETE FROM grants WHERE case_id=? AND principal_sub=?').bind(CASE,principal.sub).run();
+  await assert.rejects(recoverPaicpSession(env(),principal,base),/ACCESS_DENIED/);
+ }finally{if(a)await a.dispose();await rm(path,{recursive:true,force:true});}
+});

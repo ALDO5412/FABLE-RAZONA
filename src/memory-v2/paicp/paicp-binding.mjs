@@ -47,6 +47,9 @@ export function paicpBlockBytes(block) {
 }
 export const paicpBlockCommitment = raw => hash('PAICP-BLOCK-V1\0'+raw);
 
+// Exact bytes of a restored packet: same vocabulary and encoding as the existing commitments.
+export const paicpPacketBytes = value => canonical(value);
+
 export function snapshotPaicpPacket(value) {
  try {return JSON.parse(canonical(value));} catch {return null;}
 }

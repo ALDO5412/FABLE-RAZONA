@@ -4,9 +4,9 @@ import {reconcileBillingLedger,type BillingEvidence} from './evidence-reconcilia
 import {DocumentIndexFault,validateOriginalDocumentIndex,planDocumentReconciliation} from './paicp/paicp-memory-doc.mjs';
 import {MAX_CUSTODY_BLOCKS,CustodyFault,examineStoredPaicpBlock,restoreStoredPaicpBlocks} from './paicp/paicp-investigation-custody.mjs';
 // FABLE Memory V2. Single canonical synthetic-only persistence service.
-import type {LegalDecision} from './mediation.js';
+import {D06_POLICY_SHA256,D06_POLICY_VERSION,D06_VERIFIER_VERSION,type LegalDecision} from './mediation.js';
 import {assessPaicp,ACCREDITATION} from './paicp/paicp-closure.mjs';
-import {snapshotPaicpPacket,snapshotPaicpBlockOutputs,verifyPaicpBlockOutputs} from './paicp/paicp-binding.mjs';
+import {snapshotPaicpPacket,snapshotPaicpBlockOutputs,verifyPaicpBlockOutputs,paicpPacketBytes} from './paicp/paicp-binding.mjs';
 import {advanceContinuity,createContinuity,resumeContinuity,ContinuityFault} from './paicp/paicp-continuity.mjs';
 import {embeddingInput,embeddingSource,observeEmbedding,EMBEDDING_MODEL,type EmbeddingEnv,type EmbeddingProvenanceV1,type ProvenanceType} from './embeddings.js';
 export interface Env { DB?: D1Database; RECEIPT_SECRET?:string; MEMORY_V2_TEST_ONLY?:string }
@@ -129,9 +129,14 @@ export async function saveProviderEmbedding(env:Env&EmbeddingEnv,p:Principal,cmd
  return persist(db,env,p,{...cmd,value},matches);
 }
 // Internal-only legal transaction. A dedicated D06 decision, never a caller value, is stored.
+const paicpLegalPrefix='TEST-LEGAL-PAICP-';
+const paicpLegalId=(sha256:string)=>paicpLegalPrefix+sha256.slice(0,47).toUpperCase();
 export async function persistLegalDecision(env:Env,p:Principal,cmd:WriteIdentity,decision:LegalDecision):Promise<WriteResult>{
  if(!cmd.state_id.startsWith('TEST-LEGAL-')||cmd.expected_revision!==0)throw new MemoryFault('INVALID_LEGAL_COMMAND',400);
  const db=await authorizeWrite(env,p,cmd);
+ if(cmd.state_id.startsWith(paicpLegalPrefix)&&
+    (!valid(decision.output_sha256,/^[a-f0-9]{64}$/u)||cmd.state_id!==paicpLegalId(decision.output_sha256)))
+  throw new MemoryFault('PAICP_D06_RECEIPT_MISMATCH',400);
  const value=JSON.stringify({schema:'FABLE_LEGAL_DECISION_V1',...decision});
  return persist(db,env,p,{...cmd,value},async stored=>stored===value);
 }
@@ -330,6 +335,52 @@ export async function resumePaicpInvestigation(env:Env,p:Principal,caseId:string
   throw error;
  }
 }
+// Internal handoff: recover a single authenticated revision and an independently issued legal decision.
+type PaicpReviewRef={caseId:string;stateId:string;manifestSha256:string;revision:number};
+export async function recoverPaicpSession(env:Env,p:Principal,ref:PaicpReviewRef){
+ const x=await resumePaicpInvestigation(env,p,ref.caseId,ref.stateId,ref.manifestSha256);
+ if(x.receipt.revision!==ref.revision)throw new MemoryFault('PAICP_SESSION_REVISION_CHANGED');
+ // No candidate or external decision can close a coverage or contradiction gap.
+ if(!x.complete||x.review?.state!=='VALIDATION_PENDING'||!('gaps' in x.review)||!Array.isArray(x.review.gaps)||x.review.gaps.length!==0)
+  return {checkpoint:x.receipt,packet:x.packet,review:x.review,decision:null,decisionStatus:'NOT_ELIGIBLE',
+   paicpIndependentlyVerified:false,definitive:false,readyForCases:false};
+ const packetSha256=await digest(paicpPacketBytes(x.packet));
+ // All literal fields are ASCII; the commitment is over identical UTF-8 string bytes in Node and D06.
+ // This output binds the legal decision to custody. It does not replace evidence/citation validation.
+ const output={paicp_binding:[
+  'FABLE-PAICP-REVIEW-HANDOFF/1',ref.caseId,ref.stateId,String(ref.revision),ref.manifestSha256,
+  x.receipt.payload_sha256,packetSha256,
+ ]};
+ const outputSha256=await digest(JSON.stringify(output));
+ const decisionStateId=paicpLegalId(outputSha256);
+ const target={output,outputSha256,decisionStateId};
+ let stored:MemoryRecord;
+ try{stored=await load(env,p,ref.caseId,decisionStateId);}
+ catch(error){
+  if(!(error instanceof MemoryFault)||error.code!=='NOT_FOUND')throw error;
+  return {checkpoint:x.receipt,packet:x.packet,review:x.review,target,decision:null,
+   decisionStatus:'D06_RECEIPT_PENDING',paicpIndependentlyVerified:false,definitive:false,readyForCases:false};
+ }
+ let candidate;
+ try{candidate=JSON.parse(stored.value);}
+ catch{throw new MemoryFault('PAICP_D06_RECEIPT_INVALID');}
+ const keys=['schema','outcome','envelope_sha256','output_sha256','sources_sha256','request_sha256',
+  'policy_sha256','policy_version','verifier_version'].sort().join(',');
+ if(!candidate||Object.keys(candidate).sort().join(',')!==keys||candidate.schema!=='FABLE_LEGAL_DECISION_V1'||
+    candidate.output_sha256!==outputSha256||!['PASS','FAIL'].includes(candidate.outcome)||
+    !['envelope_sha256','sources_sha256','request_sha256'].every(k=>valid(candidate[k],/^[a-f0-9]{64}$/))||
+    candidate.policy_sha256!==D06_POLICY_SHA256||candidate.policy_version!==D06_POLICY_VERSION||
+    candidate.verifier_version!==D06_VERIFIER_VERSION||stored.receipt.revision!==1)
+  throw new MemoryFault('PAICP_D06_RECEIPT_MISMATCH');
+ // Detect a changed checkpoint or revoked grant across the two reads.
+ const {receipt:current}=await load(env,p,ref.caseId,ref.stateId);
+ if(current.mac!==x.receipt.mac)throw new MemoryFault('PAICP_SESSION_REVISION_CHANGED');
+ return {checkpoint:x.receipt,packet:x.packet,review:x.review,target,
+  decision:{outcome:candidate.outcome,receipt:stored.receipt},
+  decisionStatus:candidate.outcome==='PASS'?'D06_LEGAL_RECEIPT_LINKED':'D06_LEGAL_REJECTED',
+  paicpIndependentlyVerified:false,definitive:false,readyForCases:false};
+}
+
 export async function reviewPaicpStructure(env:Env,p:Principal,caseId:string,stateId:string,manifestSha256:string,packet:unknown,blockOutputs?:readonly string[]){
  const snapshot=snapshotPaicpPacket(packet);
  const outputs=snapshotPaicpBlockOutputs(blockOutputs);
