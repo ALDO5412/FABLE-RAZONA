@@ -173,3 +173,32 @@ test('reviewing the wrong manifest does not relabel the persisted checkpoint',as
  await assert.rejects(resumePaicp(f.e,owner,f.id,pstate,'9'.repeat(64)),/PAICP_CHECKPOINT_BINDING_MISMATCH/);
  assert.deepEqual((await resumePaicp(f.e,owner,f.id,pstate,manifest)).receipt,original.receipt);
 });
+
+test('document index revisions preserve exact folios and identify only impacted fiches',async()=>{
+ const {persistPaicpDocumentIndex,recoverPaicpDocumentIndex,comparePaicpDocumentIndexRevisions}=await import('../.test-build/memory-v2/service.js');
+ const f=await make(), h=n=>n.toString(16).padStart(64,'0'), docState='TEST-PAICP-DOC-VERSIONED';
+ const mkDoc=(id,n,folio)=>({document_id:'TEST-DOC-INV-'+id,sha256:h(n),original_ref:'originals/'+h(n),
+  page_count:1,pages:[{ordinal:1,page_sha256:h(n+100),printed_folio:folio,folio_state:'VERIFIED'}]});
+ const mkFiche=(id,folio)=>({fiche_id:'TEST-FICHE-INV-'+id,document_id:'TEST-DOC-INV-'+id,ordinal:1,
+  printed_folio:folio,relation:id==='AAA'?'EXCULPATORY':'CONTEXT',fragment_sha256:h(id==='AAA'?231:232)});
+ const original={schema:1,case_id:f.id,originals:[mkDoc('AAA',1,'100'),mkDoc('BBB',2,'902')],
+  fiches:[mkFiche('AAA','100'),mkFiche('BBB','902')]};
+ const updated={schema:1,case_id:f.id,originals:[mkDoc('AAA',3,'101'),mkDoc('BBB',2,'902')],
+  fiches:[mkFiche('AAA','101'),mkFiche('BBB','902')]};
+ const start=await persistPaicpDocumentIndex(f.e,owner,f.command(docState,0),original);
+ const later=await persistPaicpDocumentIndex(f.e,owner,f.command(docState,1),updated);
+ const old=await recoverPaicpDocumentIndex(f.e,owner,f.id,docState,1);
+ const current=await recoverPaicpDocumentIndex(f.e,owner,f.id,docState);
+ assert.deepEqual(old.receipt,start.receipt);
+ assert.deepEqual(current.receipt,later.receipt);
+ assert.equal(old.index.value.fiches[0].printed_folio,'100');
+ assert.equal(current.index.value.fiches[0].printed_folio,'101');
+ assert.equal(old.index.value.fiches[0].relation,'EXCULPATORY');
+ assert.equal(current.index.document_coverage_verified,false);
+ const delta=await comparePaicpDocumentIndexRevisions(f.e,owner,f.id,docState,1,2);
+ assert.deepEqual(delta.reconciliation.changed_document_ids,['TEST-DOC-INV-AAA']);
+ assert.deepEqual(delta.reconciliation.unchanged_document_ids,['TEST-DOC-INV-BBB']);
+ assert.deepEqual(delta.reconciliation.fiche_ids_to_review,['TEST-FICHE-INV-AAA']);
+ await assert.rejects(recoverPaicpDocumentIndex(f.e,coworker,f.id,docState),/ACCESS_DENIED/);
+ await assert.rejects(checkpointPaicp(f.e,owner,f.command(docState,0),init),/INVALID_PAICP_SCOPE/);
+});

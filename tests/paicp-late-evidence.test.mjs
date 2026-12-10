@@ -159,3 +159,73 @@ test('la defensa presentada tras reinicio se evalúa sobre el checkpoint D1 rest
   assert.deepEqual(r3.receipt,r2.receipt); // review did not write a new checkpoint or accreditation
  }finally{if(a)await a.dispose();if(b)await b.dispose();await rm(path,{recursive:true,force:true});}
 });
+
+test('custody restores exact prior analysis after restart without resubmitting the output',async()=>{
+ const {mkdtemp,readFile,rm}=await import('node:fs/promises');
+ const {join}=await import('node:path');
+ const {tmpdir}=await import('node:os');
+ const {getPlatformProxy}=await import('wrangler');
+ const {checkpointPaicp,persistPaicpInvestigationBlock,resumePaicpInvestigation,save}=await import('../.test-build/memory-v2/service.js');
+ const path=await mkdtemp(join(tmpdir(),'paicp-investigation-'));
+ const open=()=>getPlatformProxy({configPath:'tests/fixtures/wrangler.memory-v2.toml',persist:{path},remoteBindings:false});
+ let a,b,c;
+ const principal={sub:'paicp-investigation-owner'};
+ const scope={case_id:CASE,state_id:'TEST-PAICP-INVESTIGATION-0001'};
+ const cmd=(n,r)=>({...scope,operation_id:'TEST-OP-INVESTIGATION-'+String(n).padStart(5,'0'),expected_revision:r});
+ const env=x=>({DB:x.env.DB,RECEIPT_SECRET:'LOCAL_TEST_ONLY_INVESTIGATION_1111111111',MEMORY_V2_TEST_ONLY:'true'});
+ const original=early(),packet=appendLate(early());
+ packet.evidencePacket.claims[1].kind='INFERENCE';
+ const pick=source=>({inventory:source.inventory,documentReviews:source.documentReviews,duplicateReview:source.duplicateReview});
+ const chunk=(p,delta,blockSha256,coverageSha256)=>paicpBlockBytes({
+  schema:'FABLE_PAICP_BLOCK_OUTPUT_V1',caseId:CASE,stateId:scope.state_id,manifestDigest:manifest,blockSha256,coverageSha256,
+  rows:Object.fromEntries([...Object.entries(p.evidencePacket),...Object.entries(p.chronology)]
+    .filter(([k])=>k!=='caseId')
+    .map(([k,x])=>[k,x.slice(delta?(original.evidencePacket[k]||original.chronology[k]).length:0)]))
+ });
+ try{
+  a=await open();
+  const sql=(await readFile('src/memory-v2/schema.sql','utf8')).split('\n').filter(s=>!s.trimStart().startsWith('--')).join('\n');
+  for(const statement of sql.split(/;\s*\n/).map(s=>s.trim()).filter(Boolean))
+    await a.env.DB.prepare(statement.replace(/;$/,'')).run();
+  await a.env.DB.prepare("INSERT INTO cases(case_id,status) VALUES(?,'synthetic')").bind(CASE).run();
+  await a.env.DB.prepare('INSERT INTO grants(case_id,principal_sub) VALUES(?,?)').bind(CASE,principal.sub).run();
+  await checkpointPaicp(env(a),principal,cmd(1,0),{action:'init',manifest_sha256:manifest,block_sha256s:[H('b'),H('c')]});
+  const first={manifest_sha256:manifest,block_sha256:H('b'),output:chunk(original,false,H('b'),null),coverage:null};
+  const write=await persistPaicpInvestigationBlock(env(a),principal,cmd(2,1),first);
+  const raw=await a.env.DB.prepare('SELECT payload_json FROM heads WHERE case_id=?').bind(CASE).first();
+  assert.match(raw.payload_json,/^v1:/);
+  assert(!raw.payload_json.includes('E-FIRST'));
+  await a.dispose();a=null;
+  b=await open();
+  const partial=await resumePaicpInvestigation(env(b),principal,CASE,scope.state_id,manifest);
+  assert.deepEqual(partial.receipt,write.receipt);
+  assert.equal(partial.complete,false);
+  assert.equal(partial.review,null);
+  assert.deepEqual(partial.packet.evidencePacket.evidence,original.evidencePacket.evidence);
+  assert.deepEqual(await persistPaicpInvestigationBlock(env(b),principal,cmd(2,1),first),{receipt:write.receipt,replayed:true});
+  await assert.rejects(save(env(b),principal,{...cmd(20,2),value:'synthetic:overwrite'}),/INVALID_COMMAND/);
+  await assert.rejects(checkpointPaicp(env(b),principal,cmd(3,2),{action:'advance',manifest_sha256:manifest,
+   block_sha256:H('c'),result_sha256:H('e')}),/PAICP_CUSTODY_DOWNGRADE_DENIED/);
+  const second={manifest_sha256:manifest,block_sha256:H('c'),output:chunk(packet,true,H('c'),await paicpCoverageCommitment(packet)),
+   coverage:pick(packet)};
+  const forged=structuredClone(second);forged.coverage.inventory.documents[1].pages[0].printedFolio='903';
+  await assert.rejects(persistPaicpInvestigationBlock(env(b),principal,cmd(3,2),forged),/PAICP_CUSTODY_COVERAGE_UNBOUND/);
+  const finish=await persistPaicpInvestigationBlock(env(b),principal,cmd(3,2),second);
+  await b.dispose();b=null;
+  c=await open();
+  const recovered=await resumePaicpInvestigation(env(c),principal,CASE,scope.state_id,manifest);
+  assert.deepEqual(recovered.receipt,finish.receipt);
+  assert.equal(recovered.complete,true);
+  assert.deepEqual(recovered.packet,packet);
+  assert.equal(recovered.packet.evidencePacket.claims[1].kind,'INFERENCE');
+  assert.equal(recovered.packet.inventory.documents[1].pages[0].printedFolio,'902');
+  assert.equal(recovered.review.state,'CONTRADICTIONS_PENDING');
+  assert.equal(recovered.review.definitive,false);
+  await assert.rejects(resumePaicpInvestigation(env(c),{sub:'not-permitted'},CASE,scope.state_id,manifest),/ACCESS_DENIED/);
+  // A prior hash-only checkpoint must be reported as missing, not a recovered analysis.
+  const old={...scope,state_id:'TEST-PAICP-LEGACY-DIGESTS'};
+  await checkpointPaicp(env(c),principal,{...cmd(4,0),...old},{action:'init',manifest_sha256:manifest,block_sha256s:[H('b')]});
+  await checkpointPaicp(env(c),principal,{...cmd(5,1),...old},{action:'advance',manifest_sha256:manifest,block_sha256:H('b'),result_sha256:H('e')});
+  await assert.rejects(resumePaicpInvestigation(env(c),principal,CASE,old.state_id,manifest),/PAICP_CUSTODY_RECORD_MISSING/);
+ }finally{if(a)await a.dispose();if(b)await b.dispose();if(c)await c.dispose();await rm(path,{recursive:true,force:true});}
+});
