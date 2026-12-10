@@ -1,0 +1,13 @@
+test_consistent_is_never_a_verified_fact (test_z3_temporal.TestFormal.test_consistent_is_never_a_verified_fact) ... ok
+test_disabled_no_solver (test_z3_temporal.TestFormal.test_disabled_no_solver) ... ok
+test_generated_differential_cases_against_independent_oracle (test_z3_temporal.TestFormal.test_generated_differential_cases_against_independent_oracle) ... ok
+test_no_claim_when_budget_runs_out (test_z3_temporal.TestFormal.test_no_claim_when_budget_runs_out) ... ok
+test_no_smt_text_from_document (test_z3_temporal.TestFormal.test_no_smt_text_from_document) ... ok
+test_original_order_does_not_change_digest (test_z3_temporal.TestFormal.test_original_order_does_not_change_digest) ... ok
+test_three_premise_conflict_no_pairwise_opposite (test_z3_temporal.TestFormal.test_three_premise_conflict_no_pairwise_opposite) ... ok
+test_wrong_scope (test_z3_temporal.TestFormal.test_wrong_scope) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.125s
+
+OK

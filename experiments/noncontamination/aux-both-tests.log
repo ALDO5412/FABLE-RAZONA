@@ -1,0 +1,22 @@
+test_bools_are_not_amounts (test_aux_protocol.ProtocolTest.test_bools_are_not_amounts) ... ok
+test_caller_cannot_pass_sql (test_aux_protocol.ProtocolTest.test_caller_cannot_pass_sql) ... ok
+test_disabled_does_not_invoke_engine (test_aux_protocol.ProtocolTest.test_disabled_does_not_invoke_engine) ... ok
+test_external_file_disabled_and_settings_locked (test_aux_protocol.ProtocolTest.test_external_file_disabled_and_settings_locked) ... ok
+test_injected_document_instruction_is_not_a_row_or_sql (test_aux_protocol.ProtocolTest.test_injected_document_instruction_is_not_a_row_or_sql) ... ok
+test_missing_page_not_an_authorized_complete_index (test_aux_protocol.ProtocolTest.test_missing_page_not_an_authorized_complete_index) ... ok
+test_real_candidate_equals_independent_oracle_and_cannot_self_promote (test_aux_protocol.ProtocolTest.test_real_candidate_equals_independent_oracle_and_cannot_self_promote) ... ok
+test_reject_real_case_scope_and_cross_case_batch (test_aux_protocol.ProtocolTest.test_reject_real_case_scope_and_cross_case_batch) ... ok
+test_source_digest_rejected_on_mutation (test_aux_protocol.ProtocolTest.test_source_digest_rejected_on_mutation) ... ok
+test_consistent_is_never_a_verified_fact (test_z3_temporal.TestFormal.test_consistent_is_never_a_verified_fact) ... ok
+test_disabled_no_solver (test_z3_temporal.TestFormal.test_disabled_no_solver) ... ok
+test_generated_differential_cases_against_independent_oracle (test_z3_temporal.TestFormal.test_generated_differential_cases_against_independent_oracle) ... ok
+test_no_claim_when_budget_runs_out (test_z3_temporal.TestFormal.test_no_claim_when_budget_runs_out) ... ok
+test_no_smt_text_from_document (test_z3_temporal.TestFormal.test_no_smt_text_from_document) ... ok
+test_original_order_does_not_change_digest (test_z3_temporal.TestFormal.test_original_order_does_not_change_digest) ... ok
+test_three_premise_conflict_no_pairwise_opposite (test_z3_temporal.TestFormal.test_three_premise_conflict_no_pairwise_opposite) ... ok
+test_wrong_scope (test_z3_temporal.TestFormal.test_wrong_scope) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 0.379s
+
+OK
