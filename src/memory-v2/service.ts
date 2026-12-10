@@ -381,6 +381,17 @@ export async function recoverPaicpSession(env:Env,p:Principal,ref:PaicpReviewRef
   paicpIndependentlyVerified:false,definitive:false,readyForCases:false};
 }
 
+// Material for the private D06 supervisor. No network route or authorization from a request body.
+export async function preparePaicpContentForVerifier(env:Env,p:Principal,ref:PaicpReviewRef){
+ const x=await recoverPaicpSession(env,p,ref);
+ if(x.decisionStatus==='NOT_ELIGIBLE'||x.decisionStatus==='D06_LEGAL_REJECTED'||!x.target)
+  throw new MemoryFault('PAICP_CONTENT_REVIEW_NOT_ELIGIBLE');
+ const request={caseId:ref.caseId,manifestSha256:ref.manifestSha256,packet:x.packet};
+ const raw=JSON.stringify(request);
+ if(enc.encode(raw).length>524288)throw new MemoryFault('PAICP_D06_CONTENT_LIMIT');
+ return {request,checkpoint:x.checkpoint,target:x.target,independentlyVerified:false as const};
+}
+
 export async function reviewPaicpStructure(env:Env,p:Principal,caseId:string,stateId:string,manifestSha256:string,packet:unknown,blockOutputs?:readonly string[]){
  const snapshot=snapshotPaicpPacket(packet);
  const outputs=snapshotPaicpBlockOutputs(blockOutputs);
