@@ -1,13 +1,11 @@
 // Internal custody of the exact block bytes, not an alternate memory or analysis engine.
 import {paicpBlockBytes,paicpBlockCommitment,paicpCoverageCommitment,verifyPaicpBlockOutputs} from './paicp-binding.mjs';
+import {EVIDENCE_FIELDS as evidence,TIMELINE_FIELDS as chronology,BLOCK_ROW_FIELDS as all} from './paicp-schema.mjs';
 
 export const MAX_CUSTODY_BLOCKS=10;
 const LIMIT=20*1024;
 const bytes=new TextEncoder();
 const sha=/^[a-f0-9]{64}$/;
-const evidence=['evidence','claims','citations','calculations','contradictions','exculpatory','reviews'];
-const chronology=['actors','obligations','events','causalHypotheses'];
-const all=[...evidence,...chronology];
 const keys=(o,want)=>o&&typeof o==='object'&&!Array.isArray(o)&&
  Object.keys(o).sort().join(',')===[...want].sort().join(',');
 export class CustodyFault extends Error {}

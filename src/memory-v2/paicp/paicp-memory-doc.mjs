@@ -123,10 +123,15 @@ export function planDocumentReconciliation(prior,next,ctx){
  const old=new Map(a.fiches.map(x=>[x.fiche_id,x]));
  const revised=new Map(b.fiches.map(x=>[x.fiche_id,x]));
  const recheck=new Set();
- for(const x of [...old.values(),...revised.values()]){
-  const touched=touchedPages.get(x.document_id);
-  if(touched===null||touched?.has(x.ordinal)||newIds.includes(x.document_id)||missingIds.includes(x.document_id)||
-     JSON.stringify(old.get(x.fiche_id))!==JSON.stringify(revised.get(x.fiche_id)))recheck.add(x.fiche_id);
+ // Compare each identity once; for an unchanged fiche both locations are equal.
+ for(const id of new Set([...old.keys(),...revised.keys()])){
+  const previous=old.get(id), current=revised.get(id);
+  if(JSON.stringify(previous)!==JSON.stringify(current)){
+   recheck.add(id);continue;
+  }
+  const {document_id,ordinal}=current;
+  const touched=touchedPages.get(document_id);
+  if(touched===null||touched?.has(ordinal))recheck.add(id);
  }
  return {new_document_ids:newIds,absent_in_new_revision_ids:missingIds,changed_document_ids:changedIds,
    unchanged_document_ids:unchangedIds,fiche_ids_to_review:[...recheck].sort(),

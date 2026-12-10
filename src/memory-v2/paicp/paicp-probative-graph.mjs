@@ -96,8 +96,11 @@ export function graphImpact(prior,next,alreadyStale,retired,caseId){
  // Use old and new edges: removing a formerly opposed or qualifying item does not hide its impact.
  const carried=list(alreadyStale,80);
  if(carried.some(id=>!a.has(id)||!RECHECKABLE.has(a.get(id).kind)))fail('PAICP_GRAPH_STALE_INVALID');
- const propagate=seeds=>{
-  const reached=new Set(seeds),queue=[...reached];
+ const propagate=(seeds,reached=new Set())=>{
+  const queue=[];
+  for(const seed of seeds)if(!reached.has(seed)){
+   reached.add(seed);queue.push(seed);
+  }
   for(let i=0;i<queue.length;i++){
    for(const dependent of reverse.get(queue[i])??[])if(!reached.has(dependent)){
     reached.add(dependent);queue.push(dependent);
@@ -106,7 +109,8 @@ export function graphImpact(prior,next,alreadyStale,retired,caseId){
   return reached;
  };
  const affectedThisRevision=propagate(roots);
- const impacted=propagate([...affectedThisRevision,...carried]);
+ // The first set is already transitively closed; only traverse outstanding seeds.
+ const impacted=propagate(carried,new Set(affectedThisRevision));
  const requiresReview=[...impacted].filter(id=>b.has(id)&&RECHECKABLE.has(b.get(id).kind)).sort(order);
  const sort=x=>x.sort(order);
  if(withdrawn.size>160)fail('PAICP_GRAPH_LIMIT');
