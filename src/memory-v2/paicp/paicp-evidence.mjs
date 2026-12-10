@@ -1,13 +1,8 @@
 /** Structural references only. No source or review is authenticated by this module. */
-const ID=/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/u;
-const isId=x=>typeof x==='string'&&ID.test(x)&&!/[\r\n]/u.test(x);
+import {isPaicpReference as isId,parsePaicpUtc as time,boundedPaicpRefs as refs} from './paicp-schema.mjs';
 const sha=x=>typeof x==='string'&&/^[0-9a-f]{64}$/u.test(x);
 const obj=x=>x&&typeof x==='object'&&!Array.isArray(x);
 const note=x=>typeof x==='string'&&x.trim().length>=12&&x.length<=4000;
-const time=x=>{if(typeof x!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/u.test(x))return NaN;
- const t=Date.parse(x);return Number.isFinite(t)&&new Date(t).toISOString()===(x.length===20?x.slice(0,-1)+'.000Z':x)?t:NaN;};
-const refs=(x,m,n=0)=>Array.isArray(x)&&x.length>=n&&x.length<=128&&new Set(x).size===x.length&&x.every(k=>isId(k)&&m.has(k));
-
 export function auditPaicpEvidence(p, inventory) {
  const gaps=[],counts={};
  const bad=(code,field,ref)=>gaps.push(ref===undefined?{code,field}:{code,field,ref});

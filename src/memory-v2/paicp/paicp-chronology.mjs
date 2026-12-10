@@ -1,11 +1,5 @@
 /** Normalize declared facts, actors and causal hypotheses; does not infer culpability. */
-const ID=/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/u;
-const valid=x=>typeof x==='string'&&ID.test(x)&&!/[\r\n]/u.test(x);
-function timestamp(x) {
- if(typeof x!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/u.test(x))return NaN;
- const t=Date.parse(x);
- return Number.isFinite(t)&&new Date(t).toISOString()===(x.length===20?x.slice(0,-1)+'.000Z':x)?t:NaN;
-}
+import {isPaicpReference as valid,parsePaicpUtc as timestamp,boundedPaicpRefs} from './paicp-schema.mjs';
 export function reconstructDeclaredTimeline(packet,evidencePacket) {
  const gaps=[], empty={timeline:[], actors:[], obligations:[], causalHypotheses:[]};
  const bad=(code,id)=>gaps.push(id?{code,id}:{code});
@@ -13,7 +7,7 @@ export function reconstructDeclaredTimeline(packet,evidencePacket) {
   bad('CHRONOLOGY_SCOPE_REQUIRED');return {...empty,gaps};
  }
  const evidence=new Set(Array.isArray(evidencePacket.evidence)?evidencePacket.evidence.filter(x=>x?.caseId===packet.caseId).map(x=>x.id):[]);
- const linked=(ids)=>Array.isArray(ids)&&ids.length>0&&ids.length<=128&&new Set(ids).size===ids.length&&ids.every(x=>valid(x)&&evidence.has(x));
+ const linked=ids=>boundedPaicpRefs(ids,evidence,1);
  const area=(name,min,select)=>{
   const map=new Map(),rows=packet[name];
   if(!Array.isArray(rows)||rows.length<min||rows.length>4000){bad('INVALID_'+name.toUpperCase()+'_UNIVERSE');return map;}

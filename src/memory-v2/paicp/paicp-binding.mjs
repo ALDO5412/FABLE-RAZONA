@@ -1,7 +1,5 @@
 // Exact commitment protocol for the synthetic MEMORY_V2 host. No verifier receipt.
-const EV = ['evidence','claims','citations','calculations','contradictions','exculpatory','reviews'];
-const CH = ['actors','obligations','events','causalHypotheses'];
-const KEYS = [...EV,...CH];
+import {EVIDENCE_FIELDS as EV,BLOCK_ROW_FIELDS as KEYS} from './paicp-schema.mjs';
 const HASH = /^[0-9a-f]{64}$/;
 const MAX_BYTES = 4 * 1024 * 1024;
 const MAX_BLOCK_BYTES = 256 * 1024;
