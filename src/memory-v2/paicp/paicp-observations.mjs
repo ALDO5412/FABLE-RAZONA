@@ -30,21 +30,38 @@ function normalize(page,ordinal) {
   return {...observed,ocrRotation,ocrWordCount,ocrLowConfidenceWords};
 }
 
+export const PDF_OBSERVATION_CHUNK_PAGES=16;
+const validAuthority=a=>obj(a)&&test(HASH,a.sourceSha256)&&num(a.expectedPhysicalPages,1,100000)&&
+ test(LANGUAGE,a.language)&&a.renderDpi===200;
+function validChunk(b,{sourceSha256,expectedPhysicalPages,language,renderDpi}) {
+  return obj(b)&&b.schema==='PAICP-PDF-OBSERVATIONS/1'&&b.accredited===false&&
+    b.sourceSha256===sourceSha256&&b.expectedPhysicalPages===expectedPhysicalPages&&
+    b.language===language&&b.renderDpi===renderDpi&&
+    num(b.firstOrdinal,1,expectedPhysicalPages)&&Array.isArray(b.pages)&&
+    num(b.pages.length,1,PDF_OBSERVATION_CHUNK_PAGES)&&b.firstOrdinal+b.pages.length-1<=expectedPhysicalPages;
+}
+/** Validate only this batch; no scan of the unsubmitted physical page universe. */
+export function normalizePdfObservationChunk(authority,report) {
+ if(!validAuthority(authority)||!validChunk(report,authority))return null;
+ const pages=[];
+ for(let j=0;j<report.pages.length;j++){
+  const p=normalize(report.pages[j],report.firstOrdinal+j);
+  if(!p)return null;
+  pages.push(p);
+ }
+ return pages;
+}
+
 export function assemblePdfObservations(authority, reports) {
-  if (!obj(authority)||!test(HASH,authority.sourceSha256)||!num(authority.expectedPhysicalPages,1,100000)||
-      !test(LANGUAGE,authority.language)||authority.renderDpi!==200||
+  if (!validAuthority(authority)||
       !Array.isArray(reports)||reports.length>100000) {
     return {accredited:false,complete:false,pages:[],gaps:[{code:'OBSERVATION_UNIVERSE_INVALID'}]};
   }
-  const {sourceSha256,expectedPhysicalPages,language,renderDpi}=authority;
+  const {expectedPhysicalPages}=authority;
   const byOrdinal = new Map(), gaps=[];
   let submitted=0;
   for (const b of reports) {
-    if (!obj(b)||b.schema!=='PAICP-PDF-OBSERVATIONS/1'||b.accredited!==false||
-        b.sourceSha256!==sourceSha256||b.expectedPhysicalPages!==expectedPhysicalPages||
-        b.language!==language||b.renderDpi!==renderDpi||
-        !num(b.firstOrdinal,1,expectedPhysicalPages)||!Array.isArray(b.pages)||
-        !num(b.pages.length,1,16)||b.firstOrdinal+b.pages.length-1>expectedPhysicalPages) {
+    if (!validChunk(b,authority)) {
       gaps.push({code:'OBSERVATION_CHUNK_INVALID'}); continue;
     }
     submitted+=b.pages.length;

@@ -1,3 +1,4 @@
+import {encodeScanIdentity,startSourceScan,advanceSourceScan,projectSourceScan,readStoredSourceScan,SourceScanFault} from './paicp/paicp-source-scan.mjs';
 import {ProbativeFault,validateProbativeGraph,graphImpact} from './paicp/paicp-probative-graph.mjs';
 import {reconcileBillingLedger,type BillingEvidence} from './evidence-reconciliation.js';
 import {DocumentIndexFault,validateOriginalDocumentIndex,planDocumentReconciliation} from './paicp/paicp-memory-doc.mjs';
@@ -195,6 +196,39 @@ export async function recoverPaicpDocumentIndex(env:Env,p:Principal,caseId:strin
   return {index,receipt};
  }catch(error){if(error instanceof DocumentIndexFault||error instanceof SyntaxError)
   throw new MemoryFault('PAICP_DOC_INDEX_INTEGRITY_FAILED');throw error;}
+}
+const scanState=/^TEST-PAICP-SCAN-[A-F0-9]{48}$/u;
+export async function paicpSourceScanStateId(caseId:string,source:unknown){
+ try{return 'TEST-PAICP-SCAN-'+(await digest(encodeScanIdentity(caseId,source))).slice(0,48).toUpperCase();}
+ catch(error){if(error instanceof SourceScanFault)throw new MemoryFault(error.message,400);throw error;}
+}
+export async function startPaicpSourceScan(env:Env,p:Principal,cmd:WriteIdentity,source:unknown){
+ const db=await authorizeWrite(env,p,cmd);
+ if(cmd.expected_revision!==0||cmd.state_id!==await paicpSourceScanStateId(cmd.case_id,source))
+  throw new MemoryFault('PAICP_SCAN_STATE_MISMATCH',400);
+ const value=JSON.stringify(startSourceScan(cmd.case_id,source));
+ return persist(db,env,p,{...cmd,value},async v=>v===value);
+}
+async function readPaicpSourceScan(env:Env,p:Principal,caseId:string,stateId:string,revision?:number){
+ if(!scanState.test(stateId))throw new MemoryFault('PAICP_SCAN_STATE_MISMATCH',400);
+ const {value,receipt}=revision===undefined?await load(env,p,caseId,stateId):await loadRevision(env,p,caseId,stateId,revision);
+ try{
+  const record=readStoredSourceScan(value,caseId);
+  if(stateId!==await paicpSourceScanStateId(caseId,record.source))throw new Error('PAICP_SCAN_STATE_MISMATCH');
+  return {record,receipt};
+ }catch{throw new MemoryFault('PAICP_SCAN_RECORD_INVALID');}
+}
+export async function advancePaicpSourceScan(env:Env,p:Principal,cmd:WriteIdentity,observations:unknown){
+ const db=await authorizeWrite(env,p,cmd);
+ const {record}=await readPaicpSourceScan(env,p,cmd.case_id,cmd.state_id,cmd.expected_revision);
+ let value;
+ try{value=JSON.stringify(advanceSourceScan(record,observations));}
+ catch(error){if(error instanceof SourceScanFault)throw new MemoryFault(error.message,400);throw error;}
+ return persist(db,env,p,{...cmd,value},async v=>v===value);
+}
+export async function recoverPaicpSourceScan(env:Env,p:Principal,caseId:string,stateId:string,revision?:number){
+ const {record,receipt}=await readPaicpSourceScan(env,p,caseId,stateId,revision);
+ return {receipt,progress:projectSourceScan(record),lastWindow:record.window};
 }
 type StoredPaicpBlock={output:string;coverage:unknown};
 export async function comparePaicpDocumentIndexRevisions(env:Env,p:Principal,caseId:string,stateId:string,priorRevision:number,nextRevision:number){
