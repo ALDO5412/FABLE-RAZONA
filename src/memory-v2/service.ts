@@ -1,3 +1,4 @@
+import {ProbativeFault,validateProbativeGraph,graphImpact} from './paicp/paicp-probative-graph.mjs';
 import {reconcileBillingLedger,type BillingEvidence} from './evidence-reconciliation.js';
 import {DocumentIndexFault,validateOriginalDocumentIndex,planDocumentReconciliation} from './paicp/paicp-memory-doc.mjs';
 import {MAX_CUSTODY_BLOCKS,CustodyFault,examineStoredPaicpBlock,restoreStoredPaicpBlocks} from './paicp/paicp-investigation-custody.mjs';
@@ -138,7 +139,43 @@ export async function persistLegalDecision(env:Env,p:Principal,cmd:WriteIdentity
 type PaicpPlan = { action:'init'; manifest_sha256:string; block_sha256s:string[] };
 type PaicpAdvance = { action:'advance'; manifest_sha256:string; block_sha256:string; result_sha256:string };
 const paicpDocStateId = /^TEST-PAICP-DOC-[A-Z0-9_-]{3,45}$/u;
-const paicpStateId = /^TEST-PAICP-(?!DOC-)[A-Z0-9_-]{1,53}$/u;
+const paicpProbativeStateId = /^TEST-PAICP-GRAPH-[A-Z0-9_-]{3,45}$/u;
+const paicpStateId = /^TEST-PAICP-(?!(?:DOC|GRAPH)-)[A-Z0-9_-]{1,53}$/u;
+function unpackProbativeRevision(raw:string,caseId:string){
+ try {
+  const p=JSON.parse(raw);
+  if(p?.schema!=='FABLE_PAICP_PROBATIVE_GRAPH_V1'||p?.delta?.independentlyValidated!==false||
+     !Array.isArray(p.delta.requiresReview)||!Array.isArray(p.delta.retired))
+   throw new MemoryFault('PAICP_GRAPH_INTEGRITY_FAILED');
+  const graph=validateProbativeGraph(p.graph,caseId);
+  return {graph,delta:p.delta};
+ }catch(error){
+  if(error instanceof ProbativeFault||error instanceof SyntaxError)throw new MemoryFault('PAICP_GRAPH_INTEGRITY_FAILED');
+  throw error;
+ }
+}
+export async function persistPaicpProbativeGraph(env:Env,p:Principal,cmd:WriteIdentity,input:unknown){
+ if(!paicpProbativeStateId.test(cmd.state_id))throw new MemoryFault('PAICP_GRAPH_SCOPE',400);
+ const candidate=snapshotPaicpPacket(input);
+ const db=await authorizeWrite(env,p,cmd);
+ const previous=cmd.expected_revision
+  ?unpackProbativeRevision((await loadRevision(env,p,cmd.case_id,cmd.state_id,cmd.expected_revision)).value,cmd.case_id)
+  :null;
+ try {
+  const report=graphImpact(previous?.graph??null,candidate,previous?.delta.requiresReview??[],previous?.delta.retired??[],cmd.case_id);
+  const value=JSON.stringify({schema:'FABLE_PAICP_PROBATIVE_GRAPH_V1',...report});
+  if(enc.encode(value).length>MAX_VERSIONED_VALUE)throw new MemoryFault('PAICP_GRAPH_LIMIT',400);
+  return persist(db,env,p,{...cmd,value},async stored=>stored===value);
+ }catch(error){
+  if(error instanceof ProbativeFault)throw new MemoryFault(error.message,400);
+  throw error;
+ }
+}
+export async function recoverPaicpProbativeGraph(env:Env,p:Principal,caseId:string,stateId:string,revision?:number){
+ if(!paicpProbativeStateId.test(stateId))throw new MemoryFault('PAICP_GRAPH_SCOPE',400);
+ const {value,receipt}=revision===undefined?await load(env,p,caseId,stateId):await loadRevision(env,p,caseId,stateId,revision);
+ return {...unpackProbativeRevision(value,caseId),receipt};
+}
 export async function persistPaicpDocumentIndex(env:Env,p:Principal,cmd:WriteIdentity,input:unknown){
  if(!paicpDocStateId.test(cmd.state_id))throw new MemoryFault('PAICP_DOC_SCOPE_INVALID',400);
  let indexed;

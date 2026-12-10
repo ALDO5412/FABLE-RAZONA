@@ -202,3 +202,37 @@ test('document index revisions preserve exact folios and identify only impacted 
  await assert.rejects(recoverPaicpDocumentIndex(f.e,coworker,f.id,docState),/ACCESS_DENIED/);
  await assert.rejects(checkpointPaicp(f.e,owner,f.command(docState,0),init),/INVALID_PAICP_SCOPE/);
 });
+
+test('probative review dependencies survive restart and historical revisions never reclassify an assertion',async()=>{
+ const {persistPaicpProbativeGraph,recoverPaicpProbativeGraph}=await import('../.test-build/memory-v2/service.js');
+ const f=await make();const state='TEST-PAICP-GRAPH-CUSTODY';
+ const id=x=>'TEST-PROB-CUSTODY-'+x;
+ const h=n=>n.toString(16).padStart(64,'0');
+ const link=(x,relation)=>({target:id(x),relation});
+ const r=(x,kind,d,links)=>({id:id(x),kind,digest:h(d),links});
+ const original={schema:1,caseId:f.id,nodes:[
+  r('DOC','DOCUMENT',1,[]),r('OTHER','DOCUMENT',9,[]),
+  r('SRC','EVIDENCE',2,[link('DOC','SOURCE')]),
+  r('DEF','EXCULPATORY',3,[link('SRC','SUPPORTED_BY')]),
+  r('HYP','HYPOTHESIS',4,[link('DEF','REFUTED_BY')]),
+  r('CON','CONCLUSION',5,[link('HYP','DERIVED_FROM')])
+ ]};
+ const c1=f.command(state,0);
+ const initial=await persistPaicpProbativeGraph(f.e,owner,c1,original);
+ const amended=structuredClone(original);amended.nodes.find(n=>n.id===id('DOC')).digest=h(6);
+ const c2=f.command(state,1);
+ const next=await persistPaicpProbativeGraph(f.e,owner,c2,amended);
+ const bad=structuredClone(amended);bad.nodes.find(n=>n.id===id('HYP')).kind='FACT';
+ await assert.rejects(persistPaicpProbativeGraph(f.e,owner,f.command(state,2),bad),/PAICP_GRAPH_KIND_IMMUTABLE/);
+ await px.dispose();px=await open(path);const e={...BASE,DB:px.env.DB};
+ const prior=await recoverPaicpProbativeGraph(e,owner,f.id,state,1);
+ const current=await recoverPaicpProbativeGraph(e,owner,f.id,state);
+ assert.deepEqual(prior.receipt,initial.receipt);assert.deepEqual(current.receipt,next.receipt);
+ assert.equal(prior.graph.nodes.find(n=>n.id===id('DOC')).digest,h(1));
+ assert.equal(current.graph.nodes.find(n=>n.id===id('DOC')).digest,h(6));
+ assert.deepEqual(current.delta.affectedThisRevision,['CON','DEF','DOC','HYP','SRC'].map(id));
+ assert.equal(current.delta.independentlyValidated,false);
+ assert.deepEqual(await persistPaicpProbativeGraph(e,owner,c2,amended),{receipt:next.receipt,replayed:true});
+ await assert.rejects(recoverPaicpProbativeGraph(e,coworker,f.id,state),/ACCESS_DENIED/);
+ await assert.rejects(save(e,owner,{...f.command(state,2),value:'synthetic:verified'}),/INVALID_COMMAND/);
+});
