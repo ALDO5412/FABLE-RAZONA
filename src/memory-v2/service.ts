@@ -1,3 +1,4 @@
+import {reconcileBillingLedger,type BillingEvidence} from './evidence-reconciliation.js';
 import {DocumentIndexFault,validateOriginalDocumentIndex,planDocumentReconciliation} from './paicp/paicp-memory-doc.mjs';
 import {MAX_CUSTODY_BLOCKS,CustodyFault,examineStoredPaicpBlock,restoreStoredPaicpBlocks} from './paicp/paicp-investigation-custody.mjs';
 // FABLE Memory V2. Single canonical synthetic-only persistence service.
@@ -96,7 +97,7 @@ async function findReplay(db:D1Database,env:Env,p:Principal,cmd:WriteIdentity,ma
 // Generic writes cannot assert provider or fixture provenance. Preserve exact legacy replay.
 export async function save(env:Env,p:Principal,cmd:SaveCommand):Promise<WriteResult>{
  const db=await authorizeWrite(env,p,cmd);
- if(cmd.state_id.startsWith('TEST-LEGAL-')||cmd.state_id.startsWith('TEST-PAICP-')||typeof cmd.value!=='string'||cmd.value.length>MAX_EXTERNAL_VALUE)throw new MemoryFault('INVALID_COMMAND',400);
+ if(cmd.state_id.startsWith('TEST-LEGAL-')||cmd.state_id.startsWith('TEST-PAICP-')||cmd.state_id.startsWith('TEST-FACTURAS-')||typeof cmd.value!=='string'||cmd.value.length>MAX_EXTERNAL_VALUE)throw new MemoryFault('INVALID_COMMAND',400);
  if(/^synthetic:[a-zA-Z0-9 _.-]{1,100}$/.test(cmd.value))return persist(db,env,p,cmd,async value=>value===cmd.value);
  if(memoryKind(cmd.state_id)!=='semantic')throw new MemoryFault('INVALID_COMMAND',400);
  const parsed=parseEmbedding(cmd.value);
@@ -268,6 +269,31 @@ export async function reviewPaicpStructure(env:Env,p:Principal,caseId:string,sta
  }
  const result=assessPaicp(snapshot,{case_id:caseId,manifest_sha256:manifestSha256,status:progress.status});
  return {result,receipt};
+}
+const facturasStateId=/^TEST-FACTURAS-[A-Z0-9_-]{3,45}$/;
+export async function persistFacturasReconciliation(env:Env,p:Principal,cmd:WriteIdentity,invoiceId:string,evidence:readonly BillingEvidence[]){
+ if(!facturasStateId.test(cmd.state_id))throw new MemoryFault('INVALID_FACTURAS_SCOPE',400);
+ // Clone and validate only the closed structural accounting fields before taking the CAS.
+ const snapshot=snapshotPaicpPacket(evidence);
+ if(!Array.isArray(snapshot)||snapshot.some(row=>!row||Object.keys(row).some(k=>
+  !['id','kind','link','state','amount','revision','caseId','sourceSha256','pageSha256','foja','accountingRecordId','sourceClass'].includes(k))))
+  throw new MemoryFault('INVALID_FACTURAS_EVIDENCE',400);
+ const db=await authorizeWrite(env,p,cmd);
+ const report=reconcileBillingLedger(cmd.case_id,snapshot,invoiceId);
+ const value=JSON.stringify({schema:'FABLE_FACTURAS_RECONCILIATION_V1',invoiceId,evidence:snapshot,report});
+ if(enc.encode(value).length>MAX_VERSIONED_VALUE)throw new MemoryFault('FACTURAS_RECORD_LIMIT',400);
+ return persist(db,env,p,{...cmd,value},async stored=>stored===value);
+}
+export async function recoverFacturasReconciliation(env:Env,p:Principal,caseId:string,stateId:string,revision?:number){
+ if(!facturasStateId.test(stateId))throw new MemoryFault('INVALID_FACTURAS_SCOPE',400);
+ const {value,receipt}=revision===undefined?await load(env,p,caseId,stateId):await loadRevision(env,p,caseId,stateId,revision);
+ try{
+  const x=JSON.parse(value);
+  if(x?.schema!=='FABLE_FACTURAS_RECONCILIATION_V1')throw Error();
+  const report=reconcileBillingLedger(caseId,x.evidence,x.invoiceId);
+  if(JSON.stringify(report)!==JSON.stringify(x.report))throw Error();
+  return {report,receipt};
+ }catch{throw new MemoryFault('FACTURAS_RECONCILIATION_INTEGRITY_FAILED');}
 }
 async function persist(db:D1Database,env:Env,p:Principal,cmd:SaveCommand,matches:(value:string)=>Promise<boolean>):Promise<WriteResult>{
  if(cmd.value.length>MAX_VERSIONED_VALUE)throw new MemoryFault('INVALID_COMMAND',400);

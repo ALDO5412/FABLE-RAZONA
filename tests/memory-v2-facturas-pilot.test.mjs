@@ -56,3 +56,38 @@ test('facturas pilot: independent session restores all five evidence states and 
   await rm(path,{recursive:true,force:true});
  }
 });
+
+test('FACTURAS candidate restores exact accounting layers and fojas after restart',async()=>{
+ const {persistFacturasReconciliation,recoverFacturasReconciliation}=await import('../.test-build/memory-v2/service.js');
+ const path=await mkdtemp(join(tmpdir(),'fable-billing-ledger-'));let a,b;
+ const scope={case_id:testCase,state_id:'TEST-FACTURAS-CONTROL-001'};
+ const invoice='TEST-INVOICE-PILOT-200';
+ const h=n=>n.toString(16).padStart(64,'0');
+ const entry=(n,kind,sourceClass,amount)=>({id:kind==='invoice'?invoice:'TEST-PIECE-PILOT-'+n,
+  link:invoice,caseId:testCase,kind,state:'documented',sourceClass,amount,foja:String(400+n),
+  sourceSha256:h(n),pageSha256:h(n+100),accountingRecordId:'TEST-ACCOUNTING-PILOT-'+n});
+ const one={...scope,operation_id:'TEST-OP-FACTURAS-LEDGER-0001',expected_revision:0};
+ const two={...scope,operation_id:'TEST-OP-FACTURAS-LEDGER-0002',expected_revision:1};
+ const before=[entry(1,'invoice','invoice_original',5000),entry(2,'service','service_record',5000),
+  entry(3,'conformity','conformity_record',4900),entry(4,'payment','payment_worksheet',5000)];
+ const after=[...before,entry(5,'credit','credit_original',1000),entry(6,'payment','bank_receipt',4000)];
+ try{
+  a=await open(path);await initialize(a.env.DB);
+  const f1=await persistFacturasReconciliation(env(a),principal,one,invoice,before);
+  const f2=await persistFacturasReconciliation(env(a),principal,two,invoice,after);
+  await a.dispose();a=null;b=await open(path);
+  const prior=await recoverFacturasReconciliation(env(b),principal,testCase,scope.state_id,1);
+  const latest=await recoverFacturasReconciliation(env(b),principal,testCase,scope.state_id);
+  assert.deepEqual(prior.receipt,f1.receipt);assert.deepEqual(latest.receipt,f2.receipt);
+  assert.equal(prior.report.bankReceiptsClp,null);
+  assert.equal(prior.report.worksheetPaymentClaimClp,'5000');
+  assert.equal(latest.report.validatedClp,'4900');
+  assert.equal(latest.report.bankReceiptsClp,'4000');
+  assert.equal(latest.report.netDocumentedClp,'4000');
+  assert.equal(latest.report.locations.find(r=>r.id==='TEST-PIECE-PILOT-5').foja,'405');
+  assert.equal(latest.report.paidVerified,false);
+  assert.deepEqual(await persistFacturasReconciliation(env(b),principal,two,invoice,after),{receipt:f2.receipt,replayed:true});
+  await assert.rejects(recoverFacturasReconciliation(env(b),unauthorized,testCase,scope.state_id),/ACCESS_DENIED/);
+  await assert.rejects(save(env(b),principal,{...two,value:'synthetic:paid'}),/INVALID_COMMAND/);
+ }finally{await a?.dispose();await b?.dispose();await rm(path,{recursive:true,force:true});}
+});
