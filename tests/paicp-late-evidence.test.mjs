@@ -235,7 +235,7 @@ test('a separate session binds only the exact independently returned D06 receipt
  const {join}=await import('node:path');
  const {tmpdir}=await import('node:os');
  const {getPlatformProxy}=await import('wrangler');
- const {checkpointPaicp,persistPaicpInvestigationBlock,recoverPaicpSession}=await import('../.test-build/memory-v2/service.js');
+ const {checkpointPaicp,persistPaicpInvestigationBlock,recoverPaicpSession,preparePaicpContentForVerifier}=await import('../.test-build/memory-v2/service.js');
  const {authorizedRequest}=await import('../.test-build/memory-v2/worker.js');
  const path=await mkdtemp(join(tmpdir(),'paicp-d06-linked-'));
  const open=()=>getPlatformProxy({configPath:'tests/fixtures/wrangler.memory-v2.toml',persist:{path},remoteBindings:false});
@@ -266,6 +266,35 @@ test('a separate session binds only the exact independently returned D06 receipt
   await assert.rejects(recoverPaicpSession(env(),principal,{...base,revision:1}),/PAICP_SESSION_REVISION_CHANGED/);
   const pending=await recoverPaicpSession(env(),principal,base);
   assert.equal(pending.decisionStatus,'D06_RECEIPT_PENDING');
+  const {spawnSync}=await import('node:child_process');
+  const full=await preparePaicpContentForVerifier(env(),principal,base);
+  const witness={
+   caseId:CASE,manifestSha256:manifest,
+   duplicateReview:{inventorySourceSha256:manifest,partialScan:{scannerVersion:'synthetic-test-v1',scanReceiptRef:'test-scan',policySha256:H('9')},exactGroups:[],partialCandidates:[]},
+   documents:originals.map(d=>({...d,sourceVersion:'v1',pages:d.pages.map(p=>({...p,textStatus:'NATIVE_TEXT_VERIFIED'}))})),
+   evidence:[exhibit('E-FIRST',originals[0]),exhibit('E-LATE',originals[1])],
+   claims:[claim('C-FIRST','El primer registro de prueba atribuye la entrega a la fecha prevista.','E-FIRST'),
+    claim('C-LATE','Un registro de recepción de prueba señala una fecha efectiva distinta.','E-LATE')],
+   citations:[],calculations:[],
+   contradictions:[handle(row('CONFLICT',{material:true,state:'open',evidenceIds:['E-FIRST','E-LATE'],claimIds:['C-FIRST','C-LATE']}),'test-contradiction-review')],
+   exculpatory:[handle(row('EXCULPATORY',{material:true,state:'open',evidenceIds:['E-LATE'],claimIds:['C-FIRST']}),'test-exculpatory-review')],
+   reviews:[],actors:[row('ACTOR',{roleRef:'fixture-role',evidenceIds:['E-FIRST']})],obligations:[],causalHypotheses:[],
+   events:[row('EVENT-FIRST',{actorId:'ACTOR',kind:'OBSERVATION',orientation:'SUPPORTING',
+    startUTC:'2025-01-04T00:00:00Z',endUTC:'2025-01-04T00:00:00Z',evidenceIds:['E-FIRST']}),
+    row('EVENT-LATE',{actorId:'ACTOR',kind:'OBSERVATION',orientation:'FAVORABLE',
+    startUTC:'2025-01-03T00:00:00Z',endUTC:'2025-01-03T00:00:00Z',evidenceIds:['E-LATE']})],
+  };
+  const verify=body=>{
+   const runner='import json,sys; from fable_runtime.paicp_content import verify_content; r,a=json.load(sys.stdin); print(json.dumps(verify_content(r,a)))';
+   const result=spawnSync('python3',['-c',runner],{cwd:'plugin-candidate/runtime',input:JSON.stringify([body,witness]),encoding:'utf8',timeout:5000});
+   assert.equal(result.status,0,result.stderr);
+   return JSON.parse(result.stdout);
+  };
+  const checked=verify(full.request);assert.equal(checked.status,'CONTENT_CHECKED_TEST_ONLY',checked.reason);
+  const missing=structuredClone(full.request);
+  missing.packet.evidencePacket.exculpatory=[];
+  assert.equal(verify(missing).reason,'ADVERSE_OR_REVIEW_MISSING_OR_CHANGED');
+
   const req=(n)=>new Request('https://local.test/v2/memory',{method:'POST',headers:{'content-type':'application/json','x-fable-verification':'LOCAL_TEST_D06_TRANSPORT_ONLY'},body:JSON.stringify({
    action:'legal_validate',case_id:CASE,state_id:pending.target.decisionStateId,operation_id:sequence(n),expected_revision:0})});
   // Simulate only the independent network boundary; exercise real Worker mediation, persistence and readback.
