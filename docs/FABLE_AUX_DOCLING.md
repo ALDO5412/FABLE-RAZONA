@@ -31,3 +31,13 @@ OSV detectó avisos en Pillow 12.3.0. Docling 2.157.0 permitió una instalación
 - Modelos: [Heron fijado](https://huggingface.co/docling-project/docling-layout-heron/tree/8f39ad3c0b4c58e9c2d2c84a38465abf757272d8) y [TableFormer fijado](https://huggingface.co/docling-project/docling-models/tree/fc0f2d45e2218ea24bce5045f58a389aed16dc23).
 
 **No aprobado para integración.** Mejoró, pero dos celdas de nueve siguen sin coincidir. Conserva el extractor activo y prohíbe tratar las observaciones externas como evidencia acreditada. El resultado es local, sobre un PDF sintético; no acredita 1.130 fojas ni escala masiva. Siguiente umbral: corpus de escaneo independiente, validación de español y folio, cotejo de geometría, regresiones y manejo explícito de celdas ambiguas. Sin cambios a PR39, producción, MEMORY_V2 o D06.
+
+## Contraste con una segunda muestra sintética
+
+Un documento distinto, generado en `experiments/noncontamination/holdout/docling_baseline.py`, combina una tabla digital y una tabla de cuatro filas escaneada a 150 ppp, con inclinación de 1,6° y un sello simulado. No se cambió el extractor ni se ajustó el OCR después de conocer el resultado.
+
+- Docling 2.157.0 en CPU y sin red: **9/9 celdas digitales y 11/12 escaneadas** en ambos modos. Original intacto y 2/2 páginas físicas. No se acreditó foliación. Modo normal: 8,24 s de conversión; 14,52 s extremo a extremo.
+- Extractor canónico Poppler/Tesseract: 9/9 y 3/12 tokens, respectivamente. No entrega coordenadas de celdas y no localizó la foja impresa de la página escaneada.
+- SHA-256 del PDF sintético: `1a9398e92191b5e4d2eb1a6c982d2ef36a9d72b085cacf570c3fe11ee13c97b2`. SHA-256 del resultado Docling normal: `0a79da8f2b40d4c443ac75a2e17e5191d82c416e92f3a6b362b8d73e2c750645`.
+
+**No se admite.** El patrón de errores no es constante entre documentos y la exactitud exigida no se alcanza. Dos documentos sintéticos no estiman desempeño en expedientes reales. Para reproducir, reutilizar exclusivamente el entorno TEST CPU y manifiesto 2.157.0 del paquete verificado, copiar los scripts de esta subcarpeta y ejecutar desde `cpu-stage` `python measure.py default` y `python measure.py full`. Para la referencia de texto, ejecutar `python docling_baseline.py --canonical <extractor fijado de PR42>` en entorno sin red. No cargar documentos reservados.
