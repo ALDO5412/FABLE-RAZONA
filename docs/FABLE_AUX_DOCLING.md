@@ -1,0 +1,15 @@
+# Ensayo de admisión documental: Docling vs extractor canónico
+
+La solución propuesta conserva un solo flujo de custodia y revisión. Poppler/Tesseract sigue siendo el extractor activo; Docling es un candidato externo para emitir observaciones de celdas por página física. No se sustituye el extractor, no se crea una memoria adicional y ningún candidato acredita folio, evidencia ni cierre.
+
+## Medición ya ejecutada
+
+Se generó un PDF de prueba con una tabla nativa y una tabla escaneada en la hoja vuelta. Se ejecutó el extractor canónico exacto de PR42, archivo tools/paicp/extract_pdf.py, usando Poppler y Tesseract (eng, fixture sin tildes). Verificó dos páginas físicas y conservó el SHA-256 del PDF; leyó 9/9 tokens de la tabla nativa y 3/9 de la escaneada. Marcó foja candidata 51 para la nativa y dejó desconocida la foja impresa de la escaneada. Su interfaz no devuelve coordenadas de celdas: 0/9 en ambas, no equivale a que no haya extraído texto. SHA-256 del resultado 4b5ca1e0f6c5fb3026d2d8e0497c691cf037d95afa9ab263b2107777d167a97c.
+
+## Punto de control permanente
+
+El evaluador de Docling 2.137.0 exige un manifiesto de bytes de modelos, rechaza restos no inventariados, enlaces simbólicos, página y tablas ambiguas, errores, cobertura incompleta y modificación del PDF. Puntúa posiciones de celdas contra la respuesta conocida, y no permite sustituir ordinal por foja. El código solo genera documentos sintéticos y no admite modo expediente. Cinco pruebas locales ejercitaron el contrato/medición, incluida pérdida o cambio de columna y modelo alterado. Pueden ejecutarse sin Docling; no acreditan que el motor haya procesado la muestra. El programa de prueba arrancará desactivado y requiere un supervisor sin red y sin montajes privados.
+
+**Motor Docling: NO EJECUTADO.** La ruta CPU necesita librerías nativas y dos familias de modelos, solo sus pesos suman aproximadamente 385 MB. Antes de activarla se necesitan una wheelhouse limitada a CPU, SBOM/escaneo y pesos/configuraciones congelados por versión y SHA-256; no descargar modelos durante el análisis. Referencias: [opciones de pipeline](https://docling-project.github.io/docling/reference/pipeline_options/), [fuente fijada](https://github.com/docling-project/docling/tree/v2.137.0), [modelo de layout](https://huggingface.co/docling-project/docling-layout-heron/blob/main/model.safetensors), [TableFormer V1](https://huggingface.co/docling-project/docling-models/blob/v2.3.0/model_artifacts/tableformer/accurate/tableformer_accurate.safetensors). Los tamaños se refieren a fichas upstream, no a pesos instalados o verificados localmente. Requiere licencia, origen y comprobación del artefacto completo.
+
+Criterio para pasar a candidato: mejora en celdas exactas de la tabla escaneada, sin perder la tabla nativa ni páginas físicas, sin alterar originales, sin salida de red y con costo medido. Si no se cumple, conservar el extractor actual. Para el expediente real queda pendiente incorporación al PAICP autorizado y verificación, no se abre ni transfiere Drive desde este ensayo. Sin cambios en el núcleo ni producción.
