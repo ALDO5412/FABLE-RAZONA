@@ -1,5 +1,12 @@
+import {ProbativeFault,validateProbativeGraph,graphImpact} from './paicp/paicp-probative-graph.mjs';
+import {reconcileBillingLedger,type BillingEvidence} from './evidence-reconciliation.js';
+import {DocumentIndexFault,validateOriginalDocumentIndex,planDocumentReconciliation} from './paicp/paicp-memory-doc.mjs';
+import {MAX_CUSTODY_BLOCKS,CustodyFault,examineStoredPaicpBlock,restoreStoredPaicpBlocks} from './paicp/paicp-investigation-custody.mjs';
 // FABLE Memory V2. Single canonical synthetic-only persistence service.
 import type {LegalDecision} from './mediation.js';
+import {assessPaicp,ACCREDITATION} from './paicp/paicp-closure.mjs';
+import {snapshotPaicpPacket,snapshotPaicpBlockOutputs,verifyPaicpBlockOutputs} from './paicp/paicp-binding.mjs';
+import {advanceContinuity,createContinuity,resumeContinuity,ContinuityFault} from './paicp/paicp-continuity.mjs';
 import {embeddingInput,embeddingSource,observeEmbedding,EMBEDDING_MODEL,type EmbeddingEnv,type EmbeddingProvenanceV1,type ProvenanceType} from './embeddings.js';
 export interface Env { DB?: D1Database; RECEIPT_SECRET?:string; MEMORY_V2_TEST_ONLY?:string }
 export interface Principal { sub:string }
@@ -91,7 +98,7 @@ async function findReplay(db:D1Database,env:Env,p:Principal,cmd:WriteIdentity,ma
 // Generic writes cannot assert provider or fixture provenance. Preserve exact legacy replay.
 export async function save(env:Env,p:Principal,cmd:SaveCommand):Promise<WriteResult>{
  const db=await authorizeWrite(env,p,cmd);
- if(cmd.state_id.startsWith('TEST-LEGAL-')||typeof cmd.value!=='string'||cmd.value.length>MAX_EXTERNAL_VALUE)throw new MemoryFault('INVALID_COMMAND',400);
+ if(cmd.state_id.startsWith('TEST-LEGAL-')||cmd.state_id.startsWith('TEST-PAICP-')||cmd.state_id.startsWith('TEST-FACTURAS-')||typeof cmd.value!=='string'||cmd.value.length>MAX_EXTERNAL_VALUE)throw new MemoryFault('INVALID_COMMAND',400);
  if(/^synthetic:[a-zA-Z0-9 _.-]{1,100}$/.test(cmd.value))return persist(db,env,p,cmd,async value=>value===cmd.value);
  if(memoryKind(cmd.state_id)!=='semantic')throw new MemoryFault('INVALID_COMMAND',400);
  const parsed=parseEmbedding(cmd.value);
@@ -126,6 +133,204 @@ export async function persistLegalDecision(env:Env,p:Principal,cmd:WriteIdentity
  const db=await authorizeWrite(env,p,cmd);
  const value=JSON.stringify({schema:'FABLE_LEGAL_DECISION_V1',...decision});
  return persist(db,env,p,{...cmd,value},async stored=>stored===value);
+}
+// Internal TEST-only PAICP checkpoint. No HTTP action or route is added; scope and CAS
+// reuse MEMORY_V2. Payload is a bounded set of digests, never originals or case text.
+type PaicpPlan = { action:'init'; manifest_sha256:string; block_sha256s:string[] };
+type PaicpAdvance = { action:'advance'; manifest_sha256:string; block_sha256:string; result_sha256:string };
+const paicpDocStateId = /^TEST-PAICP-DOC-[A-Z0-9_-]{3,45}$/u;
+const paicpProbativeStateId = /^TEST-PAICP-GRAPH-[A-Z0-9_-]{3,45}$/u;
+const paicpStateId = /^TEST-PAICP-(?!(?:DOC|GRAPH)-)[A-Z0-9_-]{1,53}$/u;
+function unpackProbativeRevision(raw:string,caseId:string){
+ try {
+  const p=JSON.parse(raw);
+  if(p?.schema!=='FABLE_PAICP_PROBATIVE_GRAPH_V1'||p?.delta?.independentlyValidated!==false||
+     !Array.isArray(p.delta.requiresReview)||!Array.isArray(p.delta.retired))
+   throw new MemoryFault('PAICP_GRAPH_INTEGRITY_FAILED');
+  const graph=validateProbativeGraph(p.graph,caseId);
+  return {graph,delta:p.delta};
+ }catch(error){
+  if(error instanceof ProbativeFault||error instanceof SyntaxError)throw new MemoryFault('PAICP_GRAPH_INTEGRITY_FAILED');
+  throw error;
+ }
+}
+export async function persistPaicpProbativeGraph(env:Env,p:Principal,cmd:WriteIdentity,input:unknown){
+ if(!paicpProbativeStateId.test(cmd.state_id))throw new MemoryFault('PAICP_GRAPH_SCOPE',400);
+ const candidate=snapshotPaicpPacket(input);
+ const db=await authorizeWrite(env,p,cmd);
+ const previous=cmd.expected_revision
+  ?unpackProbativeRevision((await loadRevision(env,p,cmd.case_id,cmd.state_id,cmd.expected_revision)).value,cmd.case_id)
+  :null;
+ try {
+  const report=graphImpact(previous?.graph??null,candidate,previous?.delta.requiresReview??[],previous?.delta.retired??[],cmd.case_id);
+  const value=JSON.stringify({schema:'FABLE_PAICP_PROBATIVE_GRAPH_V1',...report});
+  if(enc.encode(value).length>MAX_VERSIONED_VALUE)throw new MemoryFault('PAICP_GRAPH_LIMIT',400);
+  return persist(db,env,p,{...cmd,value},async stored=>stored===value);
+ }catch(error){
+  if(error instanceof ProbativeFault)throw new MemoryFault(error.message,400);
+  throw error;
+ }
+}
+export async function recoverPaicpProbativeGraph(env:Env,p:Principal,caseId:string,stateId:string,revision?:number){
+ if(!paicpProbativeStateId.test(stateId))throw new MemoryFault('PAICP_GRAPH_SCOPE',400);
+ const {value,receipt}=revision===undefined?await load(env,p,caseId,stateId):await loadRevision(env,p,caseId,stateId,revision);
+ return {...unpackProbativeRevision(value,caseId),receipt};
+}
+export async function persistPaicpDocumentIndex(env:Env,p:Principal,cmd:WriteIdentity,input:unknown){
+ if(!paicpDocStateId.test(cmd.state_id))throw new MemoryFault('PAICP_DOC_SCOPE_INVALID',400);
+ let indexed;
+ try{indexed=validateOriginalDocumentIndex(input,{case_id:cmd.case_id,test_only:true});}
+ catch(error){if(error instanceof DocumentIndexFault)throw new MemoryFault(error.code,400);throw error;}
+ const db=await authorizeWrite(env,p,cmd);
+ const value=JSON.stringify({schema:'FABLE_PAICP_DOC_INDEX_V1',index:indexed.value});
+ return persist(db,env,p,{...cmd,value},async stored=>stored===value);
+}
+export async function recoverPaicpDocumentIndex(env:Env,p:Principal,caseId:string,stateId:string,revision?:number){
+ if(!paicpDocStateId.test(stateId))throw new MemoryFault('PAICP_DOC_SCOPE_INVALID',400);
+ const {value,receipt}=revision===undefined?await load(env,p,caseId,stateId):await loadRevision(env,p,caseId,stateId,revision);
+ try{
+  const stored=JSON.parse(value);
+  if(stored?.schema!=='FABLE_PAICP_DOC_INDEX_V1')throw new MemoryFault('PAICP_DOC_INDEX_INTEGRITY_FAILED');
+  const index=validateOriginalDocumentIndex(stored.index,{case_id:caseId,test_only:true});
+  return {index,receipt};
+ }catch(error){if(error instanceof DocumentIndexFault||error instanceof SyntaxError)
+  throw new MemoryFault('PAICP_DOC_INDEX_INTEGRITY_FAILED');throw error;}
+}
+type StoredPaicpBlock={output:string;coverage:unknown};
+export async function comparePaicpDocumentIndexRevisions(env:Env,p:Principal,caseId:string,stateId:string,priorRevision:number,nextRevision:number){
+ if(!Number.isSafeInteger(priorRevision)||!Number.isSafeInteger(nextRevision)||priorRevision<1||nextRevision<=priorRevision)
+  throw new MemoryFault('INVALID_REVISION',400);
+ const prior=await recoverPaicpDocumentIndex(env,p,caseId,stateId,priorRevision);
+ const next=await recoverPaicpDocumentIndex(env,p,caseId,stateId,nextRevision);
+ return {priorReceipt:prior.receipt,nextReceipt:next.receipt,
+  reconciliation:planDocumentReconciliation(prior.index.value,next.index.value,{case_id:caseId,test_only:true})};
+}
+export async function checkpointPaicp(env:Env,p:Principal,cmd:WriteIdentity,input:PaicpPlan|PaicpAdvance):Promise<WriteResult>{
+ return checkpointPaicpCore(env,p,cmd,input,null);
+}
+export async function persistPaicpInvestigationBlock(env:Env,p:Principal,cmd:WriteIdentity,input:{manifest_sha256:string;block_sha256:string;output:string;coverage:unknown}){
+ // Snapshot before the first await (caller must supply only a closed JSON DTO).
+ const snapshot=snapshotPaicpPacket(input);
+ if(!snapshot||Object.keys(snapshot).sort().join(',')!=='block_sha256,coverage,manifest_sha256,output')
+  throw new MemoryFault('PAICP_CUSTODY_RECORD_INVALID',400);
+ return checkpointPaicpCore(env,p,cmd,{action:'advance',manifest_sha256:snapshot.manifest_sha256,
+  block_sha256:snapshot.block_sha256,result_sha256:''},{output:snapshot.output,coverage:snapshot.coverage});
+}
+async function checkpointPaicpCore(env:Env,p:Principal,cmd:WriteIdentity,input:PaicpPlan|PaicpAdvance,storedBlock:StoredPaicpBlock|null):Promise<WriteResult>{
+ const db=await authorizeWrite(env,p,cmd);
+ if(!paicpStateId.test(cmd.state_id))throw new MemoryFault('INVALID_PAICP_SCOPE',400);
+ if(!input||typeof input!=='object')throw new MemoryFault('INVALID_PAICP_COMMAND',400);
+ const common={case_id:cmd.case_id,manifest_sha256:input.manifest_sha256,test_only:true};
+ let state;
+ try{
+  if(input.action==='init'&&cmd.expected_revision===0&&Object.keys(input).sort().join(',')==='action,block_sha256s,manifest_sha256'){
+   state=createContinuity({...common,block_sha256s:input.block_sha256s});
+  }else if(input.action==='advance'&&cmd.expected_revision>0&&Object.keys(input).sort().join(',')==='action,block_sha256,manifest_sha256,result_sha256'){
+   const prior=await loadRevision(env,p,cmd.case_id,cmd.state_id,cmd.expected_revision);
+   const packet=JSON.parse(prior.value);
+   if(packet?.schema!=='FABLE_PAICP_CHECKPOINT_V1'||packet.progress?.revision!==cmd.expected_revision-1)
+    throw new MemoryFault('PAICP_CHECKPOINT_INTEGRITY_FAILED');
+   if(!storedBlock&&packet.storedBlock)throw new MemoryFault('PAICP_CUSTODY_DOWNGRADE_DENIED');
+   let resultSha256=input.result_sha256;
+   if(storedBlock){
+    const revision=cmd.expected_revision-1;
+    const progress=resumeContinuity(packet.progress,common);
+    if(progress.total_count>MAX_CUSTODY_BLOCKS)throw new MemoryFault('PAICP_CUSTODY_PLAN_LIMIT');
+    if(revision>0&&!packet.storedBlock)throw new MemoryFault('PAICP_CUSTODY_PREFIX_MISSING');
+    const v=await examineStoredPaicpBlock(storedBlock,{caseId:cmd.case_id,stateId:cmd.state_id,
+     manifestSha256:input.manifest_sha256,blockSha256:input.block_sha256,last:progress.total_count===revision+1});
+    resultSha256=v.resultSha256;
+   }
+   state=advanceContinuity(packet.progress,{...common,operation_id:cmd.operation_id,
+     expected_revision:cmd.expected_revision-1,block_sha256:input.block_sha256,
+     result_sha256:resultSha256}).state;
+  }else throw new MemoryFault('INVALID_PAICP_COMMAND',400);
+ }catch(error){
+  if(error instanceof ContinuityFault)throw new MemoryFault(error.code);
+  if(error instanceof CustodyFault)throw new MemoryFault(error.message);
+  if(error instanceof SyntaxError)throw new MemoryFault('PAICP_CHECKPOINT_INTEGRITY_FAILED');
+  throw error;
+ }
+ const value=JSON.stringify({schema:'FABLE_PAICP_CHECKPOINT_V1',progress:state,...(storedBlock?{storedBlock}:{})});
+ if(storedBlock&&enc.encode(value).length>MAX_VERSIONED_VALUE)throw new MemoryFault('PAICP_CUSTODY_RECORD_LIMIT',400);
+ return persist(db,env,p,{...cmd,value},async stored=>stored===value);
+}
+async function readPaicpCheckpoint(env:Env,p:Principal,caseId:string,stateId:string,manifestSha256:string){
+ if(!paicpStateId.test(stateId))throw new MemoryFault('INVALID_PAICP_SCOPE',400);
+ const {value,receipt}=await load(env,p,caseId,stateId);
+ try {
+  const packet=JSON.parse(value);
+  if(packet?.schema!=='FABLE_PAICP_CHECKPOINT_V1'||packet.progress?.revision!==receipt.revision-1)
+   throw new MemoryFault('PAICP_CHECKPOINT_INTEGRITY_FAILED');
+  const progress=resumeContinuity(packet.progress,{case_id:caseId,manifest_sha256:manifestSha256,test_only:true});
+  return {progress,receipt,checkpoint:packet.progress};
+ }catch(error){
+  if(error instanceof ContinuityFault)throw new MemoryFault(error.code);
+  if(error instanceof SyntaxError)throw new MemoryFault('PAICP_CHECKPOINT_INTEGRITY_FAILED');
+  throw error;
+ }
+}
+export async function resumePaicp(env:Env,p:Principal,caseId:string,stateId:string,manifestSha256:string){
+ const {progress,receipt}=await readPaicpCheckpoint(env,p,caseId,stateId,manifestSha256);
+ return {progress,receipt};
+}
+export async function resumePaicpInvestigation(env:Env,p:Principal,caseId:string,stateId:string,manifestSha256:string){
+ const {progress,receipt,checkpoint}=await readPaicpCheckpoint(env,p,caseId,stateId,manifestSha256);
+ if(progress.total_count>MAX_CUSTODY_BLOCKS)throw new MemoryFault('PAICP_CUSTODY_PLAN_LIMIT');
+ const records=[];
+ for(let i=0;i<checkpoint.completed.length;i++){
+  const pinned=await loadRevision(env,p,caseId,stateId,i+2);
+  const row=JSON.parse(pinned.value);
+  if(row?.schema!=='FABLE_PAICP_CHECKPOINT_V1'||row.progress?.revision!==i+1||
+     !row.storedBlock||pinned.receipt.operation_id!==checkpoint.completed[i].operation_id)
+   throw new MemoryFault('PAICP_CUSTODY_RECORD_MISSING');
+  records.push(row.storedBlock);
+ }
+ try{
+  const restored=await restoreStoredPaicpBlocks(records,checkpoint,stateId);
+  const review=restored.complete?assessPaicp(restored.packet,{case_id:caseId,
+    manifest_sha256:manifestSha256,status:progress.status}):null;
+  return {...restored,progress,receipt,review};
+ }catch(error){
+  if(error instanceof CustodyFault)throw new MemoryFault(error.message);
+  throw error;
+ }
+}
+export async function reviewPaicpStructure(env:Env,p:Principal,caseId:string,stateId:string,manifestSha256:string,packet:unknown,blockOutputs?:readonly string[]){
+ const snapshot=snapshotPaicpPacket(packet);
+ const outputs=snapshotPaicpBlockOutputs(blockOutputs);
+ const {progress,receipt,checkpoint}=await readPaicpCheckpoint(env,p,caseId,stateId,manifestSha256);
+ if(progress.status==='BLOCKS_COMPLETE'){
+  const code=await verifyPaicpBlockOutputs(snapshot,outputs,checkpoint,stateId);
+  if(code)return {receipt,result:{state:'VALIDATION_FAILED',code,definitive:false,details:{},accreditation:ACCREDITATION,gaps:[]}};
+ }
+ const result=assessPaicp(snapshot,{case_id:caseId,manifest_sha256:manifestSha256,status:progress.status});
+ return {result,receipt};
+}
+const facturasStateId=/^TEST-FACTURAS-[A-Z0-9_-]{3,45}$/;
+export async function persistFacturasReconciliation(env:Env,p:Principal,cmd:WriteIdentity,invoiceId:string,evidence:readonly BillingEvidence[]){
+ if(!facturasStateId.test(cmd.state_id))throw new MemoryFault('INVALID_FACTURAS_SCOPE',400);
+ // Clone and validate only the closed structural accounting fields before taking the CAS.
+ const snapshot=snapshotPaicpPacket(evidence);
+ if(!Array.isArray(snapshot)||snapshot.some(row=>!row||Object.keys(row).some(k=>
+  !['id','kind','link','state','amount','revision','caseId','sourceSha256','pageSha256','foja','accountingRecordId','sourceClass'].includes(k))))
+  throw new MemoryFault('INVALID_FACTURAS_EVIDENCE',400);
+ const db=await authorizeWrite(env,p,cmd);
+ const report=reconcileBillingLedger(cmd.case_id,snapshot,invoiceId);
+ const value=JSON.stringify({schema:'FABLE_FACTURAS_RECONCILIATION_V1',invoiceId,evidence:snapshot,report});
+ if(enc.encode(value).length>MAX_VERSIONED_VALUE)throw new MemoryFault('FACTURAS_RECORD_LIMIT',400);
+ return persist(db,env,p,{...cmd,value},async stored=>stored===value);
+}
+export async function recoverFacturasReconciliation(env:Env,p:Principal,caseId:string,stateId:string,revision?:number){
+ if(!facturasStateId.test(stateId))throw new MemoryFault('INVALID_FACTURAS_SCOPE',400);
+ const {value,receipt}=revision===undefined?await load(env,p,caseId,stateId):await loadRevision(env,p,caseId,stateId,revision);
+ try{
+  const x=JSON.parse(value);
+  if(x?.schema!=='FABLE_FACTURAS_RECONCILIATION_V1')throw Error();
+  const report=reconcileBillingLedger(caseId,x.evidence,x.invoiceId);
+  if(JSON.stringify(report)!==JSON.stringify(x.report))throw Error();
+  return {report,receipt};
+ }catch{throw new MemoryFault('FACTURAS_RECONCILIATION_INTEGRITY_FAILED');}
 }
 async function persist(db:D1Database,env:Env,p:Principal,cmd:SaveCommand,matches:(value:string)=>Promise<boolean>):Promise<WriteResult>{
  if(cmd.value.length>MAX_VERSIONED_VALUE)throw new MemoryFault('INVALID_COMMAND',400);
@@ -274,3 +479,5 @@ async function provenanceOf(value:string):Promise<{provenance_type?:ProvenanceTy
 }
 
 export async function authorizeEmbedding(env:Env,p:Principal,caseId:string){const db=configured(env);scope(p,caseId,'TEST-CONTEXT');await grant(db,p,caseId);}
+
+

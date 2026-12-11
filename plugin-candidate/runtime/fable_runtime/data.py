@@ -1,5 +1,6 @@
 """Candidate DATA adapter; no release or external transfer authority."""
-from decimal import Decimal, localcontext, InvalidOperation
+from decimal import (Context, Decimal, DivisionByZero, Inexact, InvalidOperation,
+                     Overflow, ROUND_HALF_EVEN, localcontext)
 from .core import GateError, canonical, sha256_bytes, require_sha, CASE_RE
 
 CAPABILITIES = dict(zip(
@@ -8,6 +9,11 @@ CAPABILITIES = dict(zip(
      "market_sizing","data_quality","validation","report","dashboard",
      "visualization","notebook","export","publication","refresh","context","onboarding")))
 LOCAL = {"sum","difference","ratio","quality"}
+
+_PRECISION = 256
+_CALC_CONTEXT = Context(prec=_PRECISION, rounding=ROUND_HALF_EVEN, Emin=-999999,
+                        Emax=999999, capitals=1, clamp=0, flags=[],
+                        traps=[InvalidOperation, DivisionByZero, Overflow])
 
 def calculate(operation, values):
     if operation not in LOCAL or not isinstance(values,list) or not values or len(values)>100000:
@@ -18,16 +24,23 @@ def calculate(operation, values):
     try:
         if any(not isinstance(v,str) or len(v)>100 for v in values):
             raise ValueError()
-        nums=[Decimal(v) for v in values]
-        if any(not n.is_finite() or abs(n.adjusted())>100 for n in nums):
-            raise ValueError()
-        with localcontext() as ctx:
-            ctx.prec=256
-            if operation=="sum": result=sum(nums,Decimal(0))
-            elif len(nums)!=2: raise ValueError()
-            elif operation=="difference": result=nums[0]-nums[1]
-            else: result=nums[0]/nums[1]
-            return {"value":str(result),"precision":256}
+        with localcontext(_CALC_CONTEXT) as ctx:
+            nums=[Decimal(v) for v in values]
+            if any(not n.is_finite() or abs(n.adjusted())>100 for n in nums):
+                raise ValueError()
+            if operation!="sum" and len(nums)!=2:
+                raise ValueError()
+            if operation=="ratio":
+                result=nums[0]/nums[1]
+            else:
+                # Accepted coefficients, scale range and row cap fit exact intermediates.
+                # Reject an unrepresentable final sum rather than silently losing money.
+                ctx.prec=512
+                ctx.traps[Inexact]=True
+                result=sum(nums,Decimal(0)) if operation=="sum" else nums[0]-nums[1]
+                ctx.prec=_PRECISION
+                result=ctx.create_decimal(result)
+            return {"value":str(result),"precision":_PRECISION}
     except (ArithmeticError,ValueError,InvalidOperation) as exc:
         raise GateError("DATA_CALCULATION","invalid numeric input") from exc
 
@@ -63,3 +76,4 @@ class DataAdapter:
                 "source_version":source["version"],"locator":source["locator"],
                 "result":result,"status":"CANDIDATE_UNVERIFIED"}
         return {**output,"output_sha256":sha256_bytes(canonical(output))}
+
