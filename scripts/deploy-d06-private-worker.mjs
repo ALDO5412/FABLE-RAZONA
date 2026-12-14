@@ -6,7 +6,7 @@ const tag='fable-d06-private-test';
 const root='https://api.cloudflare.com/client/v4/accounts/3543787b81dd7a1931a127706f3b1848';
 const worker='/workers/workers/'+name;
 const deployments='/workers/scripts/'+name+'/deployments';
-const token=process.env.D06_WORKER_PROVISION_TOKEN || process.env.CLOUDFLARE_API_TOKEN;
+const token=process.env.D06_WORKER_PROVISION_TOKEN;
 function requireFact(ok,label) { if(!ok) throw Error(label); }
 async function cf(label,path,{body,missing=false}={}) {
  const res=await fetch(root+path,{method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(26000),
@@ -18,6 +18,7 @@ async function cf(label,path,{body,missing=false}={}) {
  try {value=JSON.parse(raw);} catch {throw Error(label+'_HTTP_'+res.status);}
  const codes=(Array.isArray(value.errors)?value.errors:[]).map(x=>x.code).filter(Number.isInteger);
  if(missing && res.status===404 && !codes.includes(7003)) return null;
+ if(!res.ok)console.log(JSON.stringify({step:label,http:res.status,cloudflare_edge:res.headers.has('cf-ray'),auth_errors:codes}));
  requireFact(res.ok&&value.success===true&&value.result!==undefined,label+'_HTTP_'+res.status+'_CODE_'+codes.join('_'));
  return value.result;
 }

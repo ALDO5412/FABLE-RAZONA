@@ -14,10 +14,19 @@ jobs:
     env:
       WRANGLER_SEND_METRICS: "false"
     steps:
+      - name: Require the dedicated TEST deployment secret
+        env:
+          D06_WORKER_PROVISION_TOKEN: ${{ secrets.D06_WORKER_PROVISION_TOKEN }}
+        run: |
+          if [ -z "${D06_WORKER_PROVISION_TOKEN:-}" ]; then
+            echo D06_WORKER_PROVISION_TOKEN_MISSING
+            exit 1
+          fi
+          echo D06_WORKER_PROVISION_TOKEN_PRESENT
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 5
       - name: Verify immutable canonical source
         run: |
           git merge-base --is-ancestor '5754bc6409a04ec62862f305407c4c7faefa277c' HEAD
@@ -32,5 +41,5 @@ jobs:
       - name: Install exact canonical bundle in the private TEST Worker only
         env:
           D06_WORKER_PROVISION_TOKEN: ${{ secrets.D06_WORKER_PROVISION_TOKEN }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
         run: node scripts/deploy-d06-private-worker.mjs
