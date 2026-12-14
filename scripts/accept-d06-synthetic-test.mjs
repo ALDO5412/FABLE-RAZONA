@@ -70,10 +70,10 @@ try{
  if(phaseArg==='write'){
   phase='canonical_authenticated_legal_rejection';
   const nonce=randomUUID();
-  const descriptor={state_id:'TEST-LEGAL-AUTH-'+nonce.toUpperCase(),operation_id:'TEST-OP-'+nonce};
+  const descriptor={state_id:'TEST-LEGAL-AUTH-'+nonce.toUpperCase(),operation_id:'TEST-OP-'+nonce.toUpperCase()};
   const payload=JSON.stringify({action:'legal_validate',case_id,...descriptor,expected_revision:0});
   const result=await call('POST',endpoint,'LEGAL_VALIDATE',payload);
-  console.log(JSON.stringify({check:phase,http:result.status,has_canonical_receipt:Boolean(result.body?.receipt),legal_rejection:result.body?.legal_decision?.outcome==='FAIL'}));
+  console.log(JSON.stringify({check:phase,http:result.status,code:new Set(['INVALID_COMMAND','INVALID_LEGAL_COMMAND','INVALID_SCOPE','D06_VERIFICATION_DENIED','ACCESS_DENIED','MEMORY_UNCONFIGURED']).has(result.body?.error)?result.body.error:undefined,has_canonical_receipt:Boolean(result.body?.receipt),legal_rejection:result.body?.legal_decision?.outcome==='FAIL'}));
   const d=result.body.legal_decision,r=result.body.receipt;
   expect(result.status===422&&result.body.ok===false&&d?.outcome==='FAIL'
    &&d.request_sha256===result.request_sha256&&d.envelope_sha256===digest(envelope)
@@ -87,7 +87,7 @@ try{
   const proof=JSON.parse(await readFile(proofPath,'utf8'));
   expect(Object.keys(proof).sort().join(',')==='decision_sha256,operation_id,receipt_sha256,state_id,write_request_sha256'
     &&/^TEST-LEGAL-AUTH-[0-9A-F-]{36}$/.test(proof.state_id)
-    &&/^TEST-OP-[0-9a-f-]{36}$/.test(proof.operation_id)
+    &&/^TEST-OP-[0-9A-F-]{36}$/.test(proof.operation_id)
     &&['decision_sha256','receipt_sha256','write_request_sha256'].every(k=>/^[a-f0-9]{64}$/.test(proof[k])));
   const uri=new URL(endpoint);
   uri.searchParams.set('case_id',case_id);
