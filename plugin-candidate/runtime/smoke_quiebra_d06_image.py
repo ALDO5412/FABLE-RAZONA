@@ -10,8 +10,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from fable_runtime import mediation
-from fable_runtime.core import canonical, sha256_bytes, sign
-from test_quiebra import fixture, CASE
+from fable_runtime.core import canonical, sha256_bytes
+from test_quiebra import fixture, CASE, sign
 
 BASE = "http://127.0.0.1:18788"
 
