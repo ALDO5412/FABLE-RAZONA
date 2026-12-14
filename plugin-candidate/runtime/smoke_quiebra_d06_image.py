@@ -33,7 +33,7 @@ def main():
         try:
             assert send("/healthz")[0] == 200
             break
-        except URLError:
+        except (URLError, ConnectionError):
             time.sleep(0.2)
     else:
         raise AssertionError("D06 host did not become ready")
