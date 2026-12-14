@@ -1,0 +1,38 @@
+name: D06 comprobación sintética real delimitada
+on:
+  push:
+    branches: [test/d06-live-synthetic-chain]
+permissions:
+  contents: read
+jobs:
+  provider:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Comprobar el D06 Python real con un único caso TEST
+        env:
+          PYTHON_VERIFIER_URL: ${{ secrets.PYTHON_VERIFIER_URL }}
+          D06_TRANSPORT_TOKEN: ${{ secrets.D06_TRANSPORT_TOKEN }}
+          D06_SIGNING_KEY: ${{ secrets.D06_SIGNING_KEY }}
+        run: node scripts/probe-d06-private-chain.mjs provider
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Auditar el enlace y sus contratos sin publicar ni usar expedientes
+        env:
+          D06_WORKER_PROVISION_TOKEN: ${{ secrets.D06_WORKER_PROVISION_TOKEN }}
+          AUDIT_TOKEN: ${{ secrets.FABLE_AUDIT_READONLY }}
+        run: node scripts/probe-d06-private-chain.mjs inventory
