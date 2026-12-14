@@ -7,7 +7,7 @@ const sub='TEST-OWNER-SUB';
 const request=(token='synthetic-receipt',body='synthetic:body')=>new Request('https://synthetic.invalid/api/tests/synthetic-memory',{
  method:'POST',headers:token?{'x-fable-verification':token,'content-type':'application/json'}:{},body});
 const binding=fn=>({D06_VERIFIER:{fetch:async req=>fn(await req.json())}});
-const pass=context=>Response.json({status:'PASS',...context});
+const pass=context=>Response.json({status:'PASS',...context,memory_authorization:{case_id:'TEST-D06-2026',permissions:['MEMORY_WRITE'],issued_at:Date.now()/1000-1,expires_at:Date.now()/1000+30}});
 test('D06 rejects missing token before contacting verifier',async()=>{
  let calls=0;const r=await mediate(request(null),binding(()=>{calls++;return pass({});}),sub);
  assert.equal(r.status,403);assert.equal(calls,0);
@@ -33,7 +33,7 @@ test('D06 timeout and stalled response body fail closed',async()=>{
 test('D06 binds principal, nonce, URL, headers and body; preserves downstream body',async()=>{
  for(const changed of [{principal_sub:'other'},{nonce:'replayed'},{request_sha256:'0'.repeat(64)}])
   assert.equal((await mediate(request(),binding(c=>pass({...c,...changed})),sub)).status,403);
- const req=request();assert.equal(await mediate(req,binding(pass),sub),null);assert.equal(await req.text(),'synthetic:body');
+ const req=request();assert.equal((await mediate(req,binding(pass),sub)).memory_authorization.case_id,'TEST-D06-2026');assert.equal(await req.text(),'synthetic:body');
  assert.notEqual(await requestDigest(request()),await requestDigest(request('synthetic-receipt','changed')));
  const altered=request();altered.headers.set('origin','https://other.invalid');
  assert.notEqual(await requestDigest(request()),await requestDigest(altered));
@@ -43,7 +43,7 @@ const signingKey='synthetic-host-signing-key-32-bytes-minimum';
 const canonical=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0)):v);
 function token(context,overrides={}) {
  const now=Date.now()/1000,output={claims:[]};
- const payload={...context,issued_at:now-1,expires_at:now+30,envelope:{case_id:'FABLE-TEST-D06-2026',state_id:'TEST-STATE',action_type:'ANALISIS',release_status:'CANDIDATE',product_hash:'a'.repeat(64),output,output_sha256:createHash('sha256').update(canonical(output)).digest('hex')},...overrides};
+ const payload={...context,issued_at:now-1,expires_at:now+30,memory_authorization:{case_id:'TEST-D06-2026',permissions:['MEMORY_WRITE'],issued_at:now-1,expires_at:now+30},envelope:{case_id:'TEST-D06-2026',state_id:'TEST-STATE',action_type:'ANALISIS',release_status:'CANDIDATE',product_hash:'a'.repeat(64),output,output_sha256:createHash('sha256').update(canonical(output)).digest('hex')},...overrides};
  delete payload.nonce;delete payload.token;
  return JSON.stringify({payload,signature:createHmac('sha256',signingKey).update(canonical(payload)).digest('hex')});
 }
@@ -62,5 +62,5 @@ test('D06 executes existing Python verifier; rejects tampering, stale and expire
  assert.equal(pythonVerify({...context,token:JSON.stringify(signed)}).status,'FAIL');
  assert.equal(pythonVerify({...context,policy_version:'old',token:token(context)}).status,'FAIL');
  const req=request(token(context));
- assert.equal(await mediate(req,binding(c=>Response.json(pythonVerify(c))),sub),null);
+ assert.equal((await mediate(req,binding(c=>Response.json(pythonVerify(c))),sub)).memory_authorization.case_id,'TEST-D06-2026');
 });
