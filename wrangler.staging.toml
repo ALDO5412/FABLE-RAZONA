@@ -35,7 +35,7 @@ service = "fable-razona-d07-storage-staging"
 
 [[services]]
 binding = "MEMORY_V2_CANONICAL_TEST"
-service = "fable-memory-v2-canonical"
+service = "fable-memory-v2-d06-test"
 entrypoint = "StagingMemoryV2"
 
 # D07_CASE_ACL and D07_RECEIPT_KEY must be configured for this Worker only.
