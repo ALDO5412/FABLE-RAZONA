@@ -1,7 +1,7 @@
 name: FABLE QUIEBRA - candidato aislado
 on:
   push:
-    branches: [specialization/fable-quiebra-pr39]
+    branches: [specialization/fable-quiebra-pr39, fix/quiebra-contraste-material-v2]
   pull_request:
     paths:
       - 'plugin-candidate/runtime/fable_runtime/quiebra.py'
