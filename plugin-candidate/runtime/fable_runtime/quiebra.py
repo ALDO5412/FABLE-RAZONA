@@ -27,6 +27,35 @@ OFFICIAL_SOURCES = MappingProxyType({
     "PODER_JUDICIAL": "https://www.pjud.cl/portal-unificado-sentencias",
 })
 
+# Canonical specialization taxonomy; discovery inventory, not validated legal rules.
+LEGAL_TAXONOMY = MappingProxyType({
+    "FQ-01": ("Concursal", ("20.720", "21.563")),
+    "FQ-02": ("Obligaciones y contratos", ("Código Civil",)),
+    "FQ-03": ("Mandatos", ("Código Civil", "19.496")),
+    "FQ-04": ("Consumidor financiero", ("19.496", "20.555", "21.398", "18.010")),
+    "FQ-05": ("Datos personales", ("19.628", "21.719", "20.575", "21.680", "Constitución", "Código del Trabajo")),
+    "FQ-06": ("Cobranza", ("CPC", "21.320", "18.092", "DFL 707")),
+    "FQ-07": ("Prescripción", ("Código Civil", "CPC", "18.092", "Código Tributario")),
+    "FQ-08": ("Responsabilidad bancaria", ("20.009", "21.673", "19.496")),
+    "FQ-09": ("Patrimonio", ("20.720", "Código Civil", "16.271")),
+    "FQ-10": ("Responsabilidad penal y administrativa", ("Código Penal", "21.595", "19.880", "20.285", "Estatuto Administrativo")),
+    "FQ-11": ("Prueba electrónica", ("19.799", "20.886")),
+    "FQ-12": ("Regulación financiera y cooperativa", ("Ley General de Bancos", "Ley General de Cooperativas", "21.000", "21.236", "21.521")),
+})
+
+
+def legal_taxonomy():
+    """Expose discovery metadata without granting source validity or case access."""
+    return {
+        "architecture": ARCHITECTURE,
+        "module": MODULE,
+        "validation_status": "PENDIENTE_VALIDACION",
+        "ready_for_cases": FABLE_QUIEBRA_READY_FOR_CASES,
+        "modules": {key: {"title": title, "inventory": laws}
+                    for key, (title, laws) in LEGAL_TAXONOMY.items()},
+    }
+
+
 @dataclass(frozen=True)
 class Module:
     name: str
