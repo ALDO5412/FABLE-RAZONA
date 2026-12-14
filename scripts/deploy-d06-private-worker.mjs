@@ -65,6 +65,7 @@ async function deploy(){
  }else{
    const created=await cf('UPLOAD_CANONICAL',worker+'/versions',{body:{
      main_module:module, compatibility_date:'2026-10-01',
+     exports:{default:{type:'worker',state:'created'},StagingMemoryV2:{type:'worker',state:'created'}},
      annotations:{'workers/message':marker,'workers/tag':'d06-test-dark'},
      bindings:[
        {name:'MEMORY_V2_TEST_ONLY',type:'plain_text',text:'true'},
