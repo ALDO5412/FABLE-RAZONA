@@ -1,5 +1,5 @@
 import {createRemoteJWKSet,jwtVerify,type JWTVerifyGetKey} from 'jose';
-import {accessPrincipal,machineMayAccess,type AccessPrincipal} from './access-principal.mjs';
+import {accessPrincipal,type AccessPrincipal} from './access-principal.mjs';
 import {observeEmbedding,type EmbeddingEnv} from './embeddings.js';
 import {mediate,type LegalDecision} from './mediation.js';
 import {load,loadRevision,recoverContext,searchSemantic,authorizeEmbedding,save,saveProviderEmbedding,persistLegalDecision,MemoryFault,type Env as StoreEnv,type SaveCommand} from './service.js';
@@ -95,7 +95,8 @@ export default {
   if(path!=='/v2/memory')return json({ok:false,error:'NOT_FOUND'},404);
   const principal=await authenticate(request,env);
   if(!principal)return json({ok:false,error:'UNAUTHORIZED'},401);
-  if(principal.kind==='machine'&&!(await machineMayAccess(request)))return json({ok:false,error:'TEST_SCOPE_REQUIRED'},403);
+  // Service identities enter only through the named internal staging binding.
+  if(principal.kind!=='human')return json({ok:false,error:'HUMAN_ENTRYPOINT_REQUIRED'},403);
   return authorizedRequest(request,env,principal);
  }
 };
