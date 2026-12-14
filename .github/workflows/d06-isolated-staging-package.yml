@@ -1,0 +1,26 @@
+name: Empaquetado aislado D06 STAGING
+on:
+  push:
+    branches: [test/d06-staging-rollout-candidate]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CI: "true"
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run check
+      - run: npm exec -- tsc --noEmit false --outDir .test-build
+      - run: node --test tests/d06-staging-gateway.test.mjs
+      - run: npm exec -- wrangler deploy --dry-run --config wrangler.staging.toml --outdir .staging-dry-run
+      - run: find .staging-dry-run -type f -name '*.js' -exec sha256sum '{}' + | sort

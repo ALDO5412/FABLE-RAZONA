@@ -5,6 +5,8 @@ compatibility_date = "2026-10-01"
 keep_vars = true
 
 [vars]
+# Keep closed until the named target, policy and TEST-only prerequisites are independently verified.
+D06_STAGING_GATEWAY_ENABLED = "false"
 D07_STORAGE_KIND = "GOOGLE_DRIVE"
 D07_DRIVE_POLICY = "TEST_DRIVE_DOCS_V1"
 GOOGLE_OAUTH_ORIGIN = "https://fable-razona-staging.aldofloresp.workers.dev"
@@ -30,6 +32,11 @@ service = "fable-razona-d06-staging"
 [[services]]
 binding = "D07_STORAGE"
 service = "fable-razona-d07-storage-staging"
+
+[[services]]
+binding = "MEMORY_V2_CANONICAL_TEST"
+service = "fable-memory-v2-canonical"
+entrypoint = "StagingMemoryV2"
 
 # D07_CASE_ACL and D07_RECEIPT_KEY must be configured for this Worker only.
 # Missing configuration keeps the adapter fail-closed. Never add test signing keys here.
