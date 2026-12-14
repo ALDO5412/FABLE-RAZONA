@@ -20,7 +20,8 @@ jobs:
         shell: bash
         run: |
           python3 - <<'PY'
-          import json, os, re, urllib.request, urllib.error
+          import json, os, re, urllib.request, urllib.error, urllib.parse
+          from datetime import datetime, timezone
 
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self, *args, **kwargs): return None
@@ -54,10 +55,50 @@ jobs:
               report("canonical_origin_configured", lambda: bool(os.environ.get("ORIGIN"))),
           ]
 
+          token_name = "FABLE-D06-STAGING-CI"
+          token_entries = []
+          def token_inventory():
+              rows = get("/access/service_tokens?" + urllib.parse.urlencode({"name":token_name, "page":1, "per_page":50}))
+              if not isinstance(rows, list): raise ValueError("bad_token_inventory")
+              token_entries.extend(t for t in rows if t.get("name") == token_name)
+              return len(token_entries) == 1
+
           def token_matches():
-              tokens = get("/access/service_tokens")
-              return any(t.get("name") == "FABLE-D06-STAGING-CI" and t.get("client_id") == key
-                         for t in tokens)
+              return len(token_entries) == 1 and token_entries[0].get("client_id") == key
+
+          def token_active():
+              if len(token_entries) != 1: return False
+              tok = token_entries[0]
+              expiry = datetime.fromisoformat(tok["expires_at"].replace("Z", "+00:00"))
+              return tok.get("enabled", True) is True and expiry > datetime.now(timezone.utc)
+
+          def policy_inventory():
+              apps = get("/access/apps?per_page=100")
+              name = "fable-memory-v2-canonical - Cloudflare Workers"
+              found = [a for a in apps if a.get("name") == name]
+              if len(found) != 1:
+                  print("canonical_access_application=NOT_CONFIRMED")
+                  return False
+              print("canonical_access_application=CONFIRMED")
+              app = found[0]
+              destinations = [app.get("domain"), *(app.get("self_hosted_domains") or []),
+                              *((x.get("uri") if isinstance(x, dict) else None)
+                                for x in (app.get("destinations") or []))]
+              print("canonical_access_destination_present=" +
+                    ("CONFIRMED" if any(isinstance(x, str) and x.strip() for x in destinations) else "NOT_CONFIRMED"))
+              app_id = app.get("id", "")
+              if not re.fullmatch(r"[0-9a-fA-F-]{36}", app_id): raise ValueError("bad_app_id")
+              policies = get("/access/apps/" + app_id + "/policies?per_page=100")
+              if len(token_entries) != 1: return False
+              token_id = token_entries[0].get("id")
+              if not token_id: return False
+              # Require a dedicated, exact-token Service Auth include.
+              for p in policies:
+                  if p.get("decision") != "non_identity": continue
+                  include = p.get("include") or []
+                  if include == [{"service_token":{"token_id":token_id}}]:
+                      return True
+              return False
 
           def canonical_bindings():
               meta = get("/workers/scripts/fable-memory-v2-canonical/settings")
@@ -66,7 +107,10 @@ jobs:
                       and b["D06_VERIFIER"].get("service") == "fable-razona-d06-staging"
                       and b.get("D06_BRIDGE_TOKEN",{}).get("type") == "secret_text")
 
-          checks += [report("named_access_service_token_matches_client_id", token_matches),
+          checks += [report("named_access_service_token_exists", token_inventory),
+                     report("named_access_service_token_matches_client_id", token_matches),
+                     report("named_access_service_token_active", token_active),
+                     report("canonical_access_exact_token_service_policy", policy_inventory),
                      report("canonical_bridge_bindings", canonical_bindings)]
           print("Read-only preflight; no Access client secret transmitted and no D06 verification attempted.")
           if not all(checks): raise SystemExit(1)
