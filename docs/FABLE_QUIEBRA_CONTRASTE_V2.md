@@ -16,3 +16,24 @@ Este control integra el Guard canónico y el contrato de revisión independiente
 3. Pruebas de contrato: omisión de eje obligatorio, cambio superficial, falta de evidencia, estado condicional, revisión D06 parcial o afirmación genérica. Las pruebas usan datos sintéticos y un callback de ensayo; no acreditan D06 remoto ni resultados jurídicos en casos reales.
 
 Mantener `FABLE_QUIEBRA_READY_FOR_CASES=false`. No fusionar PR39 ni modificar producción.
+
+## Ampliación normativa ordenada el 14-12-2026
+
+Taxonomía funcional (no sustituye identificadores de rutas existentes):
+
+| Código | Especialidad | Inventario preliminar |
+|---|---|---|
+| FQ-01 | Concursal | Leyes 20.720, 21.563 |
+| FQ-02 | Obligaciones y contratos | Código Civil |
+| FQ-03 | Mandatos y revocaciones | Código Civil, Ley 19.496 art. 17 I |
+| FQ-04 | Consumidor financiero | Leyes 19.496, 20.555, 21.398, 18.010 |
+| FQ-05 | Datos personales | Leyes 19.628, 21.719, 20.575, 21.680; Constitución; Código del Trabajo |
+| FQ-06 | Cobranza | CPC, leyes 21.320, 18.092; DFL 707 |
+| FQ-07 | Prescripción | Código Civil, CPC, Ley 18.092, Código Tributario |
+| FQ-08 | Responsabilidad bancaria | Leyes 20.009, 21.673, 19.496 |
+| FQ-09 | Patrimonio y revocatorias | Ley 20.720, Código Civil, Ley 16.271 |
+| FQ-10 | Responsabilidad penal y administrativa | Código Penal, Leyes 21.595, 19.880, 20.285, Estatuto Administrativo |
+| FQ-11 | Prueba electrónica | Leyes 19.799, 20.886 |
+| FQ-12 | Regulación financiera y cooperativa | Ley General de Bancos, Ley General de Cooperativas, leyes 21.000, 21.236, 21.521 |
+
+Estado del inventario: PENDIENTE_VALIDACION. Cada disposición requiere texto primario, versión temporal, localizador, excepciones y contraste D06; la enumeración no acredita vigencia ni aplicabilidad. Separar plazo de comunicación comercial de prescripción y extinción; distinguir consentimiento contractual de autenticación y revocación de pago automático de extinción de deuda. Integrar mediante contratos existentes y persistencia canónica; no crear D1 adicional. Requerir pruebas sintéticas de rutas, fuentes, recuperación entre sesiones y D06-01 a D06-07. Mantener bloqueo de casos reales hasta acreditación independiente.
