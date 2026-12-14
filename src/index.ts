@@ -1,8 +1,5 @@
-import { WORKER_VERSION } from "./version.js";
+import {permits} from "./d06-authorization.js";
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { PROJECT_MEMORY, memoryStatus } from "./project-memory.js";
-import { handleGoogleDrive } from "./google-drive.js";
-import { d1Diagnostics } from "./d1-diagnostics.js";
 import { syntheticMemory } from "./synthetic-memory.js";
 import { mediate, type MediationEnv } from "./d06-mediation.js";
 
@@ -61,37 +58,19 @@ export default {
     if (url.pathname === "/healthz" && request.method === "GET") return json({ok:true});
     const principal=await authorizePrincipal(request,env);
     if (!principal) return json({ok:false,error:"UNAUTHORIZED"},401);
-    const mediationFailure = await mediate(request,env,principal.sub);
-    if (mediationFailure) return mediationFailure;
-    if (url.pathname.startsWith("/oauth/google/") || url.pathname === "/api/drive" || url.pathname.startsWith("/api/drive/")) {
-      return handleGoogleDrive(request, env, principal.sub);
-    }
+    const authorization = await mediate(request,env,principal.sub);
+    if (authorization instanceof Response) return authorization;
+    // No case grant authorizes unrelated administrative or documentary operations.
+    if (url.pathname !== "/api/tests/synthetic-memory") return json({ok:false,error:"OPERATION_SCOPE_NOT_CONFIGURED"},403);
+    let caseId:unknown;
+    if(request.method==="GET")caseId=url.searchParams.get("case_id");
+    else if(request.method==="POST"){
+      try {caseId=(await request.clone().json() as {case_id?:unknown}).case_id;}catch{return json({ok:false,error:"INVALID_JSON"},400);}
+    }else return json({ok:false,error:"METHOD_NOT_ALLOWED"},405);
+    if(!permits(authorization,caseId,request.method==="GET"?"MEMORY_READ":"MEMORY_WRITE"))
+      return json({ok:false,error:"D06_SCOPE_DENIED"},403);
     if (url.pathname === "/api/tests/synthetic-memory") {
       return syntheticMemory(request, env, principal.sub);
-    }
-    if (url.pathname === "/api/diagnostics/d1" && request.method === "GET") {
-      const diagnosis = await d1Diagnostics(env);
-      return json(diagnosis, diagnosis.ok ? 200 : 503);
-    }
-    if (url.pathname === "/api/health" && request.method === "GET") {
-      return json({service:"FABLE RAZONA",version:WORKER_VERSION,status:"staging",readyForCases:false,memory:memoryStatus()});
-    }
-    if (url.pathname === "/") {
-      return new Response("FABLE RAZONA — preparación técnica. Acceso a expedientes deshabilitado.", {
-        headers: {"content-type":"text/plain; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}
-      });
-    }
-    if (url.pathname === "/api/memory" && request.method === "GET") {
-      return json({ok:true,status:memoryStatus(),project:PROJECT_MEMORY});
-    }
-    if (url.pathname === "/api/memory") {
-      return json({ok:false,error:"READ_ONLY",notice:"Solo configuración del proyecto; no admite datos de expedientes."},405);
-    }
-    if (url.pathname === "/api/cases" && request.method === "GET") {
-      return json({ok:true,cases:[],notice:"Sin expedientes incorporados. Memoria de expedientes deshabilitada; D1 reservado para pruebas sintéticas."});
-    }
-    if (url.pathname === "/api/analyze" && request.method === "POST") {
-      return json({ok:false,error:"NOT_ENABLED",notice:"Requiere almacenamiento seguro, trazabilidad y autorización explícita."},503);
     }
     return json({ok:false,error:"NOT_FOUND"},404);
   }
