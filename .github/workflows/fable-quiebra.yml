@@ -19,14 +19,34 @@ jobs:
         working-directory: plugin-candidate/runtime
     steps:
       - uses: actions/checkout@v4
-      - name: Ejecutar las 501 pruebas especializadas
+      - name: Ejecutar pruebas especializadas y verificar cobertura
         shell: bash
         run: |
           set -o pipefail
           python3 -V | tee quiebra-environment.log
           git rev-parse HEAD | tee -a quiebra-environment.log
           python3 -m unittest -v test_quiebra 2>&1 | tee quiebra-tests.log
-          grep -Eq '^Ran 501 tests? in ' quiebra-tests.log
+          python3 - <<'PY'
+          import re
+          import unittest
+          from pathlib import Path
+          import test_quiebra as t
+          from fable_runtime.quiebra import MODULES
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit(message)
+          require(len(MODULES) >= 31 and len(t.VECTORS) >= 22, "Coverage baseline reduced")
+          expected = {f"test_{m}_{v}" for m in MODULES for v in t.VECTORS}
+          require(len(expected) == len(MODULES) * len(t.VECTORS), "Duplicate test vectors")
+          log = Path("quiebra-tests.log").read_text()
+          passed = set(re.findall(r"^(test_\w+) \(test_quiebra\.ModuleTests\.\w+\) \.\.\. ok$", log, re.M))
+          require(expected <= passed, "Missing successful vectors: " + str(sorted(expected - passed)))
+          count = unittest.defaultTestLoader.loadTestsFromModule(t).countTestCases()
+          match = re.search(r"^Ran (\d+) tests? in ", log, re.M)
+          require(match is not None and int(match[1]) == count and count >= 699, "Test count mismatch or baseline reduced")
+          require(re.search(r"^OK$", log, re.M) is not None, "Suite not fully successful")
+          print(f"Coverage verified: {len(MODULES)} routes, {len(expected)} vectors, {count} tests")
+          PY
       - name: Ejecutar regresiones jurídicas existentes y registrar hashes
         if: always()
         shell: bash
