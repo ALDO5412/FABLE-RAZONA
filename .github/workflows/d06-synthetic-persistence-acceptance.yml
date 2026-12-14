@@ -1,0 +1,37 @@
+name: D06 y D1 aceptación sintética remota
+on:
+  push:
+    branches: [test/d06-synthetic-persistence-acceptance]
+permissions:
+  contents: read
+concurrency:
+  group: fable-d06-staging-bindings-rollout
+  cancel-in-progress: false
+jobs:
+  actual-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Activar solo TEST, guardar y recuperar en otro proceso
+        env:
+          D06_WORKER_PROVISION_TOKEN: ${{ secrets.D06_WORKER_PROVISION_TOKEN }}
+          AUDIT_TOKEN: ${{ secrets.FABLE_AUDIT_READONLY }}
+          STAGING_CLIENT_ID: ${{ secrets.D06_STAGING_ACCESS_CLIENT_ID }}
+          STAGING_CLIENT_SECRET: ${{ secrets.D06_STAGING_ACCESS_CLIENT_SECRET }}
+          SIGNING_KEY: ${{ secrets.D06_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          p="$(mktemp -d)"
+          export TEST_ROLLOUT="$p/rollout.json"
+          export D06_SESSION_PROOF="$p/receipt.json"
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then node scripts/activate-d06-synthetic-test.mjs rollback; fi; rm -rf "$p"' EXIT
+          node scripts/activate-d06-synthetic-test.mjs activate
+          D06_SESSION_PHASE=write node scripts/accept-d06-synthetic-test.mjs
+          D06_SESSION_PHASE=read node scripts/accept-d06-synthetic-test.mjs
