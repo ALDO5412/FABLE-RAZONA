@@ -32,8 +32,15 @@ try{
  const access={'CF-Access-Client-Id':env.STAGING_CLIENT_ID,'CF-Access-Client-Secret':env.STAGING_CLIENT_SECRET};
  const endpoint=origin.origin+'/v2/memory';
  phase='scope_denied';
- const outside=await fetchJson(endpoint+'?case_id=TEST-D06-CROSS-CASE',{headers:access},8192);
- console.log(JSON.stringify({check:phase,http:outside.status,expected:outside.body?.error==='TEST_SCOPE_REQUIRED'}));
+ let outside;
+ const allowedErrors=new Set(['UNAUTHORIZED','MACHINE_ONLY','NOT_FOUND','STAGING_BINDING_REQUIRED','STAGING_BINDING_UNAVAILABLE','TEST_SCOPE_REQUIRED']);
+ for(let i=0;i<5;i++){
+  outside=await fetchJson(endpoint+'?case_id=TEST-D06-CROSS-CASE',{headers:access},8192);
+  const code=outside.body?.error;
+  console.log(JSON.stringify({check:phase,attempt:i+1,http:outside.status,reason:allowedErrors.has(code)?code:'OTHER',expected:code==='TEST_SCOPE_REQUIRED'}));
+  if(outside.status!==401||code!=='UNAUTHORIZED')break;
+  if(i<4)await new Promise(r=>setTimeout(r,2400));
+ }
  expect(outside.status===403&&outside.body.error==='TEST_SCOPE_REQUIRED');
  phase='d06_grant_required';
  const noGrant=await fetchJson(endpoint+'?case_id='+STAGING_D06_CASE,{headers:access},8192);
