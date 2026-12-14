@@ -1,8 +1,9 @@
+import {verifiedAuthorization,type Authorization} from "./d06-authorization.js";
 import {requestDigest,D06_POLICY_VERSION,D06_POLICY_SHA256,D06_VERIFIER_VERSION} from "./d06-context.mjs";
 export {requestDigest,D06_POLICY_VERSION,D06_POLICY_SHA256,D06_VERIFIER_VERSION};
 export const D06_TIMEOUT_MS=2000;
 export interface MediationEnv { D06_VERIFIER?: Pick<Fetcher,"fetch">; D06_BRIDGE_TOKEN?:string }
-export async function mediate(request: Request, env: MediationEnv, principalSub: string): Promise<Response | null> {
+export async function mediate(request: Request, env: MediationEnv, principalSub: string): Promise<Response | Authorization> {
   const deny = () => Response.json({ok:false,error:"D06_VERIFICATION_DENIED"}, {status:403,headers:{"cache-control":"no-store"}});
   const token = request.headers.get("x-fable-verification");
   if (!token || token.length > 262144 || !env.D06_VERIFIER) return deny();
@@ -25,10 +26,10 @@ export async function mediate(request: Request, env: MediationEnv, principalSub:
         if(size>8192){await reader.cancel();return false;} text+=decoder.decode(p.value,{stream:true}); }
       text+=decoder.decode();
       const result = JSON.parse(text);
-      return result?.status === "PASS" && Object.entries(context).every(([key,value]) => result[key] === value);
+      return Object.entries(context).every(([key,value]) => result[key] === value) ? verifiedAuthorization(result) : null;
     };
     const timeout = new Promise<false>(resolve => { timer=setTimeout(() => {controller.abort();resolve(false);},D06_TIMEOUT_MS); });
-    return await Promise.race([check(),timeout]) ? null : deny();
+    return (await Promise.race([check(),timeout])) || deny();
   } catch { return deny(); }
   finally { clearTimeout(timer); }
 }
