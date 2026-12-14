@@ -5,8 +5,8 @@ const acct='3543787b81dd7a1931a127706f3b1848',db='8a709ce2-4f73-4b8f-a7d9-92979b
 const appID='7e8bcd26-928b-49fd-bec1-20cc23238b72',tokenID='32791ef1-f2a3-4e84-8ea0-503b2f0e4632';
 const origin='https://fable-razona-staging.aldofloresp.workers.dev',team='odd-hat-efa1.cloudflareaccess.com';
 const w=n=>'/workers/workers/'+n,d=n=>'/workers/scripts/'+n+'/deployments';
-const before={[W]:'1aa762b0-3f81-4c2d-a31a-ad3e39fb59ce',[S]:'2e73fbe9-9807-444c-8f84-a01681ed0152'};
-const hashes={[W]:'9f9a50489a7fd258e540c6d92bfd97ba447618d1e67de81feb3960a99b6f72d9',[S]:'e07cb4642ec88c1b0d2898a22256ebdc1adf5ee42297586ff8da725ebaeca14d'};
+const before={[W]:'1aa762b0-3f81-4c2d-a31a-ad3e39fb59ce',[S]:'f9258c62-405c-4d95-b757-abbd2fce8606'};
+const hashes={[W]:'9f9a50489a7fd258e540c6d92bfd97ba447618d1e67de81feb3960a99b6f72d9',[S]:'bc16291304fe8e26ee03974f01105588bf4709a8a68f47619ea60875b397be36'};
 const isUUID=x=>/^[a-f0-9-]{36}$/.test(x||'');
 const must=(x,label)=>{if(!x)throw Error(label);};
 const hash=b=>createHash('sha256').update(b).digest('hex');
