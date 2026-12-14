@@ -1,0 +1,28 @@
+name: D06 despliegue del frontal STAGING cerrado
+on:
+  push:
+    branches: [test/d06-live-staging-gateway]
+permissions:
+  contents: read
+concurrency:
+  group: fable-d06-staging-bindings-rollout
+  cancel-in-progress: false
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm exec -- wrangler deploy --dry-run --config wrangler.staging.toml --outdir .staging-closed
+      - name: Instalar solo el frontal STAGING preservando recursos y acceso humano
+        env:
+          D06_WORKER_PROVISION_TOKEN: ${{ secrets.D06_WORKER_PROVISION_TOKEN }}
+        run: node scripts/deploy-d06-staging-closed.mjs
