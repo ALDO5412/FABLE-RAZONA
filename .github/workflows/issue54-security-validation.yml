@@ -1,5 +1,6 @@
 name: Issue 54 security validation
 on:
+  workflow_dispatch:
   push:
     branches: [fix/issue54-security-validation]
 permissions:
