@@ -22,10 +22,11 @@ export async function forwardStagingMemory(request:Request,env:StagingGatewayEnv
  const filtered=new Headers(request.headers);
  // A Cloudflare-signed assertion is forwarded; the Access credentials are not.
  filtered.delete('cf-access-client-id');filtered.delete('cf-access-client-secret');
- filtered.delete('cf-authorization');filtered.delete('cookie');
- // Do not change headers outside the existing signed D06 context. A cookie
- // request would otherwise alter that context: return a denial instead.
- if(request.headers.has('cookie')||request.headers.has('authorization'))return deny(401,'MACHINE_ONLY');
+ filtered.delete('cf-authorization');
+ // Edge authentication may attach a Cookie and Authorization header. Neither belongs
+ // to the staged proof: only the signed Access assertion can authenticate at the
+ // named entrypoint, and the issuer signs the cookie-free application request.
+ filtered.delete('cookie');filtered.delete('authorization');
  try { return await env.MEMORY_V2_CANONICAL_TEST.fetch(new Request(request,{headers:filtered})); }
  catch { return deny(503,'STAGING_BINDING_UNAVAILABLE'); }
 }

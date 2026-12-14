@@ -21,6 +21,8 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm exec -- tsc --noEmit false --outDir .test-build
+      - run: node --test tests/d06-staging-gateway.test.mjs
       - run: npm exec -- wrangler deploy --dry-run --config wrangler.staging.toml --outdir .staging-closed
       - name: Instalar solo el frontal STAGING preservando recursos y acceso humano
         env:

@@ -23,7 +23,7 @@ async function dependencies(){
 async function main(){
  chk(E.GITHUB_REPOSITORY==='ALDO5412/FABLE-RAZONA'&&E.GITHUB_REF==='refs/heads/test/d06-live-staging-gateway'&&E.GITHUB_EVENT_NAME==='push'&&E.D06_WORKER_PROVISION_TOKEN,'INVALID_SCOPE');
  await dependencies();
- const base=await active();const info=await api('CURRENT_CONFIG',w+'/versions/'+base);
+ const base=await active();chk(base==='2e73fbe9-9807-444c-8f84-a01681ed0152','STAGING_BASELINE_CHANGED');const info=await api('CURRENT_CONFIG',w+'/versions/'+base);
  const src=await readFile('.staging-closed/d07-worker.js');const digest=hash(src);
  chk(src.includes('STAGING_BINDING_REQUIRED')&&src.includes('/api/d07/memory'),'FRONTAL_BUNDLE_INCOMPLETE');
  const b=info.bindings;
@@ -31,14 +31,14 @@ async function main(){
  pick(b,'D06_VERIFIER','service')?.service==='fable-razona-d06-staging'&&pick(b,'D07_STORAGE','service')?.service==='fable-razona-d07-storage-staging'&&
  (pick(b,'FABLE_DB','d1')?.database_id??pick(b,'FABLE_DB','d1')?.id)==='879cea9f-e821-4128-a248-e40ca24512e6','UNEXPECTED_STAGING_BINDINGS');
  const flag='D06_STAGING_GATEWAY_ENABLED';
- chk(!b.some(x=>x.name===flag),'STAGING_FLAG_ALREADY_DEFINED');
+ chk(pick(b,flag,'plain_text')?.text==='false','STAGING_NOT_CLOSED');
  const nw=await api('UPLOAD_STAGING_CLOSED',w+'/versions',{main_module:'d07-worker.js',compatibility_date:info.compatibility_date,
   compatibility_flags:info.compatibility_flags??[],annotations:{'workers/message':'FABLE STAGING D07 + D06 con puerta cerrada '+digest},
-  bindings:[...b.map(x=>({name:x.name,type:'inherit',version_id:base})),{name:flag,type:'plain_text',text:'false'}],
+  bindings:b.map(x=>({name:x.name,type:'inherit',version_id:base})),
   modules:[{name:'d07-worker.js',content_type:'application/javascript+module',content_base64:src.toString('base64')}]});
  const next=await api('VERIFY_STAGING_CLOSED',w+'/versions/'+nw.id+'?include=modules');
  const code=next.modules?.find(m=>m.name==='d07-worker.js')?.content_base64;
- chk(code&&hash(Buffer.from(code,'base64'))===digest&&next.bindings.length===b.length+1&&
+ chk(code&&hash(Buffer.from(code,'base64'))===digest&&next.bindings.length===b.length&&
    b.every(x=>pick(next.bindings,x.name,x.type))&&pick(next.bindings,flag,'plain_text')?.text==='false','STAGING_READBACK_DIFFERS');
  chk(await active()===base,'STAGING_CHANGED_CONCURRENTLY');
  await api('DEPLOY_ONLY_CLOSED_STAGING',d,{strategy:'percentage',versions:[{version_id:nw.id,percentage:100}]});

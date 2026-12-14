@@ -11,10 +11,10 @@ test('staging gateway is disabled by default and preserves the previous health r
 });
 test('named private binding receives the signed assertion, not credentials',async()=>{
  let calls=0;
- const env={D06_STAGING_GATEWAY_ENABLED:'true',MEMORY_V2_CANONICAL_TEST:{fetch(req){calls++;assert.equal(req.headers.get('cf-access-jwt-assertion'),'fixture');assert.equal(req.headers.has('cf-access-client-id'),false);assert.equal(req.headers.has('cf-access-client-secret'),false);return new Response(null,{status:204});}}};
+ const env={D06_STAGING_GATEWAY_ENABLED:'true',MEMORY_V2_CANONICAL_TEST:{fetch(req){calls++;assert.equal(req.headers.get('cf-access-jwt-assertion'),'fixture');assert.equal(req.headers.has('cf-access-client-id'),false);assert.equal(req.headers.has('cf-access-client-secret'),false);assert.equal(req.headers.has('cookie'),false);assert.equal(req.headers.has('authorization'),false);return new Response(null,{status:204});}}};
  const r=await worker.fetch(new Request(origin+'/v2/memory',{headers:{'cf-access-jwt-assertion':'fixture','cf-access-client-id':'fixture-only','cf-access-client-secret':'fixture-only'}}),env);
  assert.equal(r.status,204);
- assert.equal((await worker.fetch(new Request(origin+'/v2/memory',{headers:{'cf-access-jwt-assertion':'fixture',cookie:'fixture-only'}}),env)).status,401);
+ assert.equal((await worker.fetch(new Request(origin+'/v2/memory',{headers:{'cf-access-jwt-assertion':'fixture',cookie:'fixture-only',authorization:'fixture-only'}}),env)).status,204);
  assert.equal((await worker.fetch(new Request('https://different.test/v2/memory',{headers:{'cf-access-jwt-assertion':'fixture'}}),env)).status,401);
- assert.equal(calls,1);
+ assert.equal(calls,2);
 });
