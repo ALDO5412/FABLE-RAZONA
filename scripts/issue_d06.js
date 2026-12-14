@@ -3,13 +3,17 @@ import {createHmac} from "node:crypto";
 import {pathToFileURL} from "node:url";
 import {requestDigest,D06_POLICY_VERSION,D06_POLICY_SHA256,D06_VERIFIER_VERSION} from "../src/d06-context.mjs";
 export const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==="object"&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort(([a],[b])=>a<b?-1:a>b?1:0)):x);
-export async function issueD06(request,{principalSub,envelope,signingKey,now=Math.floor(Date.now()/1000),ttl=30}) {
+export async function issueD06(request,{principalSub,envelope,signingKey,permissions,now=Math.floor(Date.now()/1000),ttl=30}) {
  if(typeof signingKey!=="string" || Buffer.byteLength(signingKey)<32 || !principalSub ||
     !envelope || !Number.isInteger(now) || !Number.isInteger(ttl) || ttl<1 || ttl>60)
   throw Error("INVALID_ISSUER_INPUT");
+ const allowed=new Set(["MEMORY_READ","MEMORY_WRITE","MEMORY_HISTORY","MEMORY_SEARCH","MEMORY_INFERENCE","LEGAL_VALIDATE"]);
+ if(!/^TEST-[A-Z0-9_-]{4,60}$/.test(envelope.case_id||"") || !Array.isArray(permissions) || !permissions.length || permissions.some(p=>!allowed.has(p)) || new Set(permissions).size!==permissions.length || (permissions.includes("LEGAL_VALIDATE")&&permissions.length!==1))
+  throw Error("INVALID_MEMORY_AUTHORIZATION");
+ const memory_authorization={case_id:envelope.case_id,permissions:[...permissions],issued_at:now,expires_at:now+ttl};
  const payload={request_sha256:await requestDigest(request),principal_sub:principalSub,
   policy_version:D06_POLICY_VERSION,policy_sha256:D06_POLICY_SHA256,verifier_version:D06_VERIFIER_VERSION,
-  issued_at:now,expires_at:now+ttl,envelope};
+  issued_at:now,expires_at:now+ttl,envelope,memory_authorization};
  return {payload,signature:createHmac("sha256",signingKey).update(canonical(payload)).digest("hex")};
 }
 export async function main(){
@@ -20,7 +24,7 @@ export async function main(){
  const request=new Request(url,{method:input.method||"GET",headers:input.headers,body});
  // This tool signs a reviewed envelope; it never fabricates one or authenticates
  // an arbitrary caller. FableGuard still executes on the private Python host.
- const token=await issueD06(request,{principalSub:input.principal_sub,envelope:input.envelope,signingKey:process.env.D06_SIGNING_KEY});
+ const token=await issueD06(request,{principalSub:input.principal_sub,envelope:input.envelope,permissions:input.permissions,signingKey:process.env.D06_SIGNING_KEY});
  process.stdout.write(JSON.stringify(token));
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(()=>{console.error("D06 issuance failed; no token issued");process.exitCode=1;});
