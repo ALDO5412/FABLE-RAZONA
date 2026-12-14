@@ -1,0 +1,31 @@
+name: D06 Render - identidad exacta de fuente
+on:
+  push:
+    branches: [test/d06-render-source-parity]
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verificar fuente, base y alcance sin desplegar
+        shell: bash
+        env:
+          VERIFIED: 0c99e0da28fa00e2d50cd09abde2accf254d308c
+          LIVE_BASE: 0439a7c8ee7fd7fe0f1b5599f0baaa8a8f9d8433
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$LIVE_BASE"
+          runtime=plugin-candidate/runtime/fable_runtime
+          policy=plugin-candidate/runtime/policy.json
+          dockerfile=d06-bridge-worker/Dockerfile.python
+          gate=.github/workflows/d06-render-source-parity.yml
+          git diff --exit-code "$VERIFIED" HEAD -- "$runtime/" "$policy" "$dockerfile"
+          git diff --exit-code "$LIVE_BASE" HEAD -- . ":(exclude)$runtime/**" ":(exclude)$policy" ":(exclude)$dockerfile" ":(exclude)$gate"
+          echo "PYTHON_SOURCE_PARITY=PASS WORKER_OR_D1_SOURCE_CHANGED=false DEPLOYED=false"
+          git rev-parse HEAD "$VERIFIED"
