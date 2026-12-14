@@ -3,13 +3,14 @@ import {readFile,readdir} from 'node:fs/promises';
 const source='5754bc6409a04ec62862f305407c4c7faefa277c';
 const name='fable-memory-v2-d06-test';
 const tag='fable-d06-private-test';
-const root='https://api.cloudflare.com/client/v4/accounts/3543787b81dd7a1931a127706f3b1848';
+const base='https://api.cloudflare.com/client/v4';
+const root=base+'/accounts/3543787b81dd7a1931a127706f3b1848';
 const worker='/workers/workers/'+name;
 const deployments='/workers/scripts/'+name+'/deployments';
-const token=process.env.D06_WORKER_PROVISION_TOKEN;
+const token=(process.env.D06_WORKER_PROVISION_TOKEN||'').trim();
 function requireFact(ok,label) { if(!ok) throw Error(label); }
 async function cf(label,path,{body,missing=false}={}) {
- const res=await fetch(root+path,{method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(26000),
+ const res=await fetch((path==='/user/tokens/verify'?base:root)+path,{method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(26000),
    headers:{authorization:'Bearer '+token,accept:'application/json',...(body?{'content-type':'application/json'}:{})},
    body:body&&JSON.stringify(body)});
  const raw=await res.text();
@@ -32,6 +33,12 @@ async function deploy(){
  requireFact(process.env.GITHUB_REPOSITORY==='ALDO5412/FABLE-RAZONA' &&
     process.env.GITHUB_REF==='refs/heads/test/d06-private-worker-authorized' && process.env.GITHUB_EVENT_NAME==='push','UNEXPECTED_EXECUTION_CONTEXT');
  requireFact(token,'CLOUDFLARE_MANAGEMENT_TOKEN_MISSING');
+ requireFact(/^(?:[A-Za-z0-9_-]{40}|cf(?:ut|at)_[A-Za-z0-9_-]{40,64})$/.test(token),'D06_VALUE_NOT_CLOUDFLARE_API_TOKEN_FORMAT');
+ let tokenStatus;
+ if(token.startsWith('cfat_')) tokenStatus=await cf('VERIFY_ACCOUNT_TOKEN','/tokens/verify');
+ else tokenStatus=await cf('VERIFY_USER_TOKEN','/user/tokens/verify');
+ requireFact(tokenStatus?.status==='active','CLOUDFLARE_TOKEN_NOT_ACTIVE');
+ console.log('CLOUDFLARE_TOKEN_VERIFIED_ACTIVE');
  const files=(await readdir('.d06-private-bundle')).filter(n=>/\.(?:js|mjs|wasm)$/.test(n));
  requireFact(files.length===1 && files[0]==='canonical-entrypoint.js','UNEXPECTED_BUILD_OUTPUT');
  const module=files[0], bytes=await readFile('.d06-private-bundle/'+module);
