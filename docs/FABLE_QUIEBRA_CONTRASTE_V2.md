@@ -45,3 +45,14 @@ Ley 19.628 / reforma 21.719: la consulta BCN devuelve versiones temporales incom
 ### Resolución del conflicto temporal — 14-12-2026
 
 BCN, texto consolidado de Ley 21.719, artículo primero transitorio: Ley 21.855, artículo único N° 2, D.O. 23.11.2026, posterga las modificaciones de los artículos permanentes primero, segundo y tercero al 15.10.2027. Fuente: https://www.bcn.cl/leychile/navegar?i=1209272 . Versión anterior con fecha 01.12.2026 queda superada para este punto. Fuente complementaria: https://www.bcn.cl/leychile/Navegar?idNorma=141599&idParte=8642702&idVersion= . Estado: CONTRASTE_BCN_RESUELTO; cotejo directo Diario Oficial y revisión independiente pendientes. No generalizar a todas las disposiciones transitorias. Casos de aceptación: corte 14.12.2026 no aplicar anticipadamente las modificaciones; corte 15.10.2027 comprobar nuevamente legislación vigente. Art. 18 Ley 19.628: distinguir comunicación de datos de exigibilidad y prescripción; no deducir extinción de deuda del plazo de comunicación. FQ-P01 sigue abierta.
+
+### FQ-P01 — ampliación de controles con consulta BCN 14-12-2026
+
+Estado: texto consultado, revisión temporal individual y D06 pendientes. Reglas de aceptación, no conclusiones automáticas:
+- Ley 19.496 art. 17 I (https://www.bcn.cl/leychile/Navegar?idNorma=61438&idParte=8542472&idVersion=): verificar formalidades originales, recepción, período subsiguiente y perjuicios; distinguir deuda principal y otros títulos de cargo.
+- Ley 18.092 arts. 98–101, 105, 107 (https://www.bcn.cl/leychile/navegar?idNorma=29517): plazo cambiario de un año desde vencimiento; contrastar notificación, reconocimiento, cuotas y cláusula de aceleración; distinguir acción causal y cambiaria.
+- Ley 20.720 art. 264 (https://www.bcn.cl/leychile/navegar?idLey=20720): verificar publicación y término de resolución de admisibilidad, suspensión de prescripción, intereses moratorios y restricciones de ejecución; no equiparar solicitud con admisibilidad publicada.
+- Ley 20.720 arts. 290 y 292 (https://www.bcn.cl/leychile/navegar?i=1058072): distinguir acto, fecha, legitimación, supuesto legal y efectos restitutorios; no presumir revocabilidad de toda transferencia.
+- Ley 18.010 art. 1 (https://www.bcn.cl/leychile/Navegar?idNorma=29438&idParte=8101660&idVersion=): calificar operación antes de aplicar reglas de intereses; tasas y excepciones pendientes de revisión.
+
+Pruebas requeridas: revocación sin recepción acreditada; pagaré con cuotas y aceleración controvertida; solicitud concursal sin publicación; transferencia sin elementos suficientes; crédito sin calificación. Todas deben conservar salida condicional cuando falten hechos decisivos. No se acredita ejecución de pruebas ni cierre de fase.
