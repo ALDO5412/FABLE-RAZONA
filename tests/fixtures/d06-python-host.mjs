@@ -6,8 +6,8 @@ export const transportKey='synthetic-d06-test-transport-key-at-least-32-bytes';
 const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort(([a],[b])=>a<b?-1:a>b?1:0)):x);
 export function attestation(context){
  const output={claims:[]},now=Date.now()/1000;
- const payload={request_sha256:context.request_sha256,principal_sub:context.principal_sub,policy_version:context.policy_version,policy_sha256:context.policy_sha256,verifier_version:context.verifier_version,issued_at:now-1,expires_at:now+30,
-  envelope:{case_id:'FABLE-TEST-SERVICES-2026',state_id:'TEST-SERVICES-STATE',action_type:'ANALISIS',release_status:'CANDIDATE',product_hash:'a'.repeat(64),output,output_sha256:createHash('sha256').update(canonical(output)).digest('hex')}};
+ const payload={request_sha256:context.request_sha256,principal_sub:context.principal_sub,policy_version:context.policy_version,policy_sha256:context.policy_sha256,verifier_version:context.verifier_version,issued_at:now-1,expires_at:now+30,memory_authorization:{case_id:'TEST-SERVICES-2026',permissions:['MEMORY_WRITE'],issued_at:now-1,expires_at:now+30},
+  envelope:{case_id:'TEST-SERVICES-2026',state_id:'TEST-SERVICES-STATE',action_type:'ANALISIS',release_status:'CANDIDATE',product_hash:'a'.repeat(64),output,output_sha256:createHash('sha256').update(canonical(output)).digest('hex')}};
  return JSON.stringify({payload,signature:createHmac('sha256',signingKey).update(canonical(payload)).digest('hex')});
 }
 export async function pythonHost(){
