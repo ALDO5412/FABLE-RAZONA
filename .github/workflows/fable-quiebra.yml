@@ -19,14 +19,14 @@ jobs:
         working-directory: plugin-candidate/runtime
     steps:
       - uses: actions/checkout@v4
-      - name: Ejecutar las 469 pruebas especializadas
+      - name: Ejecutar las 501 pruebas especializadas
         shell: bash
         run: |
           set -o pipefail
           python3 -V | tee quiebra-environment.log
           git rev-parse HEAD | tee -a quiebra-environment.log
           python3 -m unittest -v test_quiebra 2>&1 | tee quiebra-tests.log
-          grep -Eq '^Ran 469 tests? in ' quiebra-tests.log
+          grep -Eq '^Ran 501 tests? in ' quiebra-tests.log
       - name: Ejecutar regresiones jurídicas existentes y registrar hashes
         if: always()
         shell: bash

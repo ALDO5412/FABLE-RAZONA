@@ -1,4 +1,4 @@
-"""462 module vectors, 4 integration cases and 3 focused cases; synthetic inputs only."""
+"""Synthetic contract, adversarial and integration tests; no real dossiers."""
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -15,7 +15,8 @@ from fable_runtime.core import FableGuard, GateError, StateStore, canonical, sha
 from fable_runtime import mediation
 from fable_runtime.quiebra import (
     CONTROLS, DATE_FIELDS, MODULE, MODULES, OFFICIAL_SOURCES, SCHEMA,
-    FABLE_QUIEBRA_READY_FOR_CASES, _review_payload, evaluate_finances, module_checklist
+    FABLE_QUIEBRA_READY_FOR_CASES, HOST_CHECKS, _review_payload, contrast_axes,
+    evaluate_finances, module_checklist
 )
 
 KEY = b"quiebra-synthetic-reviewer-key"
@@ -60,15 +61,21 @@ def fixture(module_id):
                     "activo_realizable":"150", "pasivo":"200", "costos":"25"}.get(k, "Dato sintético")
               for k in MODULES[module_id].facts}
     finance = evaluate_finances({"activo_realizable":150, "pasivo":200, "costos":25}) if module_id == "FINANZAS" else None
+    axes = {k:dict(question=f"¿Se cumple {k}?", state="CONFIRMADO",
+                   if_yes=dict(decision="PROCEDE", effect=f"La vía de prueba continúa: {k}."),
+                   if_no=dict(decision="CAMBIA_VIA", effect=f"Debe contrastarse una vía distinta: {k}."),
+                   evidence_ids=[EVID], citation_ids=[sources[0]["citation_id"]], next_step=None)
+            for k in contrast_axes(module_id)}
     return seal(dict(case_id=CASE, state_id="TEST-STATE", action_type="ANALISIS",
                      release_status="CANDIDATE", release_id="TEST-MEMORY-V2-PR39",
                      module=MODULE, final=False, product_hash="a"*64, author_id="test-author",
                      output={"claims":[], "quiebra_review":{
                          "module_id":module_id, "as_of":applicable, "finance":finance,
+                         "contrast":{"status":"CONTRASTADO_TEST", "axes":axes},
                          "facts":{k:dict(value=v, evidence_id=EVID) for k,v in values.items()},
                          "citation_ids":[c["citation_id"] for c in sources],
                          "controls":{k:dict(status="PASS", reason="Evaluación sintética",
-                                            citation_id="CONCURSAL") for k in CONTROLS}}},
+                                            citation_id=sources[0]["citation_id"]) for k in CONTROLS}}},
                      legal_citations=sources,
                      evidence=[dict(evidence_id=EVID, case_id=CASE, locator="L1",
                                     retrieved_at=(now-timedelta(minutes=1)).isoformat(),
@@ -80,7 +87,13 @@ def allow_fixture_source(c):
 
 def allow_fixture_review(x):
     if x.get("review_scope") == SCHEMA:
-        return x["case_id"] == CASE and x["state_id"] == "TEST-STATE"
+        if x["case_id"] != CASE or x["state_id"] != "TEST-STATE":
+            return False
+        return {"review_sha256":x["receipt_context"]["review_sha256"],
+                "output_sha256":x["receipt_context"]["output_sha256"],
+                "axes_reviewed":sorted(x["review"]["contrast"]["axes"]),
+                "checks":{name:"PASS" for name in HOST_CHECKS},
+                "status":x["review"]["contrast"]["status"]}
     return allow_fixture_source(x)
 
 def guard(host=True):
@@ -133,7 +146,7 @@ class ModuleTests(unittest.TestCase):
         elif variant == "expired_source":
             e["legal_citations"][0]["effective_until"] = q["as_of"]; expected = "TEMPORAL_VALIDITY"
         elif variant == "duplicate_citation_ids":
-            q["citation_ids"].append("CONCURSAL"); expected = "QUIEBRA_FUENTE"
+            q["citation_ids"].append(q["citation_ids"][0]); expected = "QUIEBRA_FUENTE"
         elif variant == "unknown_module":
             q["module_id"] = "UNDECLARED"; expected = "QUIEBRA_MODULO"
         elif variant == "wrong_module_route":
@@ -257,6 +270,83 @@ class RecoveredDesignTests(unittest.TestCase):
         del e["output"]["quiebra_review"]["facts"]["bienes_en_chile"]
         with self.assertRaisesRegex(GateError, "QUIEBRA_HECHO"):
             guard().validate_output(seal(e), KEY)
+
+class ContrastTests(unittest.TestCase):
+    def setup_review(self, route="MANDATOS"):
+        e = fixture(route)
+        return e, e["output"]["quiebra_review"]["contrast"]
+
+    def denied(self, e, expected="QUIEBRA_CONTRASTE", host=allow_fixture_review):
+        guard = FableGuard(legal_source_verifier=allow_fixture_source, legal_semantic_verifier=host)
+        with self.assertRaises(GateError) as caught:
+            guard.validate_output(seal(e), KEY)
+        self.assertEqual(caught.exception.gate, expected)
+
+    def test_missing_mandate_payment_cycle(self):
+        e, c = self.setup_review()
+        del c["axes"]["ciclo_de_pago"]
+        self.denied(e)
+
+    def test_pending_cycle_cannot_claim_resolved_contrast(self):
+        e, c = self.setup_review()
+        c["axes"]["ciclo_de_pago"].update(state="PENDIENTE", next_step="Pedir cartola y fechas de abono.")
+        self.denied(e)
+
+    def test_unknown_cycle_can_only_return_conditional(self):
+        e, c = self.setup_review()
+        c["status"] = "CONDICIONAL"
+        c["axes"]["ciclo_de_pago"].update(
+            state="PENDIENTE", next_step="Pedir cartola y constancia de recepción.",
+            if_yes=dict(decision="CAMBIA_ALCANCE", effect="Examinar cargo posterior al período subsiguiente si se funda en el mandato revocado."),
+            if_no=dict(decision="SIN_CAMBIO", effect="No imputar infracción por revocación aún ineficaz en ese período."))
+        self.assertEqual(guard().validate_output(seal(e), KEY)["gates"]["QUIEBRA_TEST_REVIEW"], "PASS")
+        self.assertFalse(e["final"])
+
+    def test_contradiction_requires_both_evidence_positions(self):
+        e, c = self.setup_review()
+        c["status"] = "CONDICIONAL"
+        c["axes"]["compensacion_u_otro_titulo"].update(state="CONTROVERTIDO", next_step="Pedir asiento y cláusula invocada.")
+        self.denied(e)
+
+    def test_change_of_wording_without_material_effect_is_denied(self):
+        e, c = self.setup_review()
+        row = c["axes"]["deuda_impugnada"]
+        row["if_no"]["effect"] = "  " + row["if_yes"]["effect"].upper()
+        self.denied(e)
+
+    def test_renegotiation_must_distinguish_two_types_of_notice(self):
+        for variable in ("otro_ejecutivo_y_origen_laboral", "notificacion_liquidacion_simplificada"):
+            with self.subTest(variable=variable):
+                e, c = self.setup_review("RENEGOCIACION")
+                del c["axes"][variable]
+                self.denied(e)
+
+    def test_unrelated_evidence_not_accepted(self):
+        e, c = self.setup_review()
+        c["axes"]["tercero_y_buena_fe"]["evidence_ids"] = ["EV-UNREGISTERED"]
+        self.denied(e)
+
+    def test_host_must_review_all_axes(self):
+        e, _ = self.setup_review()
+        def partial(payload):
+            result = allow_fixture_review(payload)
+            if isinstance(result, dict):
+                result["axes_reviewed"] = result["axes_reviewed"][1:]
+            return result
+        self.denied(e, "QUIEBRA_D06", host=partial)
+
+    def test_generic_boolean_host_cannot_certify_contrast(self):
+        e, _ = self.setup_review()
+        self.denied(e, "QUIEBRA_D06", host=lambda payload: True)
+
+    def test_host_failure_on_exception_denies_closure(self):
+        e, _ = self.setup_review()
+        def conflicted(payload):
+            result = allow_fixture_review(payload)
+            if isinstance(result, dict):
+                result["checks"]["excepciones"] = "FAIL"
+            return result
+        self.denied(e, "QUIEBRA_D06", host=conflicted)
 
 if __name__ == "__main__":
     unittest.main()

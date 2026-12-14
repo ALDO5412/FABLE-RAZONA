@@ -9,7 +9,7 @@ from .core import CASE_RE, GateError, canonical, parse_time, sha256_bytes, verif
 MODULE = "FABLE_QUIEBRA"
 FABLE_QUIEBRA_READY_FOR_CASES = False
 ARCHITECTURE = "MEMORY_V2_PR39"
-SCHEMA = "FABLE_QUIEBRA_REVIEW_V1"
+SCHEMA = "FABLE_QUIEBRA_REVIEW_V2"
 CONTROLS = frozenset(("vigencia", "competencia", "legitimacion", "admisibilidad", "prescripcion"))
 STATUSES = {"PASS", "NOT_APPLICABLE"}  # Exceptions still need host review and reasons.
 JUDICIAL_HOSTS = {"pjud.cl", "www.pjud.cl", "juris.pjud.cl"}
@@ -21,6 +21,7 @@ OFFICIAL_SOURCES = MappingProxyType({
     "PROCESAL": "https://www.bcn.cl/leychile/navegar?idNorma=22740",
     "LABORAL": "https://www.bcn.cl/leychile/navegar?idNorma=207436",
     "TRIBUTARIO": "https://www.bcn.cl/leychile/navegar?idNorma=6374",
+    "CONSUMO": "https://www.bcn.cl/leychile/navegar?idNorma=61438",
     "PENAL": "https://www.bcn.cl/leychile/navegar?idNorma=1984",
     "SUPERIR": "https://www.superir.gob.cl/biblioteca-digital/normas/",
     "PODER_JUDICIAL": "https://www.pjud.cl/portal-unificado-sentencias",
@@ -50,6 +51,7 @@ MODULES = MappingProxyType(dict(
     LIQ_SIMPLIFICADA=spec("Liquidación simplificada", "tipo_deudor tamano_empresa inventario acreedores", "CONCURSAL", "Verificar el régimen aplicable y distinguir vía voluntaria de forzosa."),
     CREDITOS=spec("Créditos, preferencias y reparto", "titulo cuantia garantia objecion", "CONCURSAL CIVIL", "Clasificar con respaldo, sin inferir prelación solo del acreedor o monto."),
     PATRIMONIO=spec("Patrimonio, contratos y garantías", "activo dominio gravamen contrato", "CONCURSAL CIVIL COMERCIO", "Separar titularidad, realización, garantías y efectos contractuales."),
+    MANDATOS=spec("Mandatos y cobros en contexto de insolvencia", "producto instrumento cargo hecho_inicial", "CIVIL CONSUMO", "Revisar por producto mandato civil, pago automático y otros títulos. No confundir revocación, oponibilidad y exigibilidad."),
     FINANZAS=spec("Flujos y escenario de recuperación", "periodo activo_realizable pasivo costos", "CONCURSAL", "Calcular flujos CLP sin confundir estimación, prelación y saldo exigible."),
     REVOCATORIA=spec("Acciones revocatorias y efectos civiles", "acto fecha_acto contraparte contraprestacion", "CONCURSAL CIVIL", "Identificar acto, vinculación y hechos relevantes sin imputar fraude."),
     LABORAL=spec("Relaciones laborales y créditos", "vinculo remuneraciones termino cotizaciones", "CONCURSAL LABORAL", "Conciliar antecedentes laborales, previsionales y posibles preferencias."),
@@ -83,7 +85,7 @@ def _norm_source(url):
     if uri.hostname in {"bcn.cl", "www.bcn.cl"} and uri.path.lower() == "/leychile/navegar":
         ids = {"1058072":"CONCURSAL", "172986":"CIVIL", "1974":"COMERCIO",
                "22740":"PROCESAL", "207436":"LABORAL", "6374":"TRIBUTARIO",
-               "1984":"PENAL"}
+               "1984":"PENAL", "61438":"CONSUMO"}
         observed = q.get("idNorma", []) + q.get("i", [])
         legal = q.get("idLey", [])
         if observed and legal:
@@ -108,13 +110,98 @@ OPTIONS = MappingProxyType({
 })
 DATE_FIELDS = frozenset(("fecha_inicio", "hecho_inicial", "fecha_acto", "fecha_hecho", "fecha_fallecimiento", "fecha_termino"))
 
+# Case-independent intake axes; these are review requirements, not legal decisions.
+COMMON_AXES = ("regimen_temporal", "etapa_procesal", "excepcion_o_regla_concurrente")
+ROUTE_AXES = MappingProxyType({
+    "RENEGOCIACION": ("calidad_persona_deudora", "obligaciones_diversas",
+                      "mora_en_dias_corridos", "exigibilidad", "umbral_uf",
+                      "notificacion_liquidacion_simplificada",
+                      "otro_ejecutivo_y_origen_laboral", "obligaciones_excluidas"),
+    "MANDATOS": ("tipo_y_titulo_del_cargo", "formalidad_de_otorgamiento",
+                 "conocimiento_o_recepcion", "ciclo_de_pago", "acto_ya_ejecutado",
+                 "tercero_y_buena_fe", "compensacion_u_otro_titulo", "deuda_impugnada"),
+    "REVOCATORIA": ("fecha_inicio_concursal", "tipo_de_acto", "vinculacion_de_partes",
+                    "onerosidad_y_pago", "perjuicio", "plazo_de_accion"),
+    "EXTINCION": ("alcance_subjetivo", "obligaciones_excluidas", "mala_fe"),
+})
+DECISIONS = frozenset(("PROCEDE", "NO_PROCEDE", "CAMBIA_VIA", "CAMBIA_PLAZO",
+                       "CAMBIA_ALCANCE", "SIN_CAMBIO"))
+AXIS_STATES = frozenset(("CONFIRMADO", "REFUTADO", "PENDIENTE", "CONTROVERTIDO", "NO_APLICA"))
+HOST_CHECKS = ("rutas_concurrentes", "vigencia_y_transicion", "excepciones",
+               "trazabilidad_y_contradictorio", "consecuencia_y_plazo", "cierre_coherente")
+
+
+def contrast_axes(module_id):
+    rule = MODULES[module_id]
+    return tuple(dict.fromkeys((*rule.facts, *COMMON_AXES, *ROUTE_AXES.get(module_id, ()))))
+
+
+def _validate_contrast(review, facts, ledger, case):
+    contrast = review["contrast"]
+    keys = {"status", "axes"}
+    if type(contrast) is not dict or set(contrast) != keys:
+        _deny("CONTRASTE", "falta matriz de variables determinantes")
+    rows = contrast["axes"]
+    required = set(contrast_axes(review["module_id"]))
+    if (type(rows) is not dict or not required <= rows.keys() or len(rows) > 64
+            or any(not _bounded_text(key, 120) for key in rows)):
+        _deny("CONTRASTE", "faltan variables de la ruta o de contraste transversal")
+    unresolved = False
+    material = False
+    for key, row in rows.items():
+        if (type(row) is not dict
+                or set(row) != {"question", "state", "if_yes", "if_no",
+                               "evidence_ids", "citation_ids", "next_step"}
+                or not _bounded_text(row["question"], 800)
+                or type(row["state"]) is not str or row["state"] not in AXIS_STATES
+                or not _names(row["citation_ids"])
+                or not set(row["citation_ids"]) <= set(review["citation_ids"])):
+            _deny("CONTRASTE", "variable sin pregunta, estado o fundamento normativo vinculado")
+        evidence = row["evidence_ids"]
+        if (type(evidence) is not list or (evidence and not _names(evidence))
+                or any(ref not in ledger or ledger[ref].get("case_id") != case for ref in evidence)):
+            _deny("CONTRASTE", "evidencia de variable no pertenece al expediente")
+        state = row["state"]
+        next_step = row["next_step"]
+        if state == "NO_APLICA":
+            # Non-applicability is itself a proposition for independent host review.
+            if (not _bounded_text(next_step, 1200) or row["if_yes"] is not None
+                    or row["if_no"] is not None or not evidence):
+                _deny("CONTRASTE", "no aplicabilidad sin evidencia y fundamento")
+        else:
+            for branch in (row["if_yes"], row["if_no"]):
+                if (type(branch) is not dict or set(branch) != {"decision", "effect"}
+                        or type(branch["decision"]) is not str or branch["decision"] not in DECISIONS
+                        or not _bounded_text(branch["effect"], 1200)):
+                    _deny("CONTRASTE", "faltan las consecuencias concretas de ambos escenarios")
+            yes, no = row["if_yes"], row["if_no"]
+            if (" ".join(yes["effect"].casefold().split()) == " ".join(no["effect"].casefold().split())
+                    or yes["decision"] == no["decision"] == "SIN_CAMBIO"):
+                _deny("CONTRASTE", "los escenarios no justifican una diferencia material")
+            material = True
+            if state in {"PENDIENTE", "CONTROVERTIDO"}:
+                unresolved = True
+                if not _bounded_text(next_step, 1200):
+                    _deny("CONTRASTE", "falta diligencia concreta para resolver la variable")
+                if state == "CONTROVERTIDO" and len(evidence) < 2:
+                    _deny("CONTRASTE", "contradicción sin evidencia de ambas posiciones")
+            elif not evidence or next_step is not None:
+                _deny("CONTRASTE", "estado resuelto sin respaldo o con diligencia abierta")
+        if key in facts and facts[key]["evidence_id"] not in evidence:
+            _deny("CONTRASTE", "la matriz no preserva el respaldo del hecho de entrada")
+    expected = "CONDICIONAL" if unresolved else "CONTRASTADO_TEST"
+    if not material or contrast["status"] != expected:
+        _deny("CONTRASTE", "la salida no refleja las variables materiales pendientes")
+    return expected
+
+
 def module_checklist(module_id):
     """Structured intake for the existing Fable client; not a second reasoning engine."""
     if type(module_id) is not str or module_id not in MODULES:
         _deny("MODULO", "módulo no reconocido")
     row = MODULES[module_id]
     return {"module":MODULE, "id":module_id, "title":row.name, "scope":row.scope,
-            "required_facts":row.facts, "required_controls":tuple(sorted(CONTROLS)),
+            "required_facts":row.facts, "required_contrast_axes":contrast_axes(module_id), "required_controls":tuple(sorted(CONTROLS)),
             "official_discovery_sources":tuple(OFFICIAL_SOURCES[x] for x in row.sources),
             "ready_for_cases":FABLE_QUIEBRA_READY_FOR_CASES}
 
@@ -195,7 +282,7 @@ def validate_quiebra(e, reviewer_key, host_review, ledger):
         if "policia_review" in out or "policia_receipt" in e:
             _deny("AISLAMIENTO", "no se admiten especialidades mezcladas")
         review = out["quiebra_review"]
-        if type(review) is not dict or set(review) != {"module_id", "as_of", "facts", "controls", "citation_ids", "finance"}:
+        if type(review) is not dict or set(review) != {"module_id", "as_of", "facts", "controls", "citation_ids", "finance", "contrast"}:
             _deny("ESQUEMA", "revisión incompleta o campos no autorizados")
         rule = MODULES.get(review["module_id"])
         if rule is None:
@@ -225,6 +312,7 @@ def validate_quiebra(e, reviewer_key, host_review, ledger):
                     or check["citation_id"] not in review["citation_ids"]
                     or (name == "vigencia" and check["status"] != "PASS")):
                 _deny("CONTROL", "control no acreditado")
+        contrast_status = _validate_contrast(review, facts, ledger, case)
         if review["module_id"] == "FINANZAS":
             inputs = {}
             for k in ("activo_realizable", "pasivo", "costos"):
@@ -246,13 +334,21 @@ def validate_quiebra(e, reviewer_key, host_review, ledger):
                 or not _bounded_text(receipt["signature"], 160)
                 or not verify_hmac(payload, receipt["signature"], reviewer_key)):
             _deny("D06", "revisión no auténtica o no vinculada")
-        if host_review is None or host_review({
+        # Existing independent callback and HMAC receipt; V2 denies a generic boolean
+        # acknowledgement. The host must attest the exact reviewed content and axes.
+        result = None if host_review is None else host_review({
             "review_scope":SCHEMA, "case_id":case, "state_id":e["state_id"],
             "review":review, "module_scope":rule.scope,
-            "evidence":e["evidence"], "citations":e["legal_citations"],
-            "receipt_context":payload
-        }) is not True:
-            _deny("D06", "sin revisión material independiente del host")
+            "output":out, "evidence":e["evidence"], "citations":e["legal_citations"],
+            "required_checks":HOST_CHECKS, "receipt_context":payload
+        })
+        expected = {"review_sha256":payload["review_sha256"],
+                    "output_sha256":payload["output_sha256"],
+                    "axes_reviewed":sorted(review["contrast"]["axes"]),
+                    "checks":{name:"PASS" for name in HOST_CHECKS},
+                    "status":contrast_status}
+        if type(result) is not dict or result != expected:
+            _deny("D06", "sin acreditación material independiente del contraste completo")
     except GateError:
         raise
     except Exception as exc:
