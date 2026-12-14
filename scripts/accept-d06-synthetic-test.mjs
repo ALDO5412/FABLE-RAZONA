@@ -43,7 +43,17 @@ try{
  }
  expect(outside.status===403&&outside.body.error==='TEST_SCOPE_REQUIRED');
  phase='d06_grant_required';
- const noGrant=await fetchJson(endpoint+'?case_id='+STAGING_D06_CASE,{headers:access},8192);
+ // The control plane observes deployments before every edge has switched.
+ const acrossRollout=async f=>{
+  let r;
+  for(let i=0;i<10;i++){
+   r=await f();
+   if(r.status!==401||r.body?.error!=='UNAUTHORIZED')return r;
+   if(i<9)await new Promise(resolve=>setTimeout(resolve,2300));
+  }
+  return r;
+ };
+ const noGrant=await acrossRollout(()=>fetchJson(endpoint+'?case_id='+STAGING_D06_CASE,{headers:access},8192));
  console.log(JSON.stringify({check:phase,http:noGrant.status,expected:noGrant.body?.error==='D06_VERIFICATION_DENIED'}));
  expect(noGrant.status===403&&noGrant.body.error==='D06_VERIFICATION_DENIED');
  const phaseArg=env.D06_SESSION_PHASE;
@@ -72,7 +82,7 @@ try{
   const nonce=randomUUID();
   const descriptor={state_id:'TEST-LEGAL-AUTH-'+nonce.toUpperCase(),operation_id:'TEST-OP-'+nonce.toUpperCase()};
   const payload=JSON.stringify({action:'legal_validate',case_id,...descriptor,expected_revision:0});
-  const result=await call('POST',endpoint,'LEGAL_VALIDATE',payload);
+  const result=await acrossRollout(()=>call('POST',endpoint,'LEGAL_VALIDATE',payload));
   console.log(JSON.stringify({check:phase,http:result.status,code:new Set(['INVALID_COMMAND','INVALID_LEGAL_COMMAND','INVALID_SCOPE','D06_VERIFICATION_DENIED','ACCESS_DENIED','MEMORY_UNCONFIGURED']).has(result.body?.error)?result.body.error:undefined,has_canonical_receipt:Boolean(result.body?.receipt),legal_rejection:result.body?.legal_decision?.outcome==='FAIL'}));
   const d=result.body.legal_decision,r=result.body.receipt;
   expect(result.status===422&&result.body.ok===false&&d?.outcome==='FAIL'
@@ -92,9 +102,9 @@ try{
   const uri=new URL(endpoint);
   uri.searchParams.set('case_id',case_id);
   uri.searchParams.set('state_id',proof.state_id);
-  const latest=await call('GET',uri,'MEMORY_READ');
+  const latest=await acrossRollout(()=>call('GET',uri,'MEMORY_READ'));
   uri.searchParams.set('revision','1');
-  const historical=await call('GET',uri,'MEMORY_HISTORY');
+  const historical=await acrossRollout(()=>call('GET',uri,'MEMORY_HISTORY'));
   expect(new Set([proof.write_request_sha256,latest.request_sha256,historical.request_sha256]).size===3);
   for(const restored of [latest,historical]){
    console.log(JSON.stringify({check:phase,http:restored.status,has_persisted_payload:typeof restored.body?.value==='string'}));
