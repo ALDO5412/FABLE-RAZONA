@@ -1,0 +1,32 @@
+name: D06 Render STAGING - verificación remota posterior
+on:
+  push:
+    branches: [test/d06-render-staging-receipt]
+permissions:
+  contents: read
+concurrency:
+  group: d06-existing-staging-receipt
+  cancel-in-progress: false
+jobs:
+  remote:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Escribir rechazo autenticado y recuperar recibo en nuevo proceso
+        env:
+          STAGING_CLIENT_ID: ${{ secrets.D06_STAGING_ACCESS_CLIENT_ID }}
+          STAGING_CLIENT_SECRET: ${{ secrets.D06_STAGING_ACCESS_CLIENT_SECRET }}
+          SIGNING_KEY: ${{ secrets.D06_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          d="$(mktemp -d)"
+          trap 'rm -rf "$d"' EXIT
+          export D06_SESSION_PROOF="$d/receipt.json"
+          D06_SESSION_PHASE=write node scripts/post-render-d06-staging.mjs
+          D06_SESSION_PHASE=read node scripts/post-render-d06-staging.mjs
