@@ -196,7 +196,13 @@ class CanonicalIntegration(unittest.TestCase):
         self.assertFalse(FABLE_QUIEBRA_READY_FOR_CASES)
         self.assertEqual(evaluate_finances({"activo_realizable":150,"costos":25,"pasivo":200}),
                          {"moneda":"CLP","neto_estimado":125,"brecha_pasivo":75,"cobertura_maxima_ppm":625000})
-        accepted=verify_d06(e,allow_fixture_review)
+        material_reviews = []
+        def count_material_reviews(payload):
+            if payload.get("review_scope") == SCHEMA:
+                material_reviews.append(payload["case_id"])
+            return allow_fixture_review(payload)
+        accepted=verify_d06(e,count_material_reviews)
+        self.assertEqual(material_reviews,[CASE])
         self.assertEqual(accepted["legal_decision"]["outcome"],"PASS")
         self.assertEqual(accepted["memory_authorization"]["permissions"],["LEGAL_VALIDATE"])
         self.assertEqual(verify_d06(e,allow_fixture_source)["legal_decision"]["outcome"],"FAIL")

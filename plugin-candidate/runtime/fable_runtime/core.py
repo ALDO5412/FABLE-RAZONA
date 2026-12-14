@@ -275,9 +275,6 @@ class FableGuard:
   if e.get("module") == "FABLE_POLICIA" or "policia_review" in out or "policia_receipt" in e:
    from .policia import validate_policia
    validate_policia(e,reviewer_key,self.legal_semantic_verifier)
-  if e.get("module") == "FABLE_QUIEBRA" or "quiebra_review" in out or "quiebra_receipt" in e:
-   from .quiebra import validate_quiebra
-   validate_quiebra(e,reviewer_key,self.legal_semantic_verifier)
   for d in e.get("documents",[]):self.assert_document_safe(d,reviewer_key)
   for d in e.get("external_destinations",[]):self.assert_external_transfer(json.dumps(out,ensure_ascii=False),d)
   score=self.confidence_score(out,ledger)
