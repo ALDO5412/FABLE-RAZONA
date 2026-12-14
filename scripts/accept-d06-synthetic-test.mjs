@@ -115,8 +115,11 @@ try{
      &&decision.request_sha256===proof.write_request_sha256&&digest(decision)===proof.decision_sha256);
    const receipt=restored.body.receipt;
    receiptOk(receipt,proof);
-   expect(digest(receipt)===proof.receipt_sha256
-    &&createHash('sha256').update(restored.body.value).digest('hex')===receipt.payload_sha256);
+   // MEMORY V2 hashes the JSON serialization of the value before sealing it.
+   const receipt_matches=digest(receipt)===proof.receipt_sha256;
+   const payload_matches=createHash('sha256').update(JSON.stringify(restored.body.value)).digest('hex')===receipt.payload_sha256;
+   console.log(JSON.stringify({check:phase,receipt_matches,payload_matches}));
+   expect(receipt_matches&&payload_matches);
   }
   console.log(JSON.stringify({check:phase,passed:true,scope:'synthetic_legal_denial_receipt_only',
    fresh_process:true,source_resubmitted:false,artifact_identity:false,
