@@ -16,7 +16,10 @@ const pick=(bs,n,t)=>bs.find(b=>b.name===n&&b.type===t);
 async function dependencies(){
  const t=await api('PRIVATE_DESTINATION','/workers/workers/'+target);
  chk(t.name===target&&t.subdomain?.enabled===false&&t.subdomain?.previews_enabled===false&&(t.references?.domains??[]).length===0,'TEST_DESTINATION_NOT_PRIVATE');
- const s=await api('TEST_RUNTIME','/workers/scripts/'+target+'/settings');
+ const depRows=await api('TEST_ACTIVE_DEPLOYMENT','/workers/scripts/'+target+'/deployments');
+ const vv=(Array.isArray(depRows)?depRows:depRows?.deployments)?.[0]?.versions;
+ chk(vv?.length===1&&vv[0].percentage===100&&vv[0].version_id==='1aa762b0-3f81-4c2d-a31a-ad3e39fb59ce','EXPECTED_CLOSED_TEST_VERSION_NOT_ACTIVE');
+ const s=await api('TEST_ACTIVE_RUNTIME','/workers/workers/'+target+'/versions/'+vv[0].version_id);
  chk(pick(s.bindings,'MEMORY_V2_TEST_ONLY','plain_text')?.text==='true'&&pick(s.bindings,'D06_INTERNAL_STAGING_ENABLED','plain_text')?.text==='false'&&
  pick(s.bindings,'D06_VERIFIER','service')?.service==='fable-razona-d06-staging'&&pick(s.bindings,'DB','d1')&&pick(s.bindings,'RECEIPT_SECRET','secret_text'),'TEST_LINKS_NOT_READY');
 }
