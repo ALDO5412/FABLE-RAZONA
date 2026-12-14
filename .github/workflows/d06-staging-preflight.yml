@@ -24,7 +24,7 @@ jobs:
           CF_AUDIT: ${{ secrets.CLOUDFLARE_AUDIT_TOKEN }}
           ACCESS_ID: ${{ secrets.D06_STAGING_ACCESS_CLIENT_ID }}
           ACCESS_SECRET: ${{ secrets.D06_STAGING_ACCESS_CLIENT_SECRET }}
-          ORIGIN: ${{ vars.D06_CANONICAL_TEST_ORIGIN }}
+          ORIGIN: ${{ vars.D06_STAGING_TEST_ORIGIN }}
         shell: bash
         run: |
           python3 - <<'PY'
@@ -60,7 +60,7 @@ jobs:
           checks = [
               report("client_id_shape", lambda: re.fullmatch(r"[a-f0-9]{32}\.access", key)),
               report("client_secret_present", lambda: len(os.environ.get("ACCESS_SECRET","")) >= 32),
-              report("canonical_origin_configured", lambda: bool(os.environ.get("ORIGIN"))),
+              report("staging_origin_configured", lambda: bool(os.environ.get("ORIGIN"))),
           ]
 
           token_name = "FABLE-D06-STAGING-CI"
@@ -111,17 +111,17 @@ jobs:
 
           def policy_inventory():
               apps = get("/access/apps?per_page=100")
-              name = "fable-memory-v2-canonical - Cloudflare Workers"
+              name = "FABLE RAZONA STAGING"
               found = [a for a in apps if a.get("name") == name]
               if len(found) != 1:
-                  print("canonical_access_application=NOT_CONFIRMED")
+                  print("staging_access_application=NOT_CONFIRMED")
                   return False
-              print("canonical_access_application=CONFIRMED")
+              print("staging_access_application=CONFIRMED")
               app = found[0]
               destinations = [app.get("domain"), *(app.get("self_hosted_domains") or []),
                               *((x.get("uri") if isinstance(x, dict) else None)
                                 for x in (app.get("destinations") or []))]
-              print("canonical_access_destination_present=" +
+              print("staging_access_destination_present=" +
                     ("CONFIRMED" if any(isinstance(x, str) and x.strip() for x in destinations) else "NOT_CONFIRMED"))
               app_id = app.get("id", "")
               if not re.fullmatch(r"[0-9a-fA-F-]{36}", app_id): raise ValueError("bad_app_id")
@@ -140,7 +140,7 @@ jobs:
           def staging_internal_link():
               meta = get("/workers/scripts/fable-razona-staging/settings")
               return any(b.get("type") == "service" and b.get("service") == "fable-memory-v2-canonical"
-                         for b in meta.get("bindings", []))
+                         and b.get("entrypoint") == "StagingMemoryV2" for b in meta.get("bindings", []))
 
           def custom_worker_domains():
               rows = get("/workers/domains")
@@ -162,7 +162,7 @@ jobs:
           checks += [report("named_access_service_token_exists", token_inventory),
                      report("named_access_service_token_matches_client_id", token_matches),
                      report("named_access_service_token_active", token_active),
-                     report("canonical_access_exact_token_service_policy", policy_inventory),
+                     report("staging_access_exact_token_service_policy", policy_inventory),
                      report("canonical_bridge_bindings", canonical_bindings)]
           report("staging_binding_to_canonical_memory", staging_internal_link)
           report("worker_domain_inventory_accessible", custom_worker_domains)

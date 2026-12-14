@@ -34,18 +34,34 @@ try{
  expect(env.CF_ACCOUNT===account&&env.AUDIT_TOKEN&&env.STAGING_CLIENT_SECRET?.length>=32&&env.SIGNING_KEY?.length>=32
   &&/^[a-f0-9]{32}\.access$/.test(env.STAGING_CLIENT_ID||'')&&env.STAGING_ORIGIN);
  const origin=new URL(env.STAGING_ORIGIN);
+ expect(origin.origin==='https://fable-razona-staging.aldofloresp.workers.dev');
  expect(origin.protocol==='https:'&&origin.href===origin.origin+'/'&&!origin.port);
  phase='pinned_access_application';
  const apps=await api('/access/apps');
- const candidates=apps.filter(a=>a.name==='fable-memory-v2-canonical - Cloudflare Workers');
+ const candidates=apps.filter(a=>a.name==='FABLE RAZONA STAGING');
  expect(candidates.length===1&&typeof candidates[0].aud==='string');
  const app=candidates[0];
  const domains=[app.domain,...(app.self_hosted_domains||[]),...(app.destinations||[]).map(x=>x.uri)];
  // Never attach credentials to a URL the audited Access application does not exactly cover.
  expect(domains.some(d=>d===origin.host||d===origin.origin||d===origin.origin+'/'));
+ const stage=await api('/workers/scripts/fable-razona-staging/settings');
+ const route=stage.bindings.filter(b=>b.name==='MEMORY_V2_CANONICAL_TEST'&&b.type==='service');
+ expect(route.length===1&&route[0].service===worker&&route[0].entrypoint==='StagingMemoryV2');
+ expect(stage.bindings.some(b=>b.name==='D06_STAGING_GATEWAY_ENABLED'&&b.type==='plain_text'&&b.text==='true'));
+ expect(stage.bindings.some(b=>b.name==='ACCESS_AUD'&&b.type==='plain_text'&&b.text===app.aud));
+ const tokens=await api('/access/service_tokens?per_page=50');
+ const serviceToken=tokens.filter(t=>t.name==='FABLE-D06-STAGING-CI'&&t.client_id===env.STAGING_CLIENT_ID
+  &&t.enabled===true&&Date.parse(t.expires_at)>Date.now());
+ expect(serviceToken.length===1&&typeof serviceToken[0].id==='string');
+ expect(typeof app.id==='string'&&/^[0-9a-f-]{36}$/i.test(app.id));
+ const policies=await api('/access/apps/'+app.id+'/policies?per_page=100');
+ expect(policies.some(p=>p.decision==='non_identity'&&p.include?.length===1
+  &&p.include[0]?.service_token?.token_id===serviceToken[0].id));
  const settings=await api('/workers/scripts/'+worker+'/settings');
  const get=(name,type)=>{const hits=settings.bindings.filter(x=>x.name===name&&x.type===type);expect(hits.length===1);return hits[0];};
- expect(get('ACCESS_AUD','plain_text').text===app.aud
+ expect(get('ACCESS_AUD','plain_text').text!==app.aud
+  &&get('D06_STAGING_INGRESS_AUD','plain_text').text===app.aud
+  &&get('D06_INTERNAL_STAGING_ENABLED','plain_text').text==='true'
   &&get('ACCESS_TEAM_DOMAIN','plain_text').text==='odd-hat-efa1.cloudflareaccess.com'
   &&get('MEMORY_V2_TEST_ONLY','plain_text').text==='true'
   &&get('ACCESS_STAGING_MACHINE_ONLY','plain_text').text==='true'

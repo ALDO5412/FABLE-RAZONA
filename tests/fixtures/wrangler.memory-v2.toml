@@ -1,5 +1,5 @@
 name = "fable-memory-v2-local-only"
-main = "../../src/memory-v2/worker.ts"
+main = "../../src/memory-v2/canonical-entrypoint.ts"
 compatibility_date = "2026-10-01"
 
 [vars]

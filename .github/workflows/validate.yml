@@ -271,7 +271,7 @@ jobs:
           STAGING_CLIENT_ID: ${{ secrets.D06_STAGING_ACCESS_CLIENT_ID }}
           STAGING_CLIENT_SECRET: ${{ secrets.D06_STAGING_ACCESS_CLIENT_SECRET }}
           SIGNING_KEY: ${{ secrets.D06_SIGNING_KEY }}
-          STAGING_ORIGIN: ${{ vars.D06_CANONICAL_TEST_ORIGIN }}
+          STAGING_ORIGIN: ${{ vars.D06_STAGING_TEST_ORIGIN }}
           CF_ACCOUNT: '3543787b81dd7a1931a127706f3b1848'
         shell: bash
         run: |
