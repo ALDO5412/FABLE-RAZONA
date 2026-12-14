@@ -137,6 +137,21 @@ jobs:
                       return True
               return False
 
+          def staging_internal_link():
+              meta = get("/workers/scripts/fable-razona-staging/settings")
+              return any(b.get("type") == "service" and b.get("service") == "fable-memory-v2-canonical"
+                         for b in meta.get("bindings", []))
+
+          def custom_worker_domains():
+              rows = get("/workers/domains")
+              if not isinstance(rows, list): raise ValueError("bad_domain_inventory")
+              for label, worker in (("canonical_custom_domain", "fable-memory-v2-canonical"),
+                                    ("staging_custom_domain", "fable-razona-staging")):
+                  found = any(row.get("service") == worker and isinstance(row.get("hostname"), str)
+                              and row["hostname"] for row in rows)
+                  print(f"{label}={'CONFIRMED' if found else 'NOT_CONFIRMED'}")
+              return True
+
           def canonical_bindings():
               meta = get("/workers/scripts/fable-memory-v2-canonical/settings")
               b = {x["name"]:x for x in meta["bindings"]}
@@ -149,6 +164,8 @@ jobs:
                      report("named_access_service_token_active", token_active),
                      report("canonical_access_exact_token_service_policy", policy_inventory),
                      report("canonical_bridge_bindings", canonical_bindings)]
+          report("staging_binding_to_canonical_memory", staging_internal_link)
+          report("worker_domain_inventory_accessible", custom_worker_domains)
           print("Read-only preflight; no Access client secret transmitted and no D06 verification attempted.")
           if not all(checks): raise SystemExit(1)
           PY
