@@ -289,9 +289,11 @@ class ContrastTests(unittest.TestCase):
         self.assertEqual(caught.exception.gate, expected)
 
     def test_missing_mandate_payment_cycle(self):
-        e, c = self.setup_review()
-        del c["axes"]["ciclo_de_pago"]
-        self.denied(e)
+        for axis in ("ciclo_de_pago", "liquidacion_del_mandante_o_mandatario"):
+            with self.subTest(axis=axis):
+                e, c = self.setup_review()
+                del c["axes"][axis]
+                self.denied(e)
 
     def test_pending_cycle_cannot_claim_resolved_contrast(self):
         e, c = self.setup_review()
