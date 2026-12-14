@@ -253,7 +253,7 @@ jobs:
 
 
   remote-cryptographic-auth:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'architecture/fable-adaptive-intelligence-v1'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/d06-staging-machine-identity' && github.base_ref == 'feat/paicp-d06-content-review' && vars.D06_RUN_REMOTE_SESSION_CHECK == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -273,5 +273,13 @@ jobs:
           SIGNING_KEY: ${{ secrets.D06_SIGNING_KEY }}
           STAGING_ORIGIN: ${{ vars.D06_CANONICAL_TEST_ORIGIN }}
           CF_ACCOUNT: '3543787b81dd7a1931a127706f3b1848'
-        run: node scripts/verify-d06-canonical-machine.mjs
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          proof_dir="$(mktemp -d)"
+          trap 'rm -rf "$proof_dir"' EXIT
+          export D06_SESSION_PROOF="$proof_dir/receipt.json"
+          D06_SESSION_PHASE=write node scripts/verify-d06-canonical-machine.mjs
+          D06_SESSION_PHASE=read node scripts/verify-d06-canonical-machine.mjs
 

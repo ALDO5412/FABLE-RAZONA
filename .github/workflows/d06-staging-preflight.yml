@@ -6,6 +6,13 @@ on:
 permissions:
   contents: read
 jobs:
+  check-protocol-syntax:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node --check scripts/verify-d06-canonical-machine.mjs
   inventory:
     if: github.repository == 'ALDO5412/FABLE-RAZONA' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/d06-staging-machine-identity' && github.base_ref == 'feat/paicp-d06-content-review'
     runs-on: ubuntu-24.04

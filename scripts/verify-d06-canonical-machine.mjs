@@ -1,4 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
+import {readFile,writeFile} from 'node:fs/promises';
 import {issueD06,canonical} from './issue_d06.js';
 import {requestDigest} from '../src/d06-context.mjs';
 import {STAGING_D06_CASE} from '../src/memory-v2/access-principal.mjs';
@@ -59,23 +60,70 @@ try{
  phase='d06_grant_required';
  const noGrant=await fetchJson(endpoint+'?case_id='+STAGING_D06_CASE,{headers:access},8192);
  expect(noGrant.status===403&&noGrant.body.error==='D06_VERIFICATION_DENIED');
- phase='canonical_authenticated_legal_rejection';
- const nonce=randomUUID(),case_id=STAGING_D06_CASE;
- const payload=JSON.stringify({action:'legal_validate',case_id,state_id:'TEST-LEGAL-AUTH-'+nonce.toUpperCase(),
-  operation_id:'TEST-OP-'+nonce,expected_revision:0});
- const request=new Request(endpoint,{method:'POST',headers:{'content-type':'application/json'},body:payload});
+ const phaseArg=env.D06_SESSION_PHASE;
+ const proofPath=env.D06_SESSION_PROOF;
+ expect(['write','read'].includes(phaseArg)&&proofPath);
+ const sub='cf-access-machine:'+env.STAGING_CLIENT_ID,case_id=STAGING_D06_CASE;
  const output={claims:[]};
  const envelope={case_id,action_type:'ANALISIS',release_status:'CANDIDATE',product_hash:'a'.repeat(64),
   output,output_sha256:digest(output),legal_citations:[]};
- const sub='cf-access-machine:'+env.STAGING_CLIENT_ID;
- const signed=await issueD06(request,{principalSub:sub,envelope,memoryGrant:{principal_sub:sub,case_id,permissions:['LEGAL_VALIDATE']},signingKey:env.SIGNING_KEY});
- const result=await fetchJson(endpoint,{method:'POST',headers:{...access,'content-type':'application/json',
-  'x-fable-verification':JSON.stringify(signed)},body:payload},32768);
- const d=result.body.legal_decision;
- expect(result.status===422&&result.body.ok===false&&d?.outcome==='FAIL'
-  &&d.request_sha256===await requestDigest(request)
-  &&d.envelope_sha256===digest(envelope)&&d.output_sha256===digest(output)&&d.sources_sha256===digest([]));
- console.log(JSON.stringify({check:phase,passed:true,scope:'only_test_legal_rejection',artifact_identity:false,case_readiness:false}));
+ async function call(method,url,permission,body){
+  const headers=body===undefined?{}:{'content-type':'application/json'};
+  const request=new Request(url,{method,headers,body});
+  const signed=await issueD06(request,{principalSub:sub,envelope,
+   memoryGrant:{principal_sub:sub,case_id,permissions:[permission]},signingKey:env.SIGNING_KEY});
+  const response=await fetchJson(url,{method,headers:{...headers,...access,
+    'x-fable-verification':JSON.stringify(signed)},body},32768);
+  return {...response,request_sha256:await requestDigest(request)};
+ }
+ function receiptOk(r,descriptor){
+  expect(r?.schema===2&&r.case_id===case_id&&r.state_id===descriptor.state_id
+    &&r.operation_id===descriptor.operation_id&&r.actor_sub===sub&&r.expected_revision===0
+    &&r.revision===1&&/^[a-f0-9]{64}$/.test(r.payload_sha256)&&/^[a-f0-9]{64}$/.test(r.mac));
+ }
+ if(phaseArg==='write'){
+  phase='canonical_authenticated_legal_rejection';
+  const nonce=randomUUID();
+  const descriptor={state_id:'TEST-LEGAL-AUTH-'+nonce.toUpperCase(),operation_id:'TEST-OP-'+nonce};
+  const payload=JSON.stringify({action:'legal_validate',case_id,...descriptor,expected_revision:0});
+  const result=await call('POST',endpoint,'LEGAL_VALIDATE',payload);
+  const d=result.body.legal_decision,r=result.body.receipt;
+  expect(result.status===422&&result.body.ok===false&&d?.outcome==='FAIL'
+   &&d.request_sha256===result.request_sha256&&d.envelope_sha256===digest(envelope)
+   &&d.output_sha256===digest(output)&&d.sources_sha256===digest([]));
+  receiptOk(r,descriptor);
+  await writeFile(proofPath,JSON.stringify({...descriptor,decision_sha256:digest(d),
+   receipt_sha256:digest(r),write_request_sha256:result.request_sha256}),{flag:'wx',mode:0o600});
+  console.log(JSON.stringify({check:phase,passed:true,scope:'synthetic_test_only'}));
+ } else {
+  phase='canonical_independent_readback';
+  const proof=JSON.parse(await readFile(proofPath,'utf8'));
+  expect(Object.keys(proof).sort().join(',')==='decision_sha256,operation_id,receipt_sha256,state_id,write_request_sha256'
+    &&/^TEST-LEGAL-AUTH-[0-9A-F-]{36}$/.test(proof.state_id)
+    &&/^TEST-OP-[0-9a-f-]{36}$/.test(proof.operation_id)
+    &&['decision_sha256','receipt_sha256','write_request_sha256'].every(k=>/^[a-f0-9]{64}$/.test(proof[k])));
+  const uri=new URL(endpoint);
+  uri.searchParams.set('case_id',case_id);
+  uri.searchParams.set('state_id',proof.state_id);
+  const latest=await call('GET',uri,'MEMORY_READ');
+  uri.searchParams.set('revision','1');
+  const historical=await call('GET',uri,'MEMORY_HISTORY');
+  expect(new Set([proof.write_request_sha256,latest.request_sha256,historical.request_sha256]).size===3);
+  for(const restored of [latest,historical]){
+   expect(restored.status===200&&restored.body.ok===true&&typeof restored.body.value==='string');
+   const record=JSON.parse(restored.body.value);
+   const {schema,...decision}=record;
+   expect(schema==='FABLE_LEGAL_DECISION_V1'&&decision.outcome==='FAIL'
+     &&decision.request_sha256===proof.write_request_sha256&&digest(decision)===proof.decision_sha256);
+   const receipt=restored.body.receipt;
+   receiptOk(receipt,proof);
+   expect(digest(receipt)===proof.receipt_sha256
+    &&createHash('sha256').update(restored.body.value).digest('hex')===receipt.payload_sha256);
+  }
+  console.log(JSON.stringify({check:phase,passed:true,scope:'synthetic_legal_denial_receipt_only',
+   fresh_process:true,source_resubmitted:false,artifact_identity:false,
+   substantive_review:false,chatgpt_session:false,case_readiness:false}));
+ }
 }catch{
  console.error(JSON.stringify({check:phase,passed:false}));
  process.exitCode=1;
