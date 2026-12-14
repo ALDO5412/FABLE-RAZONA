@@ -14,6 +14,7 @@ jobs:
       - name: Check secret provisioning and approved configuration (no values)
         env:
           AUDIT: ${{ secrets.FABLE_AUDIT_READONLY }}
+          CF_AUDIT: ${{ secrets.CLOUDFLARE_AUDIT_TOKEN }}
           ACCESS_ID: ${{ secrets.D06_STAGING_ACCESS_CLIENT_ID }}
           ACCESS_SECRET: ${{ secrets.D06_STAGING_ACCESS_CLIENT_SECRET }}
           ORIGIN: ${{ vars.D06_CANONICAL_TEST_ORIGIN }}
@@ -27,9 +28,9 @@ jobs:
               def redirect_request(self, *args, **kwargs): return None
 
           opener = urllib.request.build_opener(NoRedirect())
-          def get(path, full=False):
+          def get(path, full=False, credential="AUDIT"):
               url = "https://api.cloudflare.com/client/v4/accounts/3543787b81dd7a1931a127706f3b1848" + path
-              req = urllib.request.Request(url, headers={"Authorization":"Bearer "+os.environ["AUDIT"],"Accept":"application/json"})
+              req = urllib.request.Request(url, headers={"Authorization":"Bearer "+os.environ[credential],"Accept":"application/json"})
               with opener.open(req, timeout=12) as response:
                   raw = response.read(4194305)
               if len(raw)>4194304: raise ValueError("oversized")
@@ -57,13 +58,13 @@ jobs:
 
           token_name = "FABLE-D06-STAGING-CI"
           token_entries = []
-          def token_inventory():
-              # Check the account's unfiltered list. Filtering on the API can
-              # hide a valid token and conflate a query issue with a wrong ID.
+          def read_token_inventory(credential):
+              # Read-only inventory, no Access credentials or values logged.
+              if not os.environ.get(credential): raise ValueError("missing_audit_credential")
               rows = []
               for page in range(1, 9):
                   result = get("/access/service_tokens?" +
-                               urllib.parse.urlencode({"page":page, "per_page":50}), full=True)
+                               urllib.parse.urlencode({"page":page, "per_page":50}), full=True, credential=credential)
                   batch = result.get("result")
                   if not isinstance(batch, list): raise ValueError("bad_token_inventory")
                   rows.extend(batch)
@@ -75,7 +76,17 @@ jobs:
                       break
               else:
                   raise ValueError("pagination_limit")
+              return rows
+
+          def token_inventory():
+              rows = read_token_inventory("AUDIT")
               print("token_inventory_returned_rows=" + ("CONFIRMED" if rows else "NOT_CONFIRMED"))
+              if not any(t.get("name") == token_name for t in rows):
+                  def second_inventory():
+                      observed = read_token_inventory("CF_AUDIT")
+                      rows.extend(observed)
+                      return any(t.get("name") == token_name for t in observed)
+                  report("secondary_audit_sees_named_token", second_inventory)
               print("submitted_id_visible_in_account=" +
                     ("CONFIRMED" if any(key and t.get("client_id") == key for t in rows)
                      else "NOT_CONFIRMED"))
