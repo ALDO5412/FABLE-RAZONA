@@ -189,10 +189,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Verify existing staging JWT and inventory trusted endpoints without disclosing credentials
+      - name: Inventory dedicated staging service credentials and trusted endpoints
         env:
           AUDIT_TOKEN: ${{ secrets.FABLE_AUDIT_READONLY }}
-          STAGING_JWT: ${{ secrets.STAGING_ACCESS_JWT }}
+          STAGING_CLIENT_ID: ${{ secrets.D06_STAGING_ACCESS_CLIENT_ID }}
+          STAGING_CLIENT_SECRET: ${{ secrets.D06_STAGING_ACCESS_CLIENT_SECRET }}
           BRIDGE_TOKEN: ${{ secrets.D06_BRIDGE_TOKEN }}
           SIGNING_KEY: ${{ secrets.D06_SIGNING_KEY }}
           TRANSPORT_TOKEN: ${{ secrets.D06_TRANSPORT_TOKEN }}
@@ -201,7 +202,7 @@ jobs:
         shell: bash
         run: |
           python3 - <<'PY'
-          import os, json, time, base64, urllib.request, urllib.error, urllib.parse
+          import os, json, urllib.request, urllib.error, urllib.parse
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*args,**kwargs): return None
           opener=urllib.request.build_opener(NoRedirect())
@@ -209,16 +210,8 @@ jobs:
           def report(check,ok,**extra):
               print(json.dumps(dict(check=check,success=bool(ok),**extra)))
               if not ok: failures.append(check)
-          for name in ("AUDIT_TOKEN","STAGING_JWT","BRIDGE_TOKEN","SIGNING_KEY","TRANSPORT_TOKEN","VERIFIER_URL"):
+          for name in ("AUDIT_TOKEN","STAGING_CLIENT_ID","STAGING_CLIENT_SECRET","BRIDGE_TOKEN","SIGNING_KEY","TRANSPORT_TOKEN","VERIFIER_URL"):
               report("present_"+name,bool(os.environ.get(name)))
-          try:
-              jwt=os.environ["STAGING_JWT"]
-              payload=jwt.split(".")[1]
-              claims=json.loads(base64.urlsafe_b64decode(payload+"="*(-len(payload)%4)))
-              issuer=claims.get("iss")
-              report("jwt_claims_unverified",issuer=="https://odd-hat-efa1.cloudflareaccess.com" and isinstance(claims.get("exp"),(int,float)) and claims["exp"]>time.time(),expired=not isinstance(claims.get("exp"),(int,float)) or claims["exp"]<=time.time())
-          except Exception:
-              report("jwt_claims_unverified",False)
           def api(path):
               req=urllib.request.Request("https://api.cloudflare.com/client/v4/accounts/"+os.environ["CF_ACCOUNT"]+path,headers={"Authorization":"Bearer "+os.environ["AUDIT_TOKEN"],"Accept":"application/json"})
               with opener.open(req,timeout=15) as res:
@@ -254,13 +247,13 @@ jobs:
                   report("anonymous_verifier_denied",status in (401,403),http=status)
           except Exception as e:
               report("verifier_reachability",False,error_type=type(e).__name__)
-          print(json.dumps({"scope":"credential_presence_unverified_claims_topology_negative_probe","runtime_authentication":"NOT_ACCREDITED","failed_checks":failures}))
+          print(json.dumps({"scope":"service_credential_presence_topology_negative_probe","runtime_authentication":"NOT_ACCREDITED","failed_checks":failures}))
           if failures: raise SystemExit(1)
           PY
 
 
   remote-cryptographic-auth:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'architecture/fable-adaptive-intelligence-v1'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/d06-staging-machine-identity' && github.base_ref == 'feat/paicp-d06-content-review' && vars.D06_RUN_REMOTE_SESSION_CHECK == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -272,107 +265,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Verify Access RS256 and exercise authenticated synthetic legal rejection on trusted host
+      - name: Exercise fresh machine assertion and independent legal rejection through the canonical bridge
         env:
           AUDIT_TOKEN: ${{ secrets.FABLE_AUDIT_READONLY }}
-          STAGING_JWT: ${{ secrets.STAGING_ACCESS_JWT }}
+          STAGING_CLIENT_ID: ${{ secrets.D06_STAGING_ACCESS_CLIENT_ID }}
+          STAGING_CLIENT_SECRET: ${{ secrets.D06_STAGING_ACCESS_CLIENT_SECRET }}
           SIGNING_KEY: ${{ secrets.D06_SIGNING_KEY }}
-          TRANSPORT_TOKEN: ${{ secrets.D06_TRANSPORT_TOKEN }}
-          VERIFIER_URL: ${{ secrets.PYTHON_VERIFIER_URL }}
-          ACCESS_CLIENT_ID: ${{ secrets.PYTHON_ACCESS_CLIENT_ID }}
-          ACCESS_CLIENT_SECRET: ${{ secrets.PYTHON_ACCESS_CLIENT_SECRET }}
+          STAGING_ORIGIN: ${{ vars.D06_STAGING_TEST_ORIGIN }}
           CF_ACCOUNT: '3543787b81dd7a1931a127706f3b1848'
         shell: bash
         run: |
-          node --input-type=module <<'JS'
-          import {createPublicKey,verify,randomUUID,createHash} from 'node:crypto';
-          import {issueD06,canonical} from './scripts/issue_d06.js';
-          import {requestDigest,D06_POLICY_VERSION,D06_POLICY_SHA256,D06_VERIFIER_VERSION} from './src/d06-context.mjs';
-          const log=(check,success,extra={})=>console.log(JSON.stringify({check,success,...extra}));
-          const requireCheck=(condition,code)=>{if(!condition)throw new Error(code);};
-          const digest=v=>createHash('sha256').update(canonical(v)).digest('hex');
-          const issuer='https://odd-hat-efa1.cloudflareaccess.com';
-          const staging='https://fable-razona-staging.aldofloresp.workers.dev';
-          const env=process.env;
-          let phase='credential_presence';
-          let httpStatus=null;
-          const safeCodes=new Set(['MISSING_SECRET','HTTP_FAILURE','BODY_LIMIT','API_FAILURE','STAGING_APP_NOT_UNIQUE','AUDIENCE_BINDING_MISMATCH','MALFORMED_JWT','ALGORITHM_OR_HEADER','KEY_NOT_UNIQUE','SIGNATURE_INVALID','ISSUER_OR_AUDIENCE','JWT_EXPIRED_OR_NOT_YET_VALID','PRINCIPAL_MISSING','INVALID_HOST_URL','INVALID_SECRET_LENGTH','ACCESS_SERVICE_CREDENTIALS_INCOMPLETE','INVALID_ISSUER_INPUT','MEMORY_GRANT_REQUIRED','CASE_MISMATCH','HOST_CONTEXT_MISMATCH','HOST_GRANT_MISMATCH','EXPECTED_AUTHENTICATED_REJECTION_MISSING']);
-          async function jsonFetch(url,init={}){
-            httpStatus=null;
-            const r=await fetch(url,{...init,redirect:'error',signal:AbortSignal.timeout(15000)});
-            httpStatus=r.status;
-            if(!r.ok&&phase==='trusted_host_transport'){
-              const mime=(r.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
-              log('host_http_evidence',false,{http_status:r.status,cloudflare_edge:r.headers.has('cf-ray'),access_header_present:r.headers.has('cf-access-denied')||r.headers.has('cf-access-authenticated-user-email'),response_format:mime==='application/json'?'JSON':mime==='text/html'?'HTML':'OTHER'});
-            }
-            requireCheck(r.ok,'HTTP_FAILURE');
-            const reader=r.body.getReader();let size=0;const chunks=[];
-            for(;;){const p=await reader.read();if(p.done)break;size+=p.value.length;if(size>4194304){await reader.cancel();throw Error('BODY_LIMIT');}chunks.push(Buffer.from(p.value));}
-            return JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          }
-          try {
-            requireCheck(['AUDIT_TOKEN','STAGING_JWT','SIGNING_KEY','TRANSPORT_TOKEN','VERIFIER_URL'].every(k=>!!env[k]),'MISSING_SECRET');
-            phase='trusted_staging_audience';
-            const base='https://api.cloudflare.com/client/v4/accounts/'+env.CF_ACCOUNT;
-            const api=async path=>{const x=await jsonFetch(base+path,{headers:{authorization:'Bearer '+env.AUDIT_TOKEN}});requireCheck(x.success===true,'API_FAILURE');return x.result;};
-            const apps=await api('/access/apps');
-            const matches=apps.filter(a=>a.name==='FABLE RAZONA STAGING');
-            requireCheck(matches.length===1&&typeof matches[0].aud==='string'&&matches[0].aud.length>0,'STAGING_APP_NOT_UNIQUE');
-            const aud=matches[0].aud;
-            const settings=await api('/workers/scripts/fable-razona-staging/settings');
-            const binding=settings.bindings.filter(b=>b.name==='ACCESS_AUD'&&b.type==='plain_text');
-            requireCheck(binding.length===1&&binding[0].text===aud,'AUDIENCE_BINDING_MISMATCH');
-            log(phase,true);
-            phase='jwt_rs256_signature';
-            const jwt=env.STAGING_JWT;
-            const parts=jwt.split('.');
-            requireCheck(parts.length===3&&parts.every(p=>/^[A-Za-z0-9_-]+$/.test(p)),'MALFORMED_JWT');
-            const header=JSON.parse(Buffer.from(parts[0],'base64url'));
-            requireCheck(header.alg==='RS256'&&typeof header.kid==='string'&&!header.crit,'ALGORITHM_OR_HEADER');
-            const jwks=await jsonFetch(issuer+'/cdn-cgi/access/certs');
-            const keys=jwks.keys.filter(k=>k.kid===header.kid&&k.kty==='RSA'&&(!k.alg||k.alg==='RS256')&&(!k.use||k.use==='sig'));
-            requireCheck(keys.length===1,'KEY_NOT_UNIQUE');
-            const key=createPublicKey({key:keys[0],format:'jwk'});
-            requireCheck(verify('RSA-SHA256',Buffer.from(parts[0]+'.'+parts[1]),key,Buffer.from(parts[2],'base64url')),'SIGNATURE_INVALID');
-            log(phase,true);
-            phase='jwt_claims_verified';
-            const c=JSON.parse(Buffer.from(parts[1],'base64url')), now=Math.floor(Date.now()/1000);
-            requireCheck(c.iss===issuer&&(Array.isArray(c.aud)?c.aud.includes(aud):c.aud===aud),'ISSUER_OR_AUDIENCE');
-            requireCheck(Number.isFinite(c.exp)&&c.exp>now&&(!Object.hasOwn(c,'nbf')||(Number.isFinite(c.nbf)&&c.nbf<=now))&&(!Object.hasOwn(c,'iat')||(Number.isFinite(c.iat)&&c.iat<=now+60)),'JWT_EXPIRED_OR_NOT_YET_VALID');
-            requireCheck(typeof c.sub==='string'&&c.sub.length>0&&typeof c.email==='string'&&c.email.length>0,'PRINCIPAL_MISSING');
-            log(phase,true);
-            phase='trusted_host_transport';
-            httpStatus=null;
-            const endpoint=new URL(env.VERIFIER_URL);
-            requireCheck(endpoint.protocol==='https:'&&!endpoint.username&&!endpoint.password&&!endpoint.search&&!endpoint.hash&&endpoint.pathname==='/verify'&&(!endpoint.port||endpoint.port==='443'),'INVALID_HOST_URL');
-            const host=endpoint.hostname.toLowerCase();
-            const suffixes=[['onrender.com','RENDER'],['workers.dev','CLOUDFLARE_WORKERS'],['trycloudflare.com','CLOUDFLARE_QUICK_TUNNEL'],['vercel.app','VERCEL'],['railway.app','RAILWAY'],['fly.dev','FLY'],['ngrok-free.app','NGROK'],['ngrok.io','NGROK'],['oraclecloud.com','ORACLE_CLOUD']];
-            const provider=suffixes.find(([suffix])=>host===suffix||host.endsWith('.'+suffix))?.[1]||'CUSTOM_OR_UNKNOWN';
-            const destinations=apps.flatMap(a=>[a.domain,...(Array.isArray(a.self_hosted_domains)?a.self_hosted_domains:[]),...(Array.isArray(a.destinations)?a.destinations.map(d=>d?.uri):[])]).filter(v=>typeof v==='string');
-            const exactMatch=destinations.some(v=>{try{return new URL(v.includes('://')?v:'https://'+v).hostname.toLowerCase()===host;}catch{return false;}});
-            log('verifier_host_classification',true,{provider,exact_access_host_match:exactMatch,scope:'account_inventory_only'});
-            requireCheck(env.TRANSPORT_TOKEN.length>=32&&env.SIGNING_KEY.length>=32,'INVALID_SECRET_LENGTH');
-            const case_id='TEST-LEGAL-AUTH-'+randomUUID().replaceAll('-','').toUpperCase();
-            const body=JSON.stringify({action:'legal_validate',case_id,state_id:'TEST-LEGAL-AUTH-0001',operation_id:'TEST-OP-'+randomUUID(),expected_revision:0});
-            const request=new Request(staging+'/v2/memory',{method:'POST',headers:{'content-type':'application/json'},body});
-            const output={claims:[]};
-            const envelope={case_id,action_type:'ANALISIS',release_status:'CANDIDATE',product_hash:'a'.repeat(64),output,output_sha256:digest(output),legal_citations:[]};
-            const signed=await issueD06(request,{principalSub:c.sub,envelope,memoryGrant:{principal_sub:c.sub,case_id,permissions:['LEGAL_VALIDATE']},signingKey:env.SIGNING_KEY});
-            const context={request_sha256:await requestDigest(request),principal_sub:c.sub,nonce:randomUUID(),policy_version:D06_POLICY_VERSION,policy_sha256:D06_POLICY_SHA256,verifier_version:D06_VERIFIER_VERSION};
-            requireCheck(Boolean(env.ACCESS_CLIENT_ID)===Boolean(env.ACCESS_CLIENT_SECRET),'ACCESS_SERVICE_CREDENTIALS_INCOMPLETE');
-            const headers={authorization:'Bearer '+env.TRANSPORT_TOKEN,'content-type':'application/json'};
-            if(env.ACCESS_CLIENT_ID){headers['CF-Access-Client-Id']=env.ACCESS_CLIENT_ID;headers['CF-Access-Client-Secret']=env.ACCESS_CLIENT_SECRET;}
-            log('trusted_host_access_credentials',true,{service_token_configured:Boolean(env.ACCESS_CLIENT_ID)});
-            const response=await jsonFetch(endpoint.href,{method:'POST',headers,body:JSON.stringify({token:JSON.stringify(signed),...context})});
-            requireCheck(response.status==='PASS'&&Object.entries(context).every(([k,v])=>response[k]===v),'HOST_CONTEXT_MISMATCH');
-            const grant=response.memory_authorization;
-            requireCheck(grant?.case_id===case_id&&Array.isArray(grant.permissions)&&grant.permissions.length===1&&grant.permissions[0]==='LEGAL_VALIDATE'&&grant.expires_at>Date.now()/1000,'HOST_GRANT_MISMATCH');
-            const d=response.legal_decision;
-            requireCheck(d?.outcome==='FAIL'&&d.envelope_sha256===digest(envelope)&&d.output_sha256===digest(output)&&d.sources_sha256===digest([]),'EXPECTED_AUTHENTICATED_REJECTION_MISSING');
-            log(phase,true,{scope:'direct_host_synthetic_negative_only',remote_d1:false,bridge_exercised:false});
-          }catch(e){
-            const code=safeCodes.has(e?.message)?e.message:(e instanceof SyntaxError?'INVALID_JSON':e?.name==='TimeoutError'?'TIMEOUT':e?.name==='AbortError'?'ABORTED':e instanceof TypeError?'TYPE_OR_NETWORK_FAILURE':'UNCLASSIFIED_FAILURE');
-            log(phase,false,{error_code:code,http_status:httpStatus});
-            process.exitCode=1;
-          }
-          JS
+          set -euo pipefail
+          umask 077
+          proof_dir="$(mktemp -d)"
+          trap 'rm -rf "$proof_dir"' EXIT
+          export D06_SESSION_PROOF="$proof_dir/receipt.json"
+          D06_SESSION_PHASE=write node scripts/verify-d06-canonical-machine.mjs
+          D06_SESSION_PHASE=read node scripts/verify-d06-canonical-machine.mjs
+

@@ -1,10 +1,11 @@
+import {forwardStagingMemory,type StagingGatewayEnv} from "./memory-v2/staging-ingress.js";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { PROJECT_MEMORY, memoryStatus } from "./project-memory.js";
 import { handleGoogleDrive } from "./google-drive.js";
 import { d1Diagnostics } from "./d1-diagnostics.js";
 import { syntheticMemory } from "./synthetic-memory.js";
 
-export interface Env {
+export interface Env extends StagingGatewayEnv {
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
   DEEPSEEK_API_KEY?: string;
@@ -52,6 +53,7 @@ export async function authorize(request: Request, env: Env): Promise<boolean> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if(env.D06_STAGING_GATEWAY_ENABLED==="true"&&url.pathname==="/v2/memory") return forwardStagingMemory(request,env);
     // A public liveness probe contains no project or case details.
     if (url.pathname === "/healthz" && request.method === "GET") return json({ok:true});
     if (!(await authorize(request, env))) return json({ok:false,error:"UNAUTHORIZED"},401);

@@ -1,4 +1,5 @@
-import {createRemoteJWKSet,jwtVerify} from 'jose';
+import {createRemoteJWKSet,jwtVerify,type JWTVerifyGetKey} from 'jose';
+import {accessPrincipal,type AccessPrincipal} from './access-principal.mjs';
 import {observeEmbedding,type EmbeddingEnv} from './embeddings.js';
 import {mediate,type LegalDecision} from './mediation.js';
 import {load,loadRevision,recoverContext,searchSemantic,authorizeEmbedding,save,saveProviderEmbedding,persistLegalDecision,MemoryFault,type Env as StoreEnv,type SaveCommand} from './service.js';
@@ -7,25 +8,28 @@ export interface WorkerEnv extends StoreEnv, EmbeddingEnv {
  ACCESS_TEAM_DOMAIN?:string;
  ACCESS_AUD?:string;
  ACCESS_ALLOWED_EMAIL?:string;
+ ACCESS_STAGING_MACHINE_ONLY?:string;
+ ACCESS_STAGING_MACHINE_CLIENT_ID?:string;
  D06_VERIFIER?:Pick<Fetcher,'fetch'>;
  D06_BRIDGE_TOKEN?:string;
 }
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'};
 const json=(payload:unknown,status=200)=>Response.json(payload,{status,headers});
 
-export async function authenticate(request:Request,env:WorkerEnv):Promise<{sub:string}|null>{
+export async function verifyAccessPrincipal(token:string,env:WorkerEnv,keyset:JWTVerifyGetKey):Promise<AccessPrincipal|null>{
  if(env.MEMORY_V2_TEST_ONLY!=='true'||!env.ACCESS_TEAM_DOMAIN||!env.ACCESS_AUD||!env.ACCESS_ALLOWED_EMAIL)return null;
- if(!/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(env.ACCESS_TEAM_DOMAIN))return null;
- const token=request.headers.get('cf-access-jwt-assertion');if(!token)return null;
+ if(!/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(env.ACCESS_TEAM_DOMAIN)||!token||token.length>16384)return null;
  try {
-  const issuer='https://'+env.ACCESS_TEAM_DOMAIN;
-  const keyset=createRemoteJWKSet(new URL(issuer+'/cdn-cgi/access/certs'));
-  const verified=await jwtVerify(token,keyset,{issuer,audience:env.ACCESS_AUD,algorithms:['RS256'],requiredClaims:['sub','exp','email']});
-  const email=verified.payload.email;
-  if(typeof verified.payload.sub!=='string'||!verified.payload.sub
-    ||typeof email!=='string'||email.trim().toLowerCase()!==env.ACCESS_ALLOWED_EMAIL.toLowerCase())return null;
-  return {sub:verified.payload.sub};
+  const verified=await jwtVerify(token,keyset,{issuer:'https://'+env.ACCESS_TEAM_DOMAIN,audience:env.ACCESS_AUD,algorithms:['RS256'],requiredClaims:['sub','exp']});
+  return accessPrincipal(verified.payload,env);
  }catch{return null}
+}
+
+export async function authenticate(request:Request,env:WorkerEnv):Promise<AccessPrincipal|null>{
+ const token=request.headers.get('cf-access-jwt-assertion');
+ if(!token||!env.ACCESS_TEAM_DOMAIN||!/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(env.ACCESS_TEAM_DOMAIN))return null;
+ const keyset=createRemoteJWKSet(new URL('https://'+env.ACCESS_TEAM_DOMAIN+'/cdn-cgi/access/certs'));
+ return verifyAccessPrincipal(token,env,keyset);
 }
 
 // Only called after an authenticated request by the worker entrypoint.
@@ -91,6 +95,9 @@ export default {
   if(path!=='/v2/memory')return json({ok:false,error:'NOT_FOUND'},404);
   const principal=await authenticate(request,env);
   if(!principal)return json({ok:false,error:'UNAUTHORIZED'},401);
+  // Service identities enter only through the named internal staging binding.
+  if(principal.kind!=='human')return json({ok:false,error:'HUMAN_ENTRYPOINT_REQUIRED'},403);
   return authorizedRequest(request,env,principal);
  }
 };
+

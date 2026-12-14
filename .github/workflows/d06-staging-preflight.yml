@@ -1,0 +1,171 @@
+name: D06 private staging preflight
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: ['.github/workflows/d06-staging-preflight.yml', 'scripts/verify-d06-canonical-machine.mjs']
+permissions:
+  contents: read
+jobs:
+  check-protocol-syntax:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node --check scripts/verify-d06-canonical-machine.mjs
+  inventory:
+    if: github.repository == 'ALDO5412/FABLE-RAZONA' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/d06-staging-machine-identity' && github.base_ref == 'feat/paicp-d06-content-review'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Check secret provisioning and approved configuration (no values)
+        env:
+          AUDIT: ${{ secrets.FABLE_AUDIT_READONLY }}
+          CF_AUDIT: ${{ secrets.CLOUDFLARE_AUDIT_TOKEN }}
+          ACCESS_ID: ${{ secrets.D06_STAGING_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.D06_STAGING_ACCESS_CLIENT_SECRET }}
+          ORIGIN: ${{ vars.D06_STAGING_TEST_ORIGIN }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request, urllib.error, urllib.parse
+          from datetime import datetime, timezone
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs): return None
+
+          opener = urllib.request.build_opener(NoRedirect())
+          def get(path, full=False, credential="AUDIT"):
+              url = "https://api.cloudflare.com/client/v4/accounts/3543787b81dd7a1931a127706f3b1848" + path
+              req = urllib.request.Request(url, headers={"Authorization":"Bearer "+os.environ[credential],"Accept":"application/json"})
+              with opener.open(req, timeout=12) as response:
+                  raw = response.read(4194305)
+              if len(raw)>4194304: raise ValueError("oversized")
+              msg = json.loads(raw)
+              if msg.get("success") is not True: raise ValueError("api_rejected")
+              return msg if full else msg["result"]
+
+          def report(name, action):
+              try: result = bool(action())
+              except urllib.error.HTTPError as e:
+                  print(f"{name}=UNVERIFIED_HTTP_{e.code}")
+                  return False
+              except Exception:
+                  print(f"{name}=UNVERIFIED")
+                  return False
+              print(f"{name}={'CONFIRMED' if result else 'NOT_CONFIRMED'}")
+              return result
+
+          key = os.environ.get("ACCESS_ID","")
+          checks = [
+              report("client_id_shape", lambda: re.fullmatch(r"[a-f0-9]{32}\.access", key)),
+              report("client_secret_present", lambda: len(os.environ.get("ACCESS_SECRET","")) >= 32),
+              report("staging_origin_configured", lambda: bool(os.environ.get("ORIGIN"))),
+          ]
+
+          token_name = "FABLE-D06-STAGING-CI"
+          token_entries = []
+          def read_token_inventory(credential):
+              # Read-only inventory, no Access credentials or values logged.
+              if not os.environ.get(credential): raise ValueError("missing_audit_credential")
+              rows = []
+              for page in range(1, 9):
+                  result = get("/access/service_tokens?" +
+                               urllib.parse.urlencode({"page":page, "per_page":50}), full=True, credential=credential)
+                  batch = result.get("result")
+                  if not isinstance(batch, list): raise ValueError("bad_token_inventory")
+                  rows.extend(batch)
+                  meta = result.get("result_info") or {}
+                  last = meta.get("total_pages")
+                  if type(last) is int:
+                      if page >= last: break
+                  elif len(batch) < 50:
+                      break
+              else:
+                  raise ValueError("pagination_limit")
+              return rows
+
+          def token_inventory():
+              rows = read_token_inventory("AUDIT")
+              print("token_inventory_returned_rows=" + ("CONFIRMED" if rows else "NOT_CONFIRMED"))
+              if not any(t.get("name") == token_name for t in rows):
+                  def second_inventory():
+                      observed = read_token_inventory("CF_AUDIT")
+                      rows.extend(observed)
+                      return any(t.get("name") == token_name for t in observed)
+                  report("secondary_audit_sees_named_token", second_inventory)
+              print("submitted_id_visible_in_account=" +
+                    ("CONFIRMED" if any(key and t.get("client_id") == key for t in rows)
+                     else "NOT_CONFIRMED"))
+              token_entries.extend(t for t in rows if t.get("name") == token_name)
+              return len(token_entries) == 1
+
+          def token_matches():
+              return len(token_entries) == 1 and token_entries[0].get("client_id") == key
+
+          def token_active():
+              if len(token_entries) != 1: return False
+              tok = token_entries[0]
+              expiry = datetime.fromisoformat(tok["expires_at"].replace("Z", "+00:00"))
+              return tok.get("enabled", True) is True and expiry > datetime.now(timezone.utc)
+
+          def policy_inventory():
+              apps = get("/access/apps?per_page=100")
+              name = "FABLE RAZONA STAGING"
+              found = [a for a in apps if a.get("name") == name]
+              if len(found) != 1:
+                  print("staging_access_application=NOT_CONFIRMED")
+                  return False
+              print("staging_access_application=CONFIRMED")
+              app = found[0]
+              destinations = [app.get("domain"), *(app.get("self_hosted_domains") or []),
+                              *((x.get("uri") if isinstance(x, dict) else None)
+                                for x in (app.get("destinations") or []))]
+              print("staging_access_destination_present=" +
+                    ("CONFIRMED" if any(isinstance(x, str) and x.strip() for x in destinations) else "NOT_CONFIRMED"))
+              app_id = app.get("id", "")
+              if not re.fullmatch(r"[0-9a-fA-F-]{36}", app_id): raise ValueError("bad_app_id")
+              policies = get("/access/apps/" + app_id + "/policies?per_page=100")
+              if len(token_entries) != 1: return False
+              token_id = token_entries[0].get("id")
+              if not token_id: return False
+              # Require a dedicated, exact-token Service Auth include.
+              for p in policies:
+                  if p.get("decision") != "non_identity": continue
+                  include = p.get("include") or []
+                  if include == [{"service_token":{"token_id":token_id}}]:
+                      return True
+              return False
+
+          def staging_internal_link():
+              meta = get("/workers/scripts/fable-razona-staging/settings")
+              return any(b.get("type") == "service" and b.get("service") == "fable-memory-v2-canonical"
+                         and b.get("entrypoint") == "StagingMemoryV2" for b in meta.get("bindings", []))
+
+          def custom_worker_domains():
+              rows = get("/workers/domains")
+              if not isinstance(rows, list): raise ValueError("bad_domain_inventory")
+              for label, worker in (("canonical_custom_domain", "fable-memory-v2-canonical"),
+                                    ("staging_custom_domain", "fable-razona-staging")):
+                  found = any(row.get("service") == worker and isinstance(row.get("hostname"), str)
+                              and row["hostname"] for row in rows)
+                  print(f"{label}={'CONFIRMED' if found else 'NOT_CONFIRMED'}")
+              return True
+
+          def canonical_bindings():
+              meta = get("/workers/scripts/fable-memory-v2-canonical/settings")
+              b = {x["name"]:x for x in meta["bindings"]}
+              return (b.get("D06_VERIFIER",{}).get("type") == "service"
+                      and b["D06_VERIFIER"].get("service") == "fable-razona-d06-staging"
+                      and b.get("D06_BRIDGE_TOKEN",{}).get("type") == "secret_text")
+
+          checks += [report("named_access_service_token_exists", token_inventory),
+                     report("named_access_service_token_matches_client_id", token_matches),
+                     report("named_access_service_token_active", token_active),
+                     report("staging_access_exact_token_service_policy", policy_inventory),
+                     report("canonical_bridge_bindings", canonical_bindings)]
+          report("staging_binding_to_canonical_memory", staging_internal_link)
+          report("worker_domain_inventory_accessible", custom_worker_domains)
+          print("Read-only preflight; no Access client secret transmitted and no D06 verification attempted.")
+          if not all(checks): raise SystemExit(1)
+          PY
