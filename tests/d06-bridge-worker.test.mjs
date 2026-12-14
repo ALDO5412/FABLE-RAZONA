@@ -18,7 +18,7 @@ test('D06 bridge calls the actual authenticated Python HTTP verifier and returns
   assert.equal((await fetch(host.url,{method:'POST',body:JSON.stringify(payload())})).status,401);
   const direct=await fetch(host.url,{method:'POST',headers:{authorization:'Bearer '+transportKey,'content-type':'application/json'},body:JSON.stringify(payload())});
   assert.equal(direct.status,200,await direct.text());
-  const response=await rpc(mf);assert.equal(response.status,200);assert.deepEqual(await response.json(),{status:'PASS',...context});
+  const input=payload();const response=await rpc(mf,input);assert.equal(response.status,200);assert.deepEqual(await response.json(),{status:'PASS',...context,memory_authorization:JSON.parse(input.token).payload.memory_authorization});
   assert.equal((await rpc(mf,{...payload(),token:'forged'})).status,403);assert.equal(calls,2);
   assert.equal((await rpc(mf,payload(),'wrong')).status,401);assert.equal(calls,2);
  }finally{await mf.dispose();await host.close();}
