@@ -1,0 +1,9 @@
+name = "fable-memory-v2-d06-test"
+main = "src/memory-v2/canonical-entrypoint.ts"
+compatibility_date = "2026-10-01"
+workers_dev = false
+preview_urls = false
+
+[vars]
+MEMORY_V2_TEST_ONLY = "true"
+D06_INTERNAL_STAGING_ENABLED = "false"

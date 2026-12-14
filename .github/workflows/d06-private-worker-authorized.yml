@@ -1,0 +1,32 @@
+name: Desplegar solo Worker privado D06 TEST
+on:
+  push:
+    branches: [test/d06-private-worker-authorized]
+permissions:
+  contents: read
+concurrency:
+  group: fable-memory-v2-d06-test-private-rollout
+  cancel-in-progress: false
+jobs:
+  private-worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD^)" = '5754bc6409a04ec62862f305407c4c7faefa277c'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run check
+      - run: npm exec -- wrangler deploy --dry-run --config wrangler.d06-private-test.toml --outdir .d06-private-bundle
+      - run: node --check scripts/deploy-d06-private-worker.mjs
+      - name: Install exact canonical bundle in the private TEST Worker only
+        env:
+          D06_WORKER_PROVISION_TOKEN: ${{ secrets.D06_WORKER_PROVISION_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/deploy-d06-private-worker.mjs
