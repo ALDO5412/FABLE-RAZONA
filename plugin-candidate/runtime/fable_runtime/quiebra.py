@@ -26,6 +26,7 @@ OFFICIAL_SOURCES = MappingProxyType({
     "FRAUDE_PAGOS": "https://www.bcn.cl/leychile/navegar?idNorma=236736",
     "FIRMA_ELECTRONICA": "https://www.bcn.cl/leychile/navegar?idNorma=196640",
     "FINALIDAD_DATOS": "https://www.bcn.cl/leychile/navegar?idNorma=1037366",
+    "REDECO": "https://www.bcn.cl/leychile/navegar?idNorma=1204681",
     "SUPERIR": "https://www.superir.gob.cl/biblioteca-digital/normas/",
     "PODER_JUDICIAL": "https://www.pjud.cl/portal-unificado-sentencias",
 })
@@ -94,6 +95,8 @@ MODULES = MappingProxyType(dict(
     FRAUDE_PAGOS=spec("Operaciones electrónicas impugnadas", "operacion aviso reclamo denuncia autorizacion", "FRAUDE_PAGOS", "Distinguir fraude en pagos de impugnación del contrato; contrastar plazos, prueba y régimen temporal."),
     PRUEBA_ELECTRONICA=spec("Prueba electrónica", "documento firma identidad integridad", "FIRMA_ELECTRONICA CIVIL", "Distinguir autenticación, consentimiento, integridad y valor probatorio."),
     FINALIDAD_DATOS=spec("Finalidad de datos comerciales", "dato finalidad destinatario fecha_comunicacion", "FINALIDAD_DATOS", "Contrastar finalidad crediticia, destinatario y restricciones; no inferir extinción de deuda."),
+    COBRANZA_EXTRAJUDICIAL=spec("Cobranza extrajudicial", "acreedor obligacion gestiones canales etapa", "CONSUMO PROCESAL", "Contrastar frecuencia, separación, privacidad, procedimiento judicial y pago directo conforme a normas vigentes."),
+    REGISTRO_DEUDA=spec("Registro de Deuda Consolidada", "obligacion reportante dato acceso solicitud", "REDECO", "Distinguir reporte, acceso, consentimiento, cuotas, rectificación y cancelación; verificar implementación gradual."),
     PENAL_CONCURSAL=spec("Riesgos penales concursales", "hecho fecha_hecho intervinientes evidencia_cargo evidencia_descargo", "CONCURSAL PENAL", "Contrastar elementos, indicios y descargos sin atribuir responsabilidad."),
 ))
 
@@ -120,7 +123,7 @@ def _norm_source(url):
     if uri.hostname in {"bcn.cl", "www.bcn.cl"} and uri.path.lower() == "/leychile/navegar":
         ids = {"1058072":"CONCURSAL", "172986":"CIVIL", "1974":"COMERCIO",
                "22740":"PROCESAL", "207436":"LABORAL", "6374":"TRIBUTARIO",
-               "1984":"PENAL", "61438":"CONSUMO", "236736":"FRAUDE_PAGOS", "196640":"FIRMA_ELECTRONICA", "1037366":"FINALIDAD_DATOS"}
+               "1984":"PENAL", "61438":"CONSUMO", "1204681":"REDECO", "236736":"FRAUDE_PAGOS", "196640":"FIRMA_ELECTRONICA", "1037366":"FINALIDAD_DATOS"}
         observed = q.get("idNorma", []) + q.get("i", [])
         legal = q.get("idLey", [])
         if observed and legal:
@@ -129,6 +132,8 @@ def _norm_source(url):
             return ids.get(observed[0])
         if len(legal) == 1 and legal[0] in {"20009", "19799", "20575"}:
             return {"20009":"FRAUDE_PAGOS", "19799":"FIRMA_ELECTRONICA", "20575":"FINALIDAD_DATOS"}[legal[0]]
+        if legal == ["21680"]:
+            return "REDECO"
         if legal == ["20720"]:
             return "CONCURSAL"
         if legal == ["21563"]:
@@ -162,6 +167,8 @@ ROUTE_AXES = MappingProxyType({
     "FRAUDE_PAGOS": ("ambito_legal", "plazo_aviso_reclamo", "respaldo_denuncia", "carga_probatoria", "autenticacion_y_consentimiento", "normativa_cmf_vigente"),
     "PRUEBA_ELECTRONICA": ("tipo_firma", "solemnidades", "atribucion", "valor_probatorio"),
     "FINALIDAD_DATOS": ("finalidad_crediticia", "destinatario_autorizado", "restricciones_comunicacion", "normas_concurrentes"),
+    "COBRANZA_EXTRAJUDICIAL": ("frecuencia_telefonica_visitas", "frecuencia_otros_medios", "separacion_gestiones", "horario_habil", "privacidad_terceros", "apariencia_judicial", "registro_gestiones", "inicio_procedimiento_judicial", "pago_directo"),
+    "REGISTRO_DEUDA": ("implementacion_gradual", "obligacion_reportable", "consentimiento_acceso", "finalidad_acceso", "exigibilidad_o_extincion_por_cuota", "prescripcion", "exactitud_dato", "rectificacion_y_cancelacion", "plazos_respuesta"),
     "EXTINCION": ("alcance_subjetivo", "obligaciones_excluidas", "mala_fe"),
 })
 DECISIONS = frozenset(("PROCEDE", "NO_PROCEDE", "CAMBIA_VIA", "CAMBIA_PLAZO",
