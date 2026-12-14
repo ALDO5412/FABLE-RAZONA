@@ -1,0 +1,29 @@
+name: D06 conectar puente y D1 solo TEST
+on:
+  push:
+    branches: [test/d06-private-bindings-rollout]
+permissions:
+  contents: read
+concurrency:
+  group: fable-d06-staging-bindings-rollout
+  cancel-in-progress: false
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm exec -- wrangler deploy --dry-run --config wrangler.d06-typed-bridge-test.toml --outdir .typed-d06
+      - name: Vincular solo el puente STAGING y D1 TEST, con entrada desactivada
+        env:
+          D06_WORKER_PROVISION_TOKEN: ${{ secrets.D06_WORKER_PROVISION_TOKEN }}
+          D06_BRIDGE_TOKEN: ${{ secrets.D06_BRIDGE_TOKEN }}
+        run: node scripts/connect-d06-private-test.mjs

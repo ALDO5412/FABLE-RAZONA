@@ -1,0 +1,5 @@
+name = "fable-razona-d06-staging"
+main = "d06-bridge-worker/src/index.ts"
+compatibility_date = "2026-10-01"
+workers_dev = false
+preview_urls = false
