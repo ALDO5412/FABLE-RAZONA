@@ -23,6 +23,9 @@ OFFICIAL_SOURCES = MappingProxyType({
     "TRIBUTARIO": "https://www.bcn.cl/leychile/navegar?idNorma=6374",
     "CONSUMO": "https://www.bcn.cl/leychile/navegar?idNorma=61438",
     "PENAL": "https://www.bcn.cl/leychile/navegar?idNorma=1984",
+    "FRAUDE_PAGOS": "https://www.bcn.cl/leychile/navegar?idNorma=236736",
+    "FIRMA_ELECTRONICA": "https://www.bcn.cl/leychile/navegar?idNorma=196640",
+    "FINALIDAD_DATOS": "https://www.bcn.cl/leychile/navegar?idNorma=1037366",
     "SUPERIR": "https://www.superir.gob.cl/biblioteca-digital/normas/",
     "PODER_JUDICIAL": "https://www.pjud.cl/portal-unificado-sentencias",
 })
@@ -88,6 +91,9 @@ MODULES = MappingProxyType(dict(
     SUCESIONES=spec("Sucesiones, cesiones y patrimonio concursal", "fecha_fallecimiento calidad_invocada titulo_sucesorio inventario cesiones individualizacion_cuota", "CIVIL CONCURSAL", "Separar titularidad y cuota hereditaria de bienes singulares; contrastar pasivo hereditario y efectos concursales sin presumir dominio ni oponibilidad."),
     EXTINCION=spec("Extinción de obligaciones y saldos insolutos", "resolucion_termino fecha_termino firmeza obligaciones excepciones garantes", "CIVIL CONCURSAL", "Distinguir modo civil de extinción, término concursal, excepciones, mala fe y alcance respecto de garantes; no presume extinción universal."),
     TRANSFRONTERIZA=spec("Insolvencia transfronteriza", "estado_origen resolucion_extranjera representacion_extranjera centro_intereses bienes_en_chile pretension_reconocimiento", "CONCURSAL PROCESAL", "Separar acceso, reconocimiento, carácter principal o no principal, medidas y alcance territorial; no presume eficacia automática."),
+    FRAUDE_PAGOS=spec("Operaciones electrónicas impugnadas", "operacion aviso reclamo denuncia autorizacion", "FRAUDE_PAGOS", "Distinguir fraude en pagos de impugnación del contrato; contrastar plazos, prueba y régimen temporal."),
+    PRUEBA_ELECTRONICA=spec("Prueba electrónica", "documento firma identidad integridad", "FIRMA_ELECTRONICA CIVIL", "Distinguir autenticación, consentimiento, integridad y valor probatorio."),
+    FINALIDAD_DATOS=spec("Finalidad de datos comerciales", "dato finalidad destinatario fecha_comunicacion", "FINALIDAD_DATOS", "Contrastar finalidad crediticia, destinatario y restricciones; no inferir extinción de deuda."),
     PENAL_CONCURSAL=spec("Riesgos penales concursales", "hecho fecha_hecho intervinientes evidencia_cargo evidencia_descargo", "CONCURSAL PENAL", "Contrastar elementos, indicios y descargos sin atribuir responsabilidad."),
 ))
 
@@ -114,13 +120,15 @@ def _norm_source(url):
     if uri.hostname in {"bcn.cl", "www.bcn.cl"} and uri.path.lower() == "/leychile/navegar":
         ids = {"1058072":"CONCURSAL", "172986":"CIVIL", "1974":"COMERCIO",
                "22740":"PROCESAL", "207436":"LABORAL", "6374":"TRIBUTARIO",
-               "1984":"PENAL", "61438":"CONSUMO"}
+               "1984":"PENAL", "61438":"CONSUMO", "236736":"FRAUDE_PAGOS", "196640":"FIRMA_ELECTRONICA", "1037366":"FINALIDAD_DATOS"}
         observed = q.get("idNorma", []) + q.get("i", [])
         legal = q.get("idLey", [])
         if observed and legal:
             _deny("FUENTE", "identificadores normativos ambiguos")
         if observed and len(observed) == 1:
             return ids.get(observed[0])
+        if len(legal) == 1 and legal[0] in {"20009", "19799", "20575"}:
+            return {"20009":"FRAUDE_PAGOS", "19799":"FIRMA_ELECTRONICA", "20575":"FINALIDAD_DATOS"}[legal[0]]
         if legal == ["20720"]:
             return "CONCURSAL"
         if legal == ["21563"]:
@@ -151,6 +159,9 @@ ROUTE_AXES = MappingProxyType({
                  "tercero_y_buena_fe", "compensacion_u_otro_titulo", "deuda_impugnada"),
     "REVOCATORIA": ("fecha_inicio_concursal", "tipo_de_acto", "vinculacion_de_partes",
                     "onerosidad_y_pago", "perjuicio", "plazo_de_accion"),
+    "FRAUDE_PAGOS": ("ambito_legal", "plazo_aviso_reclamo", "respaldo_denuncia", "carga_probatoria", "autenticacion_y_consentimiento", "normativa_cmf_vigente"),
+    "PRUEBA_ELECTRONICA": ("tipo_firma", "solemnidades", "atribucion", "valor_probatorio"),
+    "FINALIDAD_DATOS": ("finalidad_crediticia", "destinatario_autorizado", "restricciones_comunicacion", "normas_concurrentes"),
     "EXTINCION": ("alcance_subjetivo", "obligaciones_excluidas", "mala_fe"),
 })
 DECISIONS = frozenset(("PROCEDE", "NO_PROCEDE", "CAMBIA_VIA", "CAMBIA_PLAZO",
