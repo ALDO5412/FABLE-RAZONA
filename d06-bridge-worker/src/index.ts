@@ -1,3 +1,4 @@
+import {verifiedAuthorization} from "../../src/d06-authorization.js";
 import {boundedText} from "../../src/d07-storage.js";
 import {D06_POLICY_VERSION,D06_POLICY_SHA256,D06_VERIFIER_VERSION} from "../../src/d06-mediation.js";
 interface Env {
@@ -35,22 +36,9 @@ export default {
     if(response.status!==200)return deny();
     const result=JSON.parse(await boundedText(response.body,8192));
     if(result?.status!=="PASS" || !fields.every(k=>result[k]===input[k]))return deny();
-    // Preserve only the authenticated, request-bound authorization and legal decision.
-    const grant=result.memory_authorization;
-    const allowed=new Set(["MEMORY_READ","MEMORY_WRITE","MEMORY_HISTORY","MEMORY_SEARCH","MEMORY_INFERENCE","LEGAL_VALIDATE"]);
-    if(!grant || Object.keys(grant).sort().join(",")!=="case_id,expires_at,issued_at,permissions"
-      || typeof grant.case_id!=="string" || !/^TEST-[A-Z0-9_-]{4,60}$/.test(grant.case_id)
-      || !Array.isArray(grant.permissions) || !grant.permissions.length || grant.permissions.some((p:unknown)=>!allowed.has(p as string))
-      || new Set(grant.permissions).size!==grant.permissions.length
-      || !Number.isFinite(grant.issued_at) || !Number.isFinite(grant.expires_at)
-      || grant.issued_at>Date.now()/1000 || grant.expires_at<=Date.now()/1000 || grant.expires_at>grant.issued_at+60)return deny();
-    const legal=grant.permissions.includes("LEGAL_VALIDATE");
-    const decision=result.legal_decision;
-    if(legal && (grant.permissions.length!==1 || !decision || !["PASS","FAIL"].includes(decision.outcome)
-      || !["envelope_sha256","output_sha256","sources_sha256"].every(k=>typeof decision[k]==="string" && /^[a-f0-9]{64}$/.test(decision[k]))))return deny();
-    if(!legal && decision!==undefined)return deny();
-    return Response.json({status:"PASS",...Object.fromEntries(fields.map(k=>[k,result[k]])),memory_authorization:grant,
-      ...(legal?{legal_decision:{outcome:decision.outcome,envelope_sha256:decision.envelope_sha256,output_sha256:decision.output_sha256,sources_sha256:decision.sources_sha256}}:{})},{headers:{"cache-control":"no-store"}});
+    const authorization=verifiedAuthorization(result);
+    if(!authorization)return deny();
+    return Response.json({status:"PASS",...Object.fromEntries(fields.map(k=>[k,result[k]])),...authorization},{headers:{"cache-control":"no-store"}});
    };
    const timeout=new Promise<Response>(resolve=>{timer=setTimeout(()=>{controller.abort();resolve(deny());},BRIDGE_TIMEOUT_MS);});
    return await Promise.race([execute(),timeout]);
