@@ -13,12 +13,16 @@ export function evaluateReview(raw:string,matrix:string,hash:string){
  const findings=request.fact_ids.map(fact_id=>{
   const row=byFact.get(fact_id);
   const issues:string[]=[];
-  if(!row)issues.push('MISSING_EVIDENCE');
-  else {
-   if(!row.support)issues.push('NO_SUPPORT');
-   if(row.contradict)issues.push('CONTRARY_EVIDENCE_REQUIRES_REVIEW');
+  if(request.kind!=='DISMISSAL'){
+   if(!row)issues.push('MISSING_EVIDENCE');
+   else {
+    if(!row.support)issues.push('NO_SUPPORT');
+    if(row.contradict)issues.push('CONTRARY_EVIDENCE_REQUIRES_REVIEW');
+   }
   }
-  return {fact_id,issues};
+  // A dismissal draft can document absence of inculpatory evidence; it cannot
+  // claim legal sufficiency. Preserve both directions and absence explicitly.
+  return {fact_id,issues,...(request.kind==='DISMISSAL'?{support:row?.support??0,contradict:row?.contradict??0,assessment:!row?'NO_LINKED_EVIDENCE':row.support?'INCULPATORY_SUPPORT_REQUIRES_EXPLANATION':'NO_INCULPATORY_SUPPORT'}:{})};
  });
  const omitted=[...byFact.keys()].filter(id=>!request.fact_ids.includes(id)).sort();
  return {schema:'FABLE_FS_REVIEW_RESULT_V1',request,matrix_payload_sha256:hash,findings,omitted_fact_ids:omitted,
