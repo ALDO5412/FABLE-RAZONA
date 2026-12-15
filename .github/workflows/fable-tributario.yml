@@ -1,0 +1,83 @@
+name: FABLE TRIBUTARIO - reconciliacion canonica
+on:
+  push:
+    branches: [feature/fable-tributario-reconciled]
+  pull_request:
+    branches: [architecture/fable-adaptive-intelligence-v1]
+    paths:
+      - '.github/workflows/fable-tributario.yml'
+      - 'plugin-candidate/runtime/**'
+      - 'src/memory-v2/**'
+      - 'tests/tributario*.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: tributario-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tributario-test-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Entorno y revision exacta
+        working-directory: plugin-candidate/runtime
+        run: |
+          python3 -V | tee tributario-environment.log
+          git rev-parse HEAD | tee -a tributario-environment.log
+      - name: Campana tributaria historica (minimo 575)
+        working-directory: plugin-candidate/runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest -v test_tributario 2>&1 | tee tributario-tests.log
+          count=$(sed -nE 's/^Ran ([0-9]+) tests? in .*/\1/p' tributario-tests.log)
+          test "$count" -ge 575
+      - name: Regresion canonica vigente (sin sustituir Quiebra)
+        if: always()
+        working-directory: plugin-candidate/runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -v 2>&1 | tee tributario-canonical.log
+      - name: Regresion historica requerida (minimo 489)
+        if: always()
+        working-directory: plugin-candidate/runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest -v test_quiebra test_legal_adversarial test_pjud_evidence test_policia 2>&1 | tee tributario-regressions.log
+          count=$(sed -nE 's/^Ran ([0-9]+) tests? in .*/\1/p' tributario-regressions.log)
+          if [ "$count" -lt 489 ]; then
+            echo "HISTORICAL_COVERAGE_GAP: $count of 489; restore equivalent coverage without replacing canonical modules"
+            exit 1
+          fi
+      - name: Proyeccion Facturas y regresion TypeScript
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npx tsc --strict --target ES2022 --module NodeNext --moduleResolution NodeNext --rootDir src --outDir .test-build src/memory-v2/tributario-projection.ts
+          node --test tests/tributario-projection.test.mjs 2>&1 | tee plugin-candidate/runtime/tributario-facturas.log
+          npm test 2>&1 | tee plugin-candidate/runtime/tributario-typescript.log
+      - name: Huellas de fuente y evidencia
+        if: always()
+        shell: bash
+        run: |
+          sha256sum plugin-candidate/runtime/fable_runtime/{core,mediation,quiebra,tributario}.py \
+            plugin-candidate/runtime/policy.json plugin-candidate/runtime/test_*.py \
+            src/memory-v2/tributario-projection.ts tests/tributario-projection.test.mjs \
+            plugin-candidate/runtime/tributario-*.log > plugin-candidate/runtime/tributario-sha256.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fable-tributario-reconciliation-evidence
+          path: plugin-candidate/runtime/tributario-*.log
+          if-no-files-found: error
+          retention-days: 7

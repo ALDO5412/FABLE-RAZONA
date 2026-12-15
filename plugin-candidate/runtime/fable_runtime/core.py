@@ -166,7 +166,7 @@ class FableGuard:
    if age>self.policy.max_source_age_hours and ev.get("freshness_exempt") is not True: raise GateError("SOURCE_AGE",f"fuente {eid} excede {self.policy.max_source_age_hours}h")
    ledger[eid]=ev
   return ledger
- def validate_legal_citations(self,citations,key=None):
+ def validate_legal_citations(self,citations,key=None,*,official_hosts=OFFICIAL_HOSTS):
   from urllib.parse import urlparse
   for c in citations:
    needed=("citation_id","proposition","url","retrieved_at","effective_at","source_sha256")
@@ -186,7 +186,7 @@ class FableGuard:
     raise GateError("CITATION_ENTAILMENT","extracto no localizado en fuente")
    parsed=urlparse(c["url"]); host=parsed.hostname or ""
    if parsed.scheme!="https" or parsed.username or parsed.password: raise GateError("CITATION_SOURCE","URL HTTPS oficial requerida")
-   if self.policy.require_official_legal_sources and host not in OFFICIAL_HOSTS: raise GateError("CITATION_SOURCE",f"fuente jurídica no oficial: {host}")
+   if self.policy.require_official_legal_sources and host not in official_hosts: raise GateError("CITATION_SOURCE",f"fuente jurídica no oficial: {host}")
    r=c.get("validation_receipt") or {}; payload={k:c.get(k) for k in ("citation_id","proposition","url","retrieved_at","effective_at","source_sha256","applicable_at","effective_until","temporally_applicable","source_excerpt")}; payload.update({"source_validated":r.get("source_validated"),"entailment_reviewed":r.get("entailment_reviewed"),"reviewer_id":r.get("reviewer_id")})
    if key is None or r.get("source_validated") is not True or r.get("entailment_reviewed") is not True or not verify_hmac(payload,r.get("signature",""),key): raise GateError("CITATION_ENTAILMENT","validación de fuente y entailment independiente no acreditada")
    if c.get("temporally_applicable") is not True: raise GateError("TEMPORAL_VALIDITY","vigencia temporal no acreditada")
@@ -266,7 +266,15 @@ class FableGuard:
   require_sha(e.get("product_hash"),"VERSION")
   out=e.get("output") or {}; raw=sha256_bytes(canonical(out))
   if e.get("output_sha256")!=raw: raise GateError("OUTPUT_INTEGRITY","hash de salida discordante")
-  ledger=self.validate_evidence(case,e.get("evidence",[])); self.validate_claims(out,ledger); self.validate_legal_citations(e.get("legal_citations",[]),reviewer_key); self.validate_legal_coverage(e,reviewer_key)
+  tributario=e.get("module") == "FABLE_TRIBUTARIO" or "tributario_review" in out or "tributario_receipt" in e
+  official_hosts=OFFICIAL_HOSTS
+  if tributario:
+   from .tributario import HOSTS as tributario_hosts
+   official_hosts=official_hosts | tributario_hosts
+  ledger=self.validate_evidence(case,e.get("evidence",[])); self.validate_claims(out,ledger); self.validate_legal_citations(e.get("legal_citations",[]),reviewer_key,official_hosts=official_hosts); self.validate_legal_coverage(e,reviewer_key)
+  if tributario:
+   from .tributario import validate_tributario
+   validate_tributario(e,reviewer_key,self.legal_semantic_verifier,ledger)
   if e.get("module") == "FABLE_POLICIA" or "policia_review" in out or "policia_receipt" in e:
    from .policia import validate_policia
    validate_policia(e,reviewer_key,self.legal_semantic_verifier)
@@ -279,5 +287,6 @@ class FableGuard:
   if e.get("final",False) and score<self.policy.min_confidence_for_final: raise GateError("CONFIDENCE",f"puntaje {score} inferior a {self.policy.min_confidence_for_final}")
   if e.get("final",False):self.validate_receipt(e)
   gates={"CASE":"PASS","ACTION_TYPE":"PASS","INTEGRITY":"PASS","EVIDENCE":"PASS","CITATION":"PASS" if e.get("legal_citations") else "NOT_APPLICABLE","DOCUMENT":"PASS" if e.get("documents") else "NOT_APPLICABLE","EXTERNAL_TRANSFER":"PASS" if e.get("external_destinations") else "NOT_APPLICABLE","PERSISTENCE":"PASS" if e.get("final") else "NOT_APPLICABLE","HUMAN":"PASS" if e.get("action_type") in CRITICAL_ACTIONS else "NOT_APPLICABLE"}
+  if tributario:gates["TRIBUTARIO_TEST_REVIEW"]="PASS"
   return {"status":"PASS","case_id":case,"structural_coverage":{"score":score,"label":"STRUCTURAL_COVERAGE_NOT_TRUST"},"validated_at":utcnow(),"policy_version":self.policy.policy_version,"gates":gates}
 
