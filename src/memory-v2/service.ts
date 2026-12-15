@@ -1,3 +1,4 @@
+import {SUMARIOS_STATE,canonicalSumario,validateTransition} from './sumarios.js';
 // FABLE Memory V2. Single canonical synthetic-only persistence service.
 import type {LegalDecision} from './mediation.js';
 import {embeddingInput,embeddingSource,observeEmbedding,EMBEDDING_MODEL,type EmbeddingEnv,type EmbeddingProvenanceV1,type ProvenanceType} from './embeddings.js';
@@ -91,6 +92,24 @@ async function findReplay(db:D1Database,env:Env,p:Principal,cmd:WriteIdentity,ma
 // Generic writes cannot assert provider or fixture provenance. Preserve exact legacy replay.
 export async function save(env:Env,p:Principal,cmd:SaveCommand):Promise<WriteResult>{
  const db=await authorizeWrite(env,p,cmd);
+ if(cmd.state_id===SUMARIOS_STATE){
+  if(!/^TEST-FS-[A-Z0-9_-]{4,52}$/.test(cmd.case_id)||typeof cmd.value!=='string'||cmd.value.length>512)throw new MemoryFault('INVALID_SUMARIOS_COMMAND',400);
+  let value:string;
+  try{value=canonicalSumario(cmd.value)}catch{throw new MemoryFault('INVALID_SUMARIOS_COMMAND',400)}
+  const matches=async(stored:string)=>stored===value;
+  const replay=await findReplay(db,env,p,cmd,matches);
+  if(replay)return replay;
+  let previous:string|null=null;
+  if(cmd.expected_revision>0){
+   const record=await load(env,p,cmd.case_id,SUMARIOS_STATE);
+   if(record.receipt.revision!==cmd.expected_revision)throw new MemoryFault('REVISION_CONFLICT');
+   previous=record.value;
+  }
+  try{validateTransition(previous,value)}catch{throw new MemoryFault('INVALID_SUMARIOS_TRANSITION',409)}
+  await grant(db,p,cmd.case_id);
+  return persist(db,env,p,{...cmd,value},matches);
+ }
+ if(cmd.state_id.startsWith('TEST-FS-'))throw new MemoryFault('INVALID_SUMARIOS_COMMAND',400);
  if(cmd.state_id.startsWith('TEST-LEGAL-')||typeof cmd.value!=='string'||cmd.value.length>MAX_EXTERNAL_VALUE)throw new MemoryFault('INVALID_COMMAND',400);
  if(/^synthetic:[a-zA-Z0-9 _.-]{1,100}$/.test(cmd.value))return persist(db,env,p,cmd,async value=>value===cmd.value);
  if(memoryKind(cmd.state_id)!=='semantic')throw new MemoryFault('INVALID_COMMAND',400);
