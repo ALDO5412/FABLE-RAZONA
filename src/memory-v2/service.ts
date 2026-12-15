@@ -117,7 +117,7 @@ export async function save(env:Env,p:Principal,cmd:SaveCommand):Promise<WriteRes
    if(JSON.parse(value).stage==='AWAITING_HUMAN')throw new MemoryFault('FS_HUMAN_GATE_UNCERTIFIED',409);
    const records=await Promise.all([FS_MATRIX_STATE,FS_REVIEW_STATE,FS_RULE_STATE].map(id=>load(env,p,cmd.case_id,id)));
    gateRefs=records.map(({receipt:r})=>({state_id:r.state_id,revision:r.revision,operation_id:r.operation_id,payload_sha256:r.payload_sha256}));
-   try{assessDraftGate(kind,records[1].value,records[2].value,gateRefs[0]);}catch(e){throw new MemoryFault(e instanceof Error?e.message:'FS_GATE_DENIED',409)}
+   try{assessDraftGate(kind,records[1].value,records[2].value,gateRefs[0],JSON.parse(value).stage==='DEFENSE_REVIEW'?'DEFENSE':undefined);}catch(e){throw new MemoryFault(e instanceof Error?e.message:'FS_GATE_DENIED',409)}
   }
   await grant(db,p,cmd.case_id);
   return persist(db,env,p,{...cmd,value},matches,gateRefs);
