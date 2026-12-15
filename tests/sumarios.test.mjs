@@ -47,5 +47,26 @@ test('FS uses canonical D1, rejects other principals and stale revisions, preser
   assert.equal((await load(env,a,cmd.case_id,SUMARIOS_STATE)).value,record('INVESTIGATION'));
   await assert.rejects(save(env,a,{...next,operation_id:'TEST-OP-FS-0003'}),/REVISION_CONFLICT/);
   await assert.rejects(save(env,a,{...next,operation_id:'TEST-OP-FS-0004',expected_revision:2,value:record('DRAFT_REPORT')}),/INVALID_SUMARIOS_TRANSITION/);
+  const write=(state_id,operation_id,value,expected_revision=0)=>save(env,a,{case_id:cmd.case_id,state_id,operation_id,expected_revision,value:JSON.stringify(value)});
+  const charge={...next,operation_id:'TEST-OP-FS-0005',expected_revision:2,value:record('DRAFT_CHARGES')};
+  await assert.rejects(save(env,a,charge),/NOT_FOUND/);
+  const entry={fact_id:'TEST-FACT-0001',evidence_id:'TEST-EVID-0001',document_sha256:'a'.repeat(64),folio:1,direction:'SUPPORT',source:'SYNTHETIC_FIXTURE'};
+  await write('TEST-FS-EVIDENCE','TEST-OP-FS-0006',{schema:'FABLE_FS_MATRIX_V1',entries:[entry]});
+  await write('TEST-FS-REVIEW','TEST-OP-FS-0007',{schema:'FABLE_FS_REVIEW_V1',kind:'CHARGES',matrix_revision:1,fact_ids:[entry.fact_id]});
+  const rules={schema:'FABLE_FS_RULE_INPUT_V1',same_or_higher_at_designation:true,higher_discovered_later:false,karin:false,trained_fiscal:null,actuario_designated:true,recusal_pending:false,urgent_nondeferrable:false,investigation_days:20,extension_authorized:false,extension_conditions:false,defense_days_granted:5,defense_extension:false,proof_days_granted:20,charged_fact_ids:[entry.fact_id],proposed_sanction_fact_ids:[entry.fact_id],prescription_exception_reviewed:true};
+  await write('TEST-FS-RULES','TEST-OP-FS-0008',{...rules,actuario_designated:false});
+  await assert.rejects(save(env,a,charge),/FS_LEGAL_ALERTS_UNRESOLVED/);
+  await write('TEST-FS-RULES','TEST-OP-FS-0009',rules,1);
+  await write('TEST-FS-EVIDENCE','TEST-OP-FS-0010',{schema:'FABLE_FS_MATRIX_V1',entries:[entry]},1);
+  await assert.rejects(save(env,a,charge),/FS_STALE_OR_WRONG_REVIEW/);
+  await write('TEST-FS-REVIEW','TEST-OP-FS-0011',{schema:'FABLE_FS_REVIEW_V1',kind:'CHARGES',matrix_revision:2,fact_ids:[entry.fact_id]},1);
+  await save(env,a,charge);
+  const audit=await db.prepare("SELECT metadata_json FROM audit WHERE operation_id=? AND action='WRITE'").bind(charge.operation_id).first();
+  assert.equal(JSON.parse(audit.metadata_json).gate_refs.length,3);
+  await write(SUMARIOS_STATE,'TEST-OP-FS-0012',JSON.parse(record('DEFENSE_REVIEW')),3);
+  await write('TEST-FS-REVIEW','TEST-OP-FS-0013',{schema:'FABLE_FS_REVIEW_V1',kind:'REPORT',matrix_revision:2,fact_ids:[entry.fact_id]},2);
+  await write(SUMARIOS_STATE,'TEST-OP-FS-0014',JSON.parse(record('DRAFT_REPORT')),4);
+  await assert.rejects(write(SUMARIOS_STATE,'TEST-OP-FS-0015',JSON.parse(record('AWAITING_HUMAN')),5),/FS_HUMAN_GATE_UNCERTIFIED/);
+
  }finally{if(proxy)await proxy.dispose();await rm(path,{recursive:true,force:true});}
 });
