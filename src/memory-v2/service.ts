@@ -1,3 +1,6 @@
+import {openSyntheticDriveReader} from '../google-drive.js';
+import {observeSyntheticDriveFile} from './sumarios-document.js';
+export interface SyntheticDriveEnv { GOOGLE_CLIENT_ID?:string; GOOGLE_CLIENT_SECRET?:string; FABLE_AUTH_KV?:KVNamespace; FS_SYNTHETIC_DRIVE_REGISTRY?:string }
 import {requiredReviewKind,assessDraftGate,type GateRef} from './sumarios-gate.js';
 import {FS_RULE_STATE,assessDiscipline} from './sumarios-rules.js';
 import {FS_REVIEW_STATE,parseReview,evaluateReview} from './sumarios-review.js';
@@ -189,6 +192,31 @@ export async function persistLegalDecision(env:Env,p:Principal,cmd:WriteIdentity
  const db=await authorizeWrite(env,p,cmd);
  const value=JSON.stringify({schema:'FABLE_LEGAL_DECISION_V1',...decision});
  return persist(db,env,p,{...cmd,value},async stored=>stored===value);
+}
+// Dedicated host-observed path. A generic memory write cannot forge this state.
+export async function observeDriveDocument(env:Env&SyntheticDriveEnv,p:Principal,cmd:WriteIdentity,evidenceId:string):Promise<WriteResult>{
+ const db=await authorizeWrite(env,p,cmd);
+ if(!/^TEST-FS-[A-Z0-9_-]{4,52}$/.test(cmd.case_id)||!/^TEST-EVID-[A-Z0-9-]{4,40}$/.test(evidenceId)||cmd.state_id!=='TEST-FS-DOC-'+evidenceId.slice(10)||cmd.expected_revision!==0)throw new MemoryFault('INVALID_FS_DOCUMENT_COMMAND',400);
+ await load(env,p,cmd.case_id,SUMARIOS_STATE);
+ let expected:{case_id:string;evidence_id:string;file_id:string;expected_sha256:string};
+ try{
+  const registry=JSON.parse(env.FS_SYNTHETIC_DRIVE_REGISTRY??'null');
+  if(!Array.isArray(registry)||registry.length>100)throw Error();
+  const matches=registry.filter(x=>x?.case_id===cmd.case_id&&x?.evidence_id===evidenceId);
+  if(matches.length!==1||Object.keys(matches[0]).sort().join(',')!=='case_id,evidence_id,expected_sha256,file_id')throw Error();
+  expected=matches[0];
+  if(!/^[A-Za-z0-9_-]{10,160}$/.test(expected.file_id)||! /^[a-f0-9]{64}$/.test(expected.expected_sha256))throw Error();
+ }catch{throw new MemoryFault('FS_DRIVE_REFERENCE_NOT_PROVISIONED',403)}
+ const same=(stored:string)=>{try{const x=JSON.parse(stored);return x.schema==='FABLE_FS_DOCUMENT_OBSERVATION_V1'&&x.case_id===cmd.case_id&&x.evidence_id===evidenceId&&x.file_id===expected.file_id&&x.observed_sha256===expected.expected_sha256&&x.integrity_match===true;}catch{return false}};
+ const replay=await findReplay(db,env,p,cmd,async stored=>same(stored));
+ if(replay)return replay;
+ let value:string;
+ try{
+  const reader=await openSyntheticDriveReader(env);
+  value=JSON.stringify(await observeSyntheticDriveFile(reader,expected));
+ }catch{throw new MemoryFault('FS_DRIVE_OBSERVATION_FAILED',503)}
+ await grant(db,p,cmd.case_id);
+ return persist(db,env,p,{...cmd,value},async stored=>same(stored));
 }
 async function persist(db:D1Database,env:Env,p:Principal,cmd:SaveCommand,matches:(value:string)=>Promise<boolean>,gateRefs:GateRef[]=[]):Promise<WriteResult>{
  if(cmd.value.length>MAX_VERSIONED_VALUE)throw new MemoryFault('INVALID_COMMAND',400);
