@@ -356,3 +356,17 @@ export async function handleGoogleDrive(request, env) {
       retry:GD_ORIGIN+"/oauth/google/start",readyForCases:false},502,gdClear);
   }
 }
+
+// Internal-only transport for Memory V2. Caller must have already passed Access,
+// D06, case ACL and the host-owned synthetic file registry. Never expose tokens.
+export async function openSyntheticDriveReader(env) {
+  if(env.MEMORY_V2_TEST_ONLY!=="true"||!gdConfig(env))throw Error("DRIVE_SETUP_REQUIRED");
+  const connection=await gdGet(env,"google-connection");
+  if(!connection||connection.email!==GD_OWNER)throw Error("CONSENT_REQUIRED");
+  const access=await gdRefresh(env,connection);
+  return async (fileId,mode)=>{
+    if(typeof fileId!=="string"||! /^[A-Za-z0-9_-]{10,160}$/.test(fileId)||!["metadata","media"].includes(mode))throw Error("INVALID_DOCUMENT_REFERENCE");
+    const query=mode==="media"?"alt=media":"fields=id,trashed,mimeType,version,size,appProperties";
+    return gdGoogle("https://www.googleapis.com/drive/v3/files/"+fileId+"?"+query,{headers:{authorization:"Bearer "+access}});
+  };
+}

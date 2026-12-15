@@ -1,3 +1,11 @@
+import {openSyntheticDriveReader} from '../google-drive.js';
+import {observeSyntheticDriveFile} from './sumarios-document.js';
+export interface SyntheticDriveEnv { GOOGLE_CLIENT_ID?:string; GOOGLE_CLIENT_SECRET?:string; FABLE_AUTH_KV?:KVNamespace; FS_SYNTHETIC_DRIVE_REGISTRY?:string }
+import {requiredReviewKind,assessDraftGate,type GateRef} from './sumarios-gate.js';
+import {FS_RULE_STATE,assessDiscipline} from './sumarios-rules.js';
+import {FS_REVIEW_STATE,parseReview,evaluateReview} from './sumarios-review.js';
+import {FS_MATRIX_STATE,canonicalMatrix} from './sumarios-evidence.js';
+import {SUMARIOS_STATE,canonicalSumario,validateTransition} from './sumarios.js';
 // FABLE Memory V2. Single canonical synthetic-only persistence service.
 import type {LegalDecision} from './mediation.js';
 import {embeddingInput,embeddingSource,observeEmbedding,EMBEDDING_MODEL,type EmbeddingEnv,type EmbeddingProvenanceV1,type ProvenanceType} from './embeddings.js';
@@ -91,6 +99,64 @@ async function findReplay(db:D1Database,env:Env,p:Principal,cmd:WriteIdentity,ma
 // Generic writes cannot assert provider or fixture provenance. Preserve exact legacy replay.
 export async function save(env:Env,p:Principal,cmd:SaveCommand):Promise<WriteResult>{
  const db=await authorizeWrite(env,p,cmd);
+ if(cmd.state_id===SUMARIOS_STATE){
+  if(!/^TEST-FS-[A-Z0-9_-]{4,52}$/.test(cmd.case_id)||typeof cmd.value!=='string'||cmd.value.length>512)throw new MemoryFault('INVALID_SUMARIOS_COMMAND',400);
+  let value:string;
+  try{value=canonicalSumario(cmd.value)}catch{throw new MemoryFault('INVALID_SUMARIOS_COMMAND',400)}
+  const matches=async(stored:string)=>stored===value;
+  const replay=await findReplay(db,env,p,cmd,matches);
+  if(replay)return replay;
+  let previous:string|null=null;
+  if(cmd.expected_revision>0){
+   const record=await load(env,p,cmd.case_id,SUMARIOS_STATE);
+   if(record.receipt.revision!==cmd.expected_revision)throw new MemoryFault('REVISION_CONFLICT');
+   previous=record.value;
+  }
+  try{validateTransition(previous,value)}catch{throw new MemoryFault('INVALID_SUMARIOS_TRANSITION',409)}
+  const kind=requiredReviewKind(value);
+  let gateRefs:GateRef[]=[];
+  if(kind){
+   // No promotion to human submission without verified legal provenance and Human Gate.
+   if(JSON.parse(value).stage==='AWAITING_HUMAN')throw new MemoryFault('FS_HUMAN_GATE_UNCERTIFIED',409);
+   const records=await Promise.all([FS_MATRIX_STATE,FS_REVIEW_STATE,FS_RULE_STATE].map(id=>load(env,p,cmd.case_id,id)));
+   gateRefs=records.map(({receipt:r})=>({state_id:r.state_id,revision:r.revision,operation_id:r.operation_id,payload_sha256:r.payload_sha256}));
+   try{assessDraftGate(kind,records[1].value,records[2].value,gateRefs[0],JSON.parse(value).stage==='DEFENSE_REVIEW'?'DEFENSE':undefined);}catch(e){throw new MemoryFault(e instanceof Error?e.message:'FS_GATE_DENIED',409)}
+  }
+  await grant(db,p,cmd.case_id);
+  return persist(db,env,p,{...cmd,value},matches,gateRefs);
+ }
+ if(cmd.state_id===FS_MATRIX_STATE){
+  if(!/^TEST-FS-[A-Z0-9_-]{4,52}$/.test(cmd.case_id)||typeof cmd.value!=='string'||cmd.value.length>MAX_EXTERNAL_VALUE)throw new MemoryFault('INVALID_SUMARIOS_COMMAND',400);
+  let value:string;
+  try{value=canonicalMatrix(cmd.value)}catch{throw new MemoryFault('INVALID_FS_MATRIX',400)}
+  const matches=async(stored:string)=>stored===value;
+  const replay=await findReplay(db,env,p,cmd,matches);
+  if(replay)return replay;
+  await load(env,p,cmd.case_id,SUMARIOS_STATE);
+  await grant(db,p,cmd.case_id);
+  return persist(db,env,p,{...cmd,value},matches);
+ }
+ if(cmd.state_id===FS_REVIEW_STATE){
+  if(!/^TEST-FS-[A-Z0-9_-]{4,52}$/.test(cmd.case_id)||typeof cmd.value!=='string'||cmd.value.length>MAX_EXTERNAL_VALUE)throw new MemoryFault('INVALID_SUMARIOS_COMMAND',400);
+  let request:ReturnType<typeof parseReview>;
+  try{request=parseReview(cmd.value)}catch{throw new MemoryFault('INVALID_FS_REVIEW',400)}
+  // Read the exact immutable evidence revision from the same authorized case.
+  await load(env,p,cmd.case_id,SUMARIOS_STATE);
+  const matrix=await loadRevision(env,p,cmd.case_id,FS_MATRIX_STATE,request.matrix_revision);
+  let value:string;
+  try{value=JSON.stringify(evaluateReview(cmd.value,matrix.value,matrix.receipt.payload_sha256))}catch{throw new MemoryFault('INVALID_FS_REVIEW',400)}
+  await grant(db,p,cmd.case_id);
+  return persist(db,env,p,{...cmd,value},async stored=>stored===value);
+ }
+ if(cmd.state_id===FS_RULE_STATE){
+  if(!/^TEST-FS-[A-Z0-9_-]{4,52}$/.test(cmd.case_id)||typeof cmd.value!=='string'||cmd.value.length>MAX_EXTERNAL_VALUE)throw new MemoryFault('INVALID_SUMARIOS_COMMAND',400);
+  let value:string;
+  try{const result=assessDiscipline(cmd.value);value=JSON.stringify({input:JSON.parse(cmd.value),result});}catch{throw new MemoryFault('INVALID_FS_RULE_INPUT',400)}
+  await load(env,p,cmd.case_id,SUMARIOS_STATE);
+  await grant(db,p,cmd.case_id);
+  return persist(db,env,p,{...cmd,value},async stored=>stored===value);
+ }
+ if(cmd.state_id.startsWith('TEST-FS-'))throw new MemoryFault('INVALID_SUMARIOS_COMMAND',400);
  if(cmd.state_id.startsWith('TEST-LEGAL-')||typeof cmd.value!=='string'||cmd.value.length>MAX_EXTERNAL_VALUE)throw new MemoryFault('INVALID_COMMAND',400);
  if(/^synthetic:[a-zA-Z0-9 _.-]{1,100}$/.test(cmd.value))return persist(db,env,p,cmd,async value=>value===cmd.value);
  if(memoryKind(cmd.state_id)!=='semantic')throw new MemoryFault('INVALID_COMMAND',400);
@@ -127,7 +193,32 @@ export async function persistLegalDecision(env:Env,p:Principal,cmd:WriteIdentity
  const value=JSON.stringify({schema:'FABLE_LEGAL_DECISION_V1',...decision});
  return persist(db,env,p,{...cmd,value},async stored=>stored===value);
 }
-async function persist(db:D1Database,env:Env,p:Principal,cmd:SaveCommand,matches:(value:string)=>Promise<boolean>):Promise<WriteResult>{
+// Dedicated host-observed path. A generic memory write cannot forge this state.
+export async function observeDriveDocument(env:Env&SyntheticDriveEnv,p:Principal,cmd:WriteIdentity,evidenceId:string):Promise<WriteResult>{
+ const db=await authorizeWrite(env,p,cmd);
+ if(!/^TEST-FS-[A-Z0-9_-]{4,52}$/.test(cmd.case_id)||!/^TEST-EVID-[A-Z0-9-]{4,40}$/.test(evidenceId)||cmd.state_id!=='TEST-FS-DOC-'+evidenceId.slice(10)||cmd.expected_revision!==0)throw new MemoryFault('INVALID_FS_DOCUMENT_COMMAND',400);
+ await load(env,p,cmd.case_id,SUMARIOS_STATE);
+ let expected:{case_id:string;evidence_id:string;file_id:string;expected_sha256:string};
+ try{
+  const registry=JSON.parse(env.FS_SYNTHETIC_DRIVE_REGISTRY??'null');
+  if(!Array.isArray(registry)||registry.length>100)throw Error();
+  const matches=registry.filter(x=>x?.case_id===cmd.case_id&&x?.evidence_id===evidenceId);
+  if(matches.length!==1||Object.keys(matches[0]).sort().join(',')!=='case_id,evidence_id,expected_sha256,file_id')throw Error();
+  expected=matches[0];
+  if(!/^[A-Za-z0-9_-]{10,160}$/.test(expected.file_id)||! /^[a-f0-9]{64}$/.test(expected.expected_sha256))throw Error();
+ }catch{throw new MemoryFault('FS_DRIVE_REFERENCE_NOT_PROVISIONED',403)}
+ const same=(stored:string)=>{try{const x=JSON.parse(stored);return x.schema==='FABLE_FS_DOCUMENT_OBSERVATION_V1'&&x.case_id===cmd.case_id&&x.evidence_id===evidenceId&&x.file_id===expected.file_id&&x.observed_sha256===expected.expected_sha256&&x.integrity_match===true;}catch{return false}};
+ const replay=await findReplay(db,env,p,cmd,async stored=>same(stored));
+ if(replay)return replay;
+ let value:string;
+ try{
+  const reader=await openSyntheticDriveReader(env);
+  value=JSON.stringify(await observeSyntheticDriveFile(reader,expected));
+ }catch{throw new MemoryFault('FS_DRIVE_OBSERVATION_FAILED',503)}
+ await grant(db,p,cmd.case_id);
+ return persist(db,env,p,{...cmd,value},async stored=>same(stored));
+}
+async function persist(db:D1Database,env:Env,p:Principal,cmd:SaveCommand,matches:(value:string)=>Promise<boolean>,gateRefs:GateRef[]=[]):Promise<WriteResult>{
  if(cmd.value.length>MAX_VERSIONED_VALUE)throw new MemoryFault('INVALID_COMMAND',400);
  const payload=JSON.stringify(cmd.value),hash=await digest(payload);
  const replay=await findReplay(db,env,p,cmd,matches);
@@ -139,14 +230,14 @@ async function persist(db:D1Database,env:Env,p:Principal,cmd:SaveCommand,matches
  // D1 batch transaction: an unsuccessful insert cannot commit a receipt without its head and audit.
  const change=cmd.expected_revision===0
   ? db.prepare('INSERT OR IGNORE INTO heads(case_id,state_id,revision,payload_json,payload_sha256,operation_id,receipt_mac) VALUES(?,?,1,?,?,?,?)').bind(cmd.case_id,cmd.state_id,encrypted,hash,cmd.operation_id,receipt.mac)
-  : db.prepare('UPDATE heads SET revision=?,payload_json=?,payload_sha256=?,operation_id=?,receipt_mac=? WHERE case_id=? AND state_id=? AND revision=?').bind(next,encrypted,hash,cmd.operation_id,receipt.mac,cmd.case_id,cmd.state_id,cmd.expected_revision);
+  : db.prepare('UPDATE heads SET revision=?,payload_json=?,payload_sha256=?,operation_id=?,receipt_mac=? WHERE case_id=? AND state_id=? AND revision=?'+gateRefs.map(()=> ' AND EXISTS (SELECT 1 FROM heads g WHERE g.case_id=? AND g.state_id=? AND g.revision=? AND g.operation_id=? AND g.payload_sha256=?)').join('')).bind(next,encrypted,hash,cmd.operation_id,receipt.mac,cmd.case_id,cmd.state_id,cmd.expected_revision,...gateRefs.flatMap(r=>[cmd.case_id,r.state_id,r.revision,r.operation_id,r.payload_sha256]));
  // A conflict produces 0 changes, so dependent statements do not write. 
  const result=await db.batch([
   change,
   db.prepare('INSERT INTO operations(operation_id,case_id,state_id,principal_sub,expected_revision,revision,payload_json,payload_sha256,receipt_mac) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1')
    .bind(cmd.operation_id,cmd.case_id,cmd.state_id,p.sub,cmd.expected_revision,next,encrypted,hash,receipt.mac),
   db.prepare("INSERT INTO audit(audit_id,operation_id,case_id,principal_sub,action,outcome,metadata_json) SELECT ?,?,?,?,'WRITE','OK',? WHERE changes()=1")
-   .bind(crypto.randomUUID(),cmd.operation_id,cmd.case_id,p.sub,JSON.stringify({state_id:cmd.state_id,version:next,legacy_action:next===1?'SYNTHETIC_STATE_INSERT':'SYNTHETIC_STATE_UPDATE'}))
+   .bind(crypto.randomUUID(),cmd.operation_id,cmd.case_id,p.sub,JSON.stringify({state_id:cmd.state_id,version:next,legacy_action:next===1?'SYNTHETIC_STATE_INSERT':'SYNTHETIC_STATE_UPDATE',...(gateRefs.length?{gate_refs:gateRefs}:{})}))
  ]);
  if(result.length!==3||result.some(r=>!r.success||r.meta.changes!==1))throw new MemoryFault('REVISION_CONFLICT');
  const row=await db.prepare('SELECT revision,payload_json,payload_sha256,receipt_mac FROM heads WHERE case_id=? AND state_id=?').bind(cmd.case_id,cmd.state_id).first<any>();

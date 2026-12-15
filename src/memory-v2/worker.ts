@@ -1,9 +1,9 @@
 import {createRemoteJWKSet,jwtVerify} from 'jose';
 import {observeEmbedding,type EmbeddingEnv} from './embeddings.js';
 import {mediate,type LegalDecision} from './mediation.js';
-import {load,loadRevision,recoverContext,searchSemantic,authorizeEmbedding,save,saveProviderEmbedding,persistLegalDecision,MemoryFault,type Env as StoreEnv,type SaveCommand} from './service.js';
+import {load,loadRevision,recoverContext,searchSemantic,authorizeEmbedding,save,saveProviderEmbedding,persistLegalDecision,observeDriveDocument,type SyntheticDriveEnv,MemoryFault,type Env as StoreEnv,type SaveCommand} from './service.js';
 
-export interface WorkerEnv extends StoreEnv, EmbeddingEnv {
+export interface WorkerEnv extends StoreEnv, EmbeddingEnv, SyntheticDriveEnv {
  ACCESS_TEAM_DOMAIN?:string;
  ACCESS_AUD?:string;
  ACCESS_ALLOWED_EMAIL?:string;
@@ -58,6 +58,10 @@ export async function authorizedRequest(request:Request,env:WorkerEnv,principal:
    return json({ok:legalDecision.outcome==='PASS',legal_decision:legalDecision,...stored},legalDecision.outcome==='PASS'?200:422);
   }
   if(legalDecision)return json({ok:false,error:'INVALID_LEGAL_COMMAND'},400);
+  if(search.action==='fs_document_observe'){
+   if(Object.keys(search).sort().join(',')!=='action,case_id,evidence_id,expected_revision,operation_id,state_id'||typeof search.case_id!=='string'||typeof search.evidence_id!=='string'||typeof search.state_id!=='string'||typeof search.operation_id!=='string'||search.expected_revision!==0)return json({ok:false,error:'INVALID_FS_DOCUMENT_COMMAND'},400);
+   return json({ok:true,...await observeDriveDocument(env,principal,{case_id:search.case_id,state_id:search.state_id,operation_id:search.operation_id,expected_revision:0},search.evidence_id)});
+  }
   if(search.action==='semantic_embed'||search.action==='semantic_text_search'){
    const writing=search.action==='semantic_embed';
    const keys=writing?'action,case_id,expected_revision,operation_id,state_id,text':'action,case_id,limit,text';
