@@ -1,3 +1,4 @@
+import {FS_REVIEW_STATE,parseReview,evaluateReview} from './sumarios-review.js';
 import {FS_MATRIX_STATE,canonicalMatrix} from './sumarios-evidence.js';
 import {SUMARIOS_STATE,canonicalSumario,validateTransition} from './sumarios.js';
 // FABLE Memory V2. Single canonical synthetic-only persistence service.
@@ -120,6 +121,18 @@ export async function save(env:Env,p:Principal,cmd:SaveCommand):Promise<WriteRes
   await load(env,p,cmd.case_id,SUMARIOS_STATE);
   await grant(db,p,cmd.case_id);
   return persist(db,env,p,{...cmd,value},matches);
+ }
+ if(cmd.state_id===FS_REVIEW_STATE){
+  if(!/^TEST-FS-[A-Z0-9_-]{4,52}$/.test(cmd.case_id)||typeof cmd.value!=='string'||cmd.value.length>MAX_EXTERNAL_VALUE)throw new MemoryFault('INVALID_SUMARIOS_COMMAND',400);
+  let request:ReturnType<typeof parseReview>;
+  try{request=parseReview(cmd.value)}catch{throw new MemoryFault('INVALID_FS_REVIEW',400)}
+  // Read the exact immutable evidence revision from the same authorized case.
+  await load(env,p,cmd.case_id,SUMARIOS_STATE);
+  const matrix=await loadRevision(env,p,cmd.case_id,FS_MATRIX_STATE,request.matrix_revision);
+  let value:string;
+  try{value=JSON.stringify(evaluateReview(cmd.value,matrix.value,matrix.receipt.payload_sha256))}catch{throw new MemoryFault('INVALID_FS_REVIEW',400)}
+  await grant(db,p,cmd.case_id);
+  return persist(db,env,p,{...cmd,value},async stored=>stored===value);
  }
  if(cmd.state_id.startsWith('TEST-FS-'))throw new MemoryFault('INVALID_SUMARIOS_COMMAND',400);
  if(cmd.state_id.startsWith('TEST-LEGAL-')||typeof cmd.value!=='string'||cmd.value.length>MAX_EXTERNAL_VALUE)throw new MemoryFault('INVALID_COMMAND',400);
