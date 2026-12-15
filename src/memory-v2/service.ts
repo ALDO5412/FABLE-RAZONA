@@ -1,3 +1,4 @@
+import {FS_MATRIX_STATE,canonicalMatrix} from './sumarios-evidence.js';
 import {SUMARIOS_STATE,canonicalSumario,validateTransition} from './sumarios.js';
 // FABLE Memory V2. Single canonical synthetic-only persistence service.
 import type {LegalDecision} from './mediation.js';
@@ -106,6 +107,17 @@ export async function save(env:Env,p:Principal,cmd:SaveCommand):Promise<WriteRes
    previous=record.value;
   }
   try{validateTransition(previous,value)}catch{throw new MemoryFault('INVALID_SUMARIOS_TRANSITION',409)}
+  await grant(db,p,cmd.case_id);
+  return persist(db,env,p,{...cmd,value},matches);
+ }
+ if(cmd.state_id===FS_MATRIX_STATE){
+  if(!/^TEST-FS-[A-Z0-9_-]{4,52}$/.test(cmd.case_id)||typeof cmd.value!=='string'||cmd.value.length>MAX_EXTERNAL_VALUE)throw new MemoryFault('INVALID_SUMARIOS_COMMAND',400);
+  let value:string;
+  try{value=canonicalMatrix(cmd.value)}catch{throw new MemoryFault('INVALID_FS_MATRIX',400)}
+  const matches=async(stored:string)=>stored===value;
+  const replay=await findReplay(db,env,p,cmd,matches);
+  if(replay)return replay;
+  await load(env,p,cmd.case_id,SUMARIOS_STATE);
   await grant(db,p,cmd.case_id);
   return persist(db,env,p,{...cmd,value},matches);
  }
