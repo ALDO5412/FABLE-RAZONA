@@ -13,7 +13,16 @@ from fable_runtime import mediation
 from fable_runtime.core import FableGuard,GateError,StateStore,canonical,sha256_bytes
 from fable_runtime.tributario import (MODULE,SCHEMA,MODULES,CONTROLS,OFFICIAL,compute,
     receipt_payload,checklist,FABLE_TRIBUTARIO_READY_FOR_CASES)
-from test_quiebra import CITATION_SIGNED,KEY,SIGNING,sign
+# Independent synthetic fixtures; do not import obsolete insolvency interfaces.
+import hashlib
+import hmac
+KEY = b"tributario-synthetic-reviewer-key-only"
+SIGNING = b"tributario-synthetic-signing-key-only"
+CITATION_SIGNED = ("citation_id", "proposition", "url", "retrieved_at", "effective_at",
+                   "source_sha256", "applicable_at", "effective_until",
+                   "temporally_applicable", "source_excerpt")
+def sign(data, key=KEY):
+    return hmac.new(key, canonical(data), hashlib.sha256).hexdigest()
 
 CASE="TEST-TRIBUTARIO"
 TENANT="TEST-TAX-ALPHA"
