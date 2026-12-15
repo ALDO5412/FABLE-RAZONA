@@ -42,11 +42,12 @@ export default {
     if(result?.status!=="PASS" || !fields.every(k=>result[k]===input[k]))return deny();
     const grant=result.memory_authorization;
     const now=Date.now()/1000;
-    const allowed=["MEMORY_READ","MEMORY_WRITE","MEMORY_HISTORY","MEMORY_SEARCH","MEMORY_INFERENCE","LEGAL_VALIDATE"];
+    const allowed=["MEMORY_READ","MEMORY_WRITE","MEMORY_HISTORY","MEMORY_SEARCH","MEMORY_INFERENCE","LEGAL_VALIDATE","DRIVE_READ"];
     if(!grant || typeof grant.case_id!=="string" || !/^TEST-[A-Z0-9_-]{4,60}$/.test(grant.case_id)
       || !Array.isArray(grant.permissions) || !grant.permissions.length || new Set(grant.permissions).size!==grant.permissions.length
       || !grant.permissions.every((p:unknown)=>typeof p==="string"&&allowed.includes(p))
       || !Number.isFinite(grant.issued_at)||!Number.isFinite(grant.expires_at)||grant.issued_at>now||grant.issued_at<now-60||grant.expires_at<=now||grant.expires_at>grant.issued_at+60)return deny();
+    if(grant.permissions.includes("DRIVE_READ") && (!/^TEST-FS-[A-Z0-9_-]{4,52}$/.test(grant.case_id)||grant.permissions.length!==3||!["MEMORY_READ","MEMORY_WRITE","DRIVE_READ"].every(p=>grant.permissions.includes(p))))return deny();
     const legal=grant.permissions.includes("LEGAL_VALIDATE"), decision=result.legal_decision;
     if(legal && (grant.permissions.length!==1 || !decision || Object.keys(decision).sort().join(",")!=="envelope_sha256,outcome,output_sha256,sources_sha256" || !["PASS","FAIL"].includes(decision.outcome) || !["envelope_sha256","output_sha256","sources_sha256"].every(k=>typeof decision[k]==="string" && /^[0-9a-f]{64}$/.test(decision[k]))))return deny();
     if(!legal && decision!==undefined)return deny();
