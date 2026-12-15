@@ -44,7 +44,7 @@ def verify(message, signing_key, reviewer_key=None, receipt_verifier=None, *, le
         if not isinstance(message["nonce"], str) or not message["nonce"]:
             raise ValueError("nonce required")
         grant = payload["memory_authorization"]
-        allowed = {"MEMORY_READ", "MEMORY_WRITE", "MEMORY_HISTORY", "MEMORY_SEARCH", "MEMORY_INFERENCE", "LEGAL_VALIDATE"}
+        allowed = {"MEMORY_READ", "MEMORY_WRITE", "MEMORY_HISTORY", "MEMORY_SEARCH", "MEMORY_INFERENCE", "LEGAL_VALIDATE", "DRIVE_READ"}
         if (not isinstance(grant, dict) or set(grant) != {"case_id", "permissions", "issued_at", "expires_at"}
             or not isinstance(grant["case_id"], str) or not re.fullmatch(r"TEST-[A-Z0-9_-]{4,60}", grant["case_id"])
             or not isinstance(grant["permissions"], list) or not grant["permissions"]
@@ -54,6 +54,10 @@ def verify(message, signing_key, reviewer_key=None, receipt_verifier=None, *, le
             or payload["envelope"].get("case_id") != grant["case_id"]):
             raise ValueError("invalid memory authorization")
         # Dedicated legal transaction: the transport decision grants no general memory rights.
+        if "DRIVE_READ" in grant["permissions"]:
+            if (set(grant["permissions"]) != {"MEMORY_READ", "MEMORY_WRITE", "DRIVE_READ"}
+                or not re.fullmatch(r"TEST-FS-[A-Z0-9_-]{4,52}", grant["case_id"])):
+                raise ValueError("invalid synthetic Drive grant")
         if "LEGAL_VALIDATE" in grant["permissions"]:
             if grant["permissions"] != ["LEGAL_VALIDATE"]:
                 raise ValueError("mixed legal permission")
