@@ -21,3 +21,5 @@ test('FS review rejects caller-supplied approval, duplicate facts and invalid re
  const x=JSON.parse(req());
  for(const bad of [{...x,human_approval:true},{...x,matrix_revision:0},{...x,fact_ids:[x.fact_ids[0],x.fact_ids[0]]},{...x,kind:'APPROVED'},{...x,case_id:'TEST-FS-0002'}])assert.throws(()=>parseReview(JSON.stringify(bad)));
 });
+
+test('FS dismissal draft records absence or contradiction without inventing inculpatory support',()=>{const r=evaluateReview(JSON.stringify({schema:'FABLE_FS_REVIEW_V1',kind:'DISMISSAL',matrix_revision:1,fact_ids:['TEST-FACT-0001','TEST-FACT-0002']}),matrix([{...row,direction:'CONTRADICT'}]),hash);assert.equal(r.status,'STRUCTURALLY_LINKED');assert.equal(r.findings[0].assessment,'NO_INCULPATORY_SUPPORT');assert.equal(r.findings[1].assessment,'NO_LINKED_EVIDENCE');assert.equal(r.legal_sufficiency_verified,false);});
