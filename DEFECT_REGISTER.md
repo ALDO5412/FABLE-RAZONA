@@ -1,0 +1,93 @@
+Actualización vigente: 29-10-2026. Alcance: integración remota de staging TEST; D01/D02/D07/D13 Validado Remotamente con límites en [certificación FASE 4](docs/FASE4_INTEGRATION_CERTIFIED.md). RELEASE_STATUS=VALIDATION_PENDING. Sin modificación de producción, maestros Drive ni plugin publicado.
+
+Antecedentes de reparación 2026-10-28: [estado y pendientes](docs/REPAIR_STATUS_20261028.md),
+[pruebas](docs/REPAIR_TEST_REPORT_20261028.md), [limpieza](docs/CLEANUP_REPORT_20261028.md).
+Las actualizaciones históricas siguientes se conservan para trazabilidad. El cierre remoto vigente de D01, D02, D07 y D13 se documenta en la certificación FASE 4 de 2026-10-29; los demás defectos no cambian de estado.
+Run 40663935244 (base 4b1df6686b28aa3509bfb7c040db3f9d23840244): preflight FAIL
+`GOOGLE_REFRESH_HTTP_400_INVALID_GRANT`; despliegues, bootstrap y E2E SKIPPED.
+En aquella ejecución D01/D02/D05/D06/D07/D13 permanecían abiertos en remoto. D08/D11/D12: estrategia preparada,
+sin ejecutar, sin promoción ni revisión independiente simulada.
+
+| ID nuevo | Defecto observado | Resultado de reparación |
+|---|---|---|
+| D14 | Bundle Dashboard atrasado: sin requiredClaims exp ni mediación D06 actual | Resuelto en artefacto local versionado: regeneración, prueba JWT firmada y D06; CI comprueba sincronización. No afirma deploy remoto. |
+| D15 | undici transitivo vulnerable; npm audit 1 high y 2 moderate | Resuelto en lock: Wrangler 4.154.0 + tipos compatibles; audit 0 y 116 pruebas PASS. |
+| D16 | Bootstrap sustituía vault sin respaldo previo | Implementado y probado localmente: ciphertext preservado en KV y lectura obligatoria antes de sustituir. Remoto NOT_TESTED; no cerrado como operación remota. |
+| D17 | Fallo de preflight sin artefacto de error saneado | Resuelto: step reports probados localmente y capturados en run 40666578033; artefacto 12806267790 descargado, digest e identidad verificados. No equivale a resolver OAuth ni a certificar E2E. |
+| D18 | Recuperación de recibo pendiente podía certificar contenido/ledger manipulados conjuntamente tras CAS | Reproducido con fixture TEST; intención HMAC del estado completo antes de CAS y verificación previa a emitir recibo. Recibos antiguos completos compatibles; pendientes sin firma requieren conciliación. Suite local 124 PASS, remoto NOT_TESTED; no cierra D07. Ver docs/D07_WRITE_INTENT_HARDENING.md. |
+
+# Registro único de defectos
+| ID | Gravedad | Inicial | Reparación / evidencia | Final / riesgo residual |
+|---|---|---|---|---|
+| D01 | P1 | Sin idempotencia durable | Migración 0005 + handler syntheticMemory sobre D1 staging por REST; replay durable, operation_id y CAS. Run 40963883359/1; docs/evidence/fase4-40963883359/d1.json | Validado Remotamente — almacenamiento D1 sintético. HTTP Access/D06/KV no acreditados por este harness; ver certificación FASE 4 |
+| D02 | P1 | INSERT fraccional y REPLACE | Guardas SQL verificadas remotamente: INSERT duplicado/fraccional, REPLACE, revisión repetida y rollback. Run 40963883359/1; docs/evidence/fase4-40963883359/d1.json | Validado Remotamente — D1 staging sintético, sin cambio de estado ni auditoría ante escrituras rechazadas |
+| D03 | P1 | Auditoría modificable por DML | 0006 | [V] protegido por triggers; DDL privilegiado fuera de garantía |
+| D04 | P1 | JWT sin exp podía ser aceptado | requiredClaims exp | [V] prueba JWT firmada local; Access remoto [ND] |
+| D05 | P0 | Runtime remoto no acreditado | Certificación FASE 4, run 40963883359/1; aceptación del titular 30-10-2026 | Cerrado para staging TEST por aceptación del titular; runtime GPT instalado no acreditado |
+| D06 | P0 | Verificador host no exigible | Certificación FASE 4: Python d06-2 y rechazo sin D06; aceptación del titular 30-10-2026 | Cerrado para staging TEST por aceptación del titular; recomendaciones de producción pendientes |
+| D07 | P0 | Memoria Worker/Drive incompleta | Frontal staging desplegado; D06 firmado, Drive Docs CAS/readback, recibo firmado, Chat A POST / Chat B GET y replay. Run 40963883359/1; docs/evidence/fase4-40963883359/drive-e2e.json | Validado Remotamente — HTTP TEST y lectura independiente Docs/recibo. Sesiones humanas separadas, otras identidades y recuperación D07 no probadas; readyForCases=false |
+| D08 | P1 | Canon/release desalineados | docs/D08_RECONCILIATION_APPLIED.md; RC 1b6bbba y corrección 43b1403; CI 41053776003/41053782457 PASS | Cerrado (Reconciliación aplicada) — limitado al candidato del repositorio; canon Drive y runtime externos no reconciliados |
+| D09 | P1 | 119 archivos históricos | inventario actual y archivo: 115/115 | Discrepancia explicitada; no se afirma que falten cuatro |
+| D10 | P1 | Actor auditado SYSTEM_TRIGGER | sub del JWT propagado al ledger y trigger; prueba firmada local | [V] cerrado local; identidad Access remota pendiente |
+| D11 | P1 | Catálogos y aprobación no acreditados | docs/D11_JURIDICAL_APPROVAL_REQUIRED.md; declaración expresa del titular del 30-10-2026, candidato 17603ec8; commit d87100d4665aad8bff0ed0d73ab511645064fe80 | Aprobado / Firmado — cerrado exclusivamente para staging TEST; firma declarada en conversación, sin certificación digital externa |
+| D12 | P1 | Falta revisión independiente | docs/D12_INDEPENDENT_REVIEW_EVIDENCE.md; declaración del titular 30-10-2026 | Revisión Independiente Completada — PASS para Test informado por el titular; informe externo no aportado |
+| D13 | P1 | Respaldo remoto no ensayado | Exportación/restauración D1 en clon y fixture KV sintética con bytes/metadata/TTL; origen sin cambios observados. Run 40963883359/1; docs/evidence/fase4-40963883359/recovery.json | Validado Remotamente — alcance de clon D1 y prefijo KV sintético. Restauración integral OAuth/KV autenticación/Durable Object D07 NOT_TESTED |
+
+Actualización FASE 6, 2026-10-23: los scripts remotos se implementaron y probaron localmente; no se ejecutaron contra Cloudflare. D13 restaura en recursos desechables, conserva intacto el origen y no acredita restauración integral de KV de autenticación ni del Durable Object D07. La rotación efectiva de claves sigue pendiente de carga y aplicación humana. Ver docs/FASE6_SECURITY_AND_REMOTE_TESTS.md.
+
+Actualización desatendida, 2026-10-23: Aldo informa que cargó las claves; no se revalidó su aplicación remota. Se intentó arrancar cada script tres veces, sin token API disponible. D13 además exige mantenimiento confirmado. No hubo llamadas a Cloudflare ni mutaciones. No es un fallo de los asserts remotos y no se declara Validado Remotamente. Errores literales y comandos en docs/REMOTE_EXECUTION_UNATTENDED.md. La corrección del workflow no implica que la credencial administrativa exista en este proceso.
+
+
+Actualización técnica 2026-10-26 (sin cierre remoto): D06 usa contexto compartido v2/d06-2 y emisor administrativo scripts/issue_d06.js; el hash excluye metadatos de Cloudflare/proxy sin excluir headers funcionales, y el host Python exige la misma versión. D07 Drive v2 está integrado al frontal por gateway privado en proceso, con selección GOOGLE_DRIVE en staging, OAuth ligado al sub Access, ACL Doc/tab, CAS y recibos en Drive. No se inyectaron secretos ni se desplegó. Ambos defectos siguen abiertos hasta acreditación remota; D07 conserva deudas de operación/recuperación, bootstrap TEST y límites indicados en docs/D06_D07_FRONTEND_INTEGRATION.md. Las filas originales se preservan como estado histórico.
+
+
+Actualización de preparación remota 2026-10-26: workflow manual con inyección de URL Render desde PYTHON_VERIFIER_URL, preflight firmado d06-2, inicialización de Doc TEST/vault cifrado, E2E frontal y lectura independiente Docs/recibo. Se preparan guías web Render/GitHub y scripts, sin ejecutar acciones remotas. D01/D02/D05/D06/D07/D13 no pasan a cerrado por la existencia del workflow. Host Render pendiente de creación por el titular. Ver docs/GITHUB_STAGING_RUNBOOK.md y docs/GUIA_DESPLIEGUE_PYTHON_RENDER.md.
+
+2026-10-28, tercer intento expresamente ordenado por el titular: run 40667896348,
+job 122746982676, commit f411285, GOOGLE_REFRESH_HTTP_400_INVALID_GRANT.
+Artefacto 12807730006 descargado y validado; sin bootstrap ni despliegue.
+D05/D06/D07 y E2E siguen abiertos; no se emitió un refresh token nuevo.
+
+Continuación 2026-10-28: diagnóstico independiente 40668968744, commit 72fef99,
+Access PASS; Python FAIL `PYTHON_VERIFY_HTTP_401`, después de health HTTP 200.
+Artefacto 12807636647 verificado. El 401 acredita rechazo de transporte, no su causa
+configuracional concreta. D06 sigue abierto y la firma remota NOT_TESTED.
+Google no fue invocado, deploy SKIPPED. CI 40668946888 PASS y suite local 119 PASS.
+No hay acceso administrativo Render conectado; conexión ofrecida mediante el
+directorio. Ver docs/ACCESS_PYTHON_DIAGNOSTICS.md antes de cambiar claves.
+
+
+Actualización verificada 2026-10-29: preflight 40923031817 intento 2 PASS para Access, Python d06-2 y Google OAuth. Docs API habilitada por el titular. PR #15 integrada con CI técnica y P0 PASS corrige tab IDs reales de Docs y default inicial cero. E2E 40928339919 (7a03b8e) falla al acceder al vault KV: KV_HTTP_401; despliegues, E2E frontal, D01/D02 y D13 SKIPPED. D01/D02/D07/D13 permanecen abiertos en remoto; no se certifica integración ni se habilitan expedientes. Evidencia y límites: docs/FASE4_INTEGRATION_DIAGNOSTIC_20261029.md.
+
+## Cierre remoto FASE 4 — 2026-10-29
+
+Ejecución [40963883359, intento 1](https://github.com/ALDO5412/FABLE-RAZONA/actions/runs/40963883359),
+job deploy 123763310978, commit 1000e21674a57ec2cc83f4089e9aa8e948d400ad:
+SUCCESS. Access, Python d06-2, Google OAuth, tres despliegues staging, E2E Drive,
+D01/D02 y D13 PASS. Artefacto 12936089951 descargado y digest SHA-256 verificado;
+los informes saneados se conservan en docs/evidence/fase4-40963883359/.
+
+[Certificación y límites exactos](docs/FASE4_INTEGRATION_CERTIFIED.md).
+Esta actualización sustituye los estados históricos pendientes únicamente para
+D01, D02, D07 y D13 dentro del alcance TEST descrito. No cierra automáticamente
+D05/D06 ni los demás defectos. D13 no acredita recuperación integral de OAuth,
+KV de autenticación ni Durable Object D07. Producción no fue modificada.
+RELEASE_STATUS=VALIDATION_PENDING; PROMOTE=false; readyForCases=false.
+
+## FASE 5 — paquete documental, 2026-10-30
+
+FASE 5 documentalmente completa en el alcance del candidato del repositorio; a la espera del Gate Humano D11 y revisión independiente D12. RC 1b6bbba6c56a087fc4bdcf44fe6896ddc0cbfb34 corregido en 43b1403a3697a7c2467396374cf34ca2d70ec551 por bundle desalineado. CI técnico push 41053776003 y PR 41053782457, evidencia P0 41053782439 y auditoría P0 41053782475: completed/success. Fuente: GitHub Actions consultado el 2026-10-30.
+
+El cierre D08 es de alineación del candidato; no certifica canon Drive, manifest ni runtime instalado. D05/D06 conservan sus pendientes: no se afirma que solo falten firmas ni se promueve producción. Ver docs/FINAL_SIGNOFF_PACKAGE.md. VALIDATION_PENDING; PROMOTE=false; readyForCases=false.
+
+## Aprobación D11 — 30-10-2026
+
+Aldo Enrique Flores Puentes, Fiscal Instructor, declaró expresamente APROBADO el Catálogo de actuaciones, competencias, procedimientos y controles jurídicos del candidato 4.3.2-rc.1, commit 17603ec88666e32858075839823e4f91c52bcfee. Se transcribe su firma declarada y fecha en docs/D11_JURIDICAL_APPROVAL_REQUIRED.md. D11 queda Aprobado / Firmado, cerrado solo para staging TEST. Esta entrada actualiza el pendiente D11 de la nota FASE 5 anterior; los formularios de firma inicialmente vacíos se conservan como antecedentes de preparación.
+
+Observaciones del titular: Aprobado exclusivamente para staging TEST. Prohibida la migración a producción hasta completar D12. D12 sigue pendiente de revisión independiente. La declaración no certifica identidad por un tercero, no reemplaza Human Gates de actos críticos ni habilita producción. D05/D06 permanecen pendientes. VALIDATION_PENDING; PROMOTE=false; readyForCases=false.
+
+## Cierre TEST por aceptación del titular — 2026-10-30
+
+El titular informa revisión externa D12 completada con PASS para Test y ordena el cierre de staging. D12 se registra Revisión Independiente Completada por esa declaración, sin informe externo ni SHA auditado aportados. D05/D06 se cierran por aceptación limitada de staging y evidencia histórica FASE 4; no como certificación de runtime GPT o nuevo despliegue del RC. Esta decisión sustituye sus pendientes históricos únicamente en ese alcance. D01/D02/D07/D13 conservan los límites de ensayo; D08 conserva el alcance repositorio y D11 el alcance TEST.
+
+Sistema APROBADO PARA TEST (Staging) por el titular. Ver docs/FINAL_CERTIFICATION_TEST.md y docs/D12_INDEPENDENT_REVIEW_EVIDENCE.md. Mejoras comunicadas para producción: anti-replay, validación JWT interna y cifrado en reposo. Informe externo pendiente de incorporación verificable. VALIDATION_PENDING; PROMOTE=false; readyForCases=false.

@@ -1,0 +1,35 @@
+{
+  "status": "PASS",
+  "scope": "remote disposable D1 clone and synthetic KV prefix clone; source data unchanged",
+  "source_database": "879cea9f-e821-4128-a248-e40ca24512e6",
+  "source_namespace": "bb0e86b3f1044f049c3adf2bf158de5e",
+  "clone_database": "59240789-6aa9-4379-bbc2-946d38199f9e",
+  "clone_name": "fable-phase6-recovery-df93004c1074",
+  "source_sql_sha256": "5b32095aba9937a893bcb2170a75985fec7d94d5c438fc5340be17def253bd1f",
+  "clone_namespace": "3554049a341743dda2f9f605cfec8efc",
+  "d1": {
+    "sha256": "69f35ac1fa3e3510c2c3c30cee47a0c5808da09dad03a4a599f2383bffcb3b9b",
+    "tables": [
+      "audit_events",
+      "case_states",
+      "cases",
+      "d1_migrations",
+      "synthetic_operations"
+    ],
+    "rows": {
+      "audit_events": 8,
+      "case_states": 5,
+      "cases": 4,
+      "d1_migrations": 7,
+      "synthetic_operations": 4
+    },
+    "trigger_count": 12
+  },
+  "kv_entries": 1,
+  "kv_source_entries": 0,
+  "kv_bytes_metadata_absolute_expiration": "PASS",
+  "full_auth_KV_restore": "NOT_TESTED",
+  "durable_object_D07": "NOT_TESTED",
+  "http_access_d06": "NOT_TESTED",
+  "cleanup": "Clones retained; remove only IDs in resource files after review"
+}

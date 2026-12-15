@@ -182,15 +182,20 @@ test("Dashboard bundle enforces a signed Access identity before OAuth and Drive 
     if(String(url)==="https://odd-hat-efa1.cloudflareaccess.com/cdn-cgi/access/certs") return Response.json({keys:[key]});
     return f.fakeFetch(url,init);
   };
-  const sign=email=>new SignJWT({email}).setProtectedHeader({alg:"RS256",kid:"synthetic-key"})
+  const sign=(email,expires=true)=>new SignJWT({email,...(expires?{exp:Math.floor(Date.now()/1000)+300}:{})}).setProtectedHeader({alg:"RS256",kid:"synthetic-key"})
     .setIssuer("https://odd-hat-efa1.cloudflareaccess.com")
     .setAudience("e82bd3b9c133aac421586cbdb14db55ab65fb3c7ce7429e7e8d5aa817a223749")
-    .setSubject("synthetic-subject").setIssuedAt().setExpirationTime("5m").sign(privateKey);
+    .setSubject("synthetic-subject").setIssuedAt().sign(privateKey);
   await withFetch(mock,async()=>{
     assert.equal((await worker.fetch(req("/oauth/google/start"),f.env)).status,401);
     const wrong=new Request(origin+"/oauth/google/start",{headers:{"cf-access-jwt-assertion":await sign("other@example.test")}});
     assert.equal((await worker.fetch(wrong,f.env)).status,401);
     const correct=new Request(origin+"/oauth/google/start",{headers:{"cf-access-jwt-assertion":await sign(owner)}});
+    assert.equal((await worker.fetch(correct,f.env)).status,403,"signed identity still needs D06");
+    const noExpiry=new Request(origin+"/oauth/google/start",{headers:{"cf-access-jwt-assertion":await sign(owner,false)}});
+    assert.equal((await worker.fetch(noExpiry,f.env)).status,401);
+    f.env.D06_VERIFIER={fetch:async request=>Response.json({status:"PASS",...await request.json()})};
+    correct.headers.set("x-fable-verification","synthetic-attestation");
     assert.equal((await worker.fetch(correct,f.env)).status,200);
   });
 });

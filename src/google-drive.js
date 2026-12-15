@@ -2,7 +2,11 @@
 // No case data, free-form content, or credentials are accepted from request bodies.
 const GD_RELEASE = "2026-10-20.6";
 const GD_ORIGIN = "https://fable-razona.aldofloresp.workers.dev";
-const GD_CALLBACK = GD_ORIGIN + "/oauth/google/callback";
+function gdOrigin(env) {
+ const origin=env.GOOGLE_OAUTH_ORIGIN || GD_ORIGIN;
+ if(![GD_ORIGIN,"https://fable-razona-staging.aldofloresp.workers.dev"].includes(origin))throw Error("INVALID_OAUTH_ORIGIN");
+ return origin;
+}
 const GD_SCOPE = "https://www.googleapis.com/auth/drive.file";
 const GD_OWNER = "aldofloresp@gmail.com";
 const GD_COOKIE = "__Host-fable_google_oauth";
@@ -36,7 +40,7 @@ async function gdForm(action, label, notice, env, fields = "") {
 }
 async function gdValidateForm(request, env, action) {
   const origin=request.headers.get("origin");
-  if((origin && origin!=="null" && origin!==GD_ORIGIN) || request.headers.get("sec-fetch-site")==="cross-site")
+  if((origin && origin!=="null" && origin!==gdOrigin(env)) || request.headers.get("sec-fetch-site")==="cross-site")
     return {status:403,error:"ORIGIN_MISMATCH"};
   if(!request.headers.get("content-type")?.toLowerCase().startsWith("application/x-www-form-urlencoded"))
     return {status:400,error:"FORM_REQUIRED"};
@@ -185,7 +189,9 @@ export function inspectCaseState(document, expected) {
     evidenceValidation:"NOT_EXECUTED"};
 }
 
-export async function handleGoogleDrive(request, env) {
+/** @param {Request} request @param {any} env @param {string} [principalSub] */
+export async function handleGoogleDrive(request, env, principalSub = undefined) {
+  const GD_ORIGIN=gdOrigin(env), GD_CALLBACK=GD_ORIGIN+"/oauth/google/callback";
   let stage="REQUEST";
   const url=new URL(request.url);
   let reviewFields;
@@ -213,7 +219,7 @@ export async function handleGoogleDrive(request, env) {
     if(url.pathname==="/oauth/google/start" && request.method==="POST") {
       const state=gdRandom(), verifier=gdRandom();
       stage="OAUTH_STATE_SAVE";
-      await gdPut(env,"oauth-state:"+state,{verifier,createdAt:Date.now()},{expirationTtl:600});
+      await gdPut(env,"oauth-state:"+state,{verifier,access_sub:principalSub,createdAt:Date.now()},{expirationTtl:600});
       const challenge=gdB64(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))));
       const destination=new URL("https://accounts.google.com/o/oauth2/v2/auth");
       destination.search=new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,redirect_uri:GD_CALLBACK,
@@ -228,7 +234,7 @@ export async function handleGoogleDrive(request, env) {
       if(!state || !/^[A-Za-z0-9_-]{43}$/.test(state) || cookie!==state) return gdJson({ok:false,error:"INVALID_OAUTH_STATE"},400,gdClear);
       stage="OAUTH_STATE_READ";
       const pending=await gdGet(env,"oauth-state:"+state);
-      if(!pending || Date.now()-pending.createdAt>600000 || Date.now()<pending.createdAt) return gdJson({ok:false,error:"EXPIRED_OAUTH_STATE"},400,gdClear);
+      if(!pending || pending.access_sub!==principalSub || Date.now()-pending.createdAt>600000 || Date.now()<pending.createdAt) return gdJson({ok:false,error:"EXPIRED_OAUTH_STATE"},400,gdClear);
       stage="OAUTH_STATE_CONSUME";
       await env.FABLE_AUTH_KV.delete("oauth-state:"+state);
       if(url.searchParams.has("error")) return gdJson({ok:false,error:"CONSENT_NOT_GRANTED"},400,gdClear);
@@ -243,7 +249,7 @@ export async function handleGoogleDrive(request, env) {
       if(typeof token.refresh_token!=="string" || !token.refresh_token) return gdJson({ok:false,error:"OFFLINE_CONSENT_REQUIRED"},400,gdClear);
       // Store only encrypted refresh credentials. Access tokens are never persisted or returned.
       stage="VAULT_SAVE";
-      await gdPut(env,"google-connection",{refresh_token:token.refresh_token,email,connectedAt:new Date().toISOString()});
+      await gdPut(env,"google-connection",{refresh_token:token.refresh_token,email,access_sub:principalSub,connectedAt:new Date().toISOString()});
       return new Response(null,{status:303,headers:{...gdHeaders,...gdClear,location:GD_ORIGIN+"/api/drive"}});
     }
     if(url.pathname==="/api/drive" && request.method==="GET") {
@@ -356,3 +362,18 @@ export async function handleGoogleDrive(request, env) {
       retry:GD_ORIGIN+"/oauth/google/start",readyForCases:false},502,gdClear);
   }
 }
+
+/** Private gateway capability. Called only after Access, D06 and server ACL.
+ * Refresh credentials stay encrypted in staging KV; never accepted in JSON. */
+export async function getGoogleDriveAccessToken(env, principalSub) {
+ if(!gdConfig(env) || !principalSub || env.D07_GOOGLE_ACCESS_SUB!==principalSub ||
+    gdOrigin(env)!=="https://fable-razona-staging.aldofloresp.workers.dev")
+  throw Error("GOOGLE_SETUP_REQUIRED");
+ const connection=await gdGet(env,"google-connection");
+ if(!connection || connection.email!==GD_OWNER || connection.access_sub!==principalSub)
+  throw Error("GOOGLE_CONSENT_REQUIRED");
+ return gdRefresh(env,connection);
+}
+
+// Pure encryption helper for the authenticated administrative staging bootstrap.
+export {gdSeal as sealGoogleConnection};

@@ -1,0 +1,17 @@
+{
+  "name": "fable",
+  "version": "4.3.2-rc.1",
+  "description": "Drive-first support for Chilean administrative-investigation analysis with strict case isolation, verified evidence, fail-safe concurrency, authenticated human gates, red-team review, and source-backed persistence receipts.",
+  "interface": {
+    "displayName": "FABLE",
+    "shortDescription": "Drive-first controlled system for Chilean administrative investigations.",
+    "longDescription": "Drive-first support for Chilean administrative-investigation analysis with strict case isolation, verified evidence and legal authorities, fail-safe concurrency, authenticated human gates, red-team review, and source-backed persistence receipts.",
+    "developerName": "Aldo Flores",
+    "category": "Other",
+    "capabilities": [],
+    "defaultPrompt": null
+  },
+  "author": {
+    "name": "Aldo Flores"
+  }
+}

@@ -1,0 +1,91 @@
+TAP version 13
+# Subtest: Docs CAS, canonical receipt and fresh read survive a new provider
+ok 1 - Docs CAS, canonical receipt and fresh read survive a new provider
+  ---
+  duration_ms: 28.743774
+  type: 'test'
+  ...
+# Subtest: historical replay after another write returns original receipt without mutation
+ok 2 - historical replay after another write returns original receipt without mutation
+  ---
+  duration_ms: 7.809021
+  type: 'test'
+  ...
+# Subtest: two concurrent writers have one CAS winner
+ok 3 - two concurrent writers have one CAS winner
+  ---
+  duration_ms: 3.378427
+  type: 'test'
+  ...
+# Subtest: manual edit between read and write fails native CAS
+ok 4 - manual edit between read and write fails native CAS
+  ---
+  duration_ms: 2.214992
+  type: 'test'
+  ...
+# Subtest: timeout before CAS can retry; timeout after CAS reconciles without second effect
+ok 5 - timeout before CAS can retry; timeout after CAS reconciles without second effect
+  ---
+  duration_ms: 5.148467
+  type: 'test'
+  ...
+# Subtest: missing receipt blocks new writes and reads, same operation recovers after restart
+ok 6 - missing receipt blocks new writes and reads, same operation recovers after restart
+  ---
+  duration_ms: 4.208209
+  type: 'test'
+  ...
+# Subtest: lost receipt response reconciles the exact preassigned ID
+ok 7 - lost receipt response reconciles the exact preassigned ID
+  ---
+  duration_ms: 2.59197
+  type: 'test'
+  ...
+# Subtest: corrupted receipt and altered state are never served as verified
+ok 8 - corrupted receipt and altered state are never served as verified
+  ---
+  duration_ms: 4.999182
+  type: 'test'
+  ...
+# Subtest: wrong case, unexpected tab, revoked permission and bad readback fail closed
+ok 9 - wrong case, unexpected tab, revoked permission and bad readback fail closed
+  ---
+  duration_ms: 2.767249
+  type: 'test'
+  ...
+# Subtest: real cases, missing tokens and invalid requests are blocked locally
+ok 10 - real cases, missing tokens and invalid requests are blocked locally
+  ---
+  duration_ms: 0.591111
+  type: 'test'
+  ...
+# Subtest: partial native content and changed preserved fields on recovery are rejected
+ok 11 - partial native content and changed preserved fields on recovery are rejected
+  ---
+  duration_ms: 2.314181
+  type: 'test'
+  ...
+# Subtest: pending receipt cannot attest content and ledger hashes edited together after a lost CAS reply
+not ok 12 - pending receipt cannot attest content and ledger hashes edited together after a lost CAS reply
+  ---
+  duration_ms: 2.960056
+  type: 'test'
+  location: '/workspace/FABLE-RAZONA/tests/d07-google-drive.test.mjs:79:1'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected rejection.'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  stack: |-
+    async TestContext.<anonymous> (file:///workspace/FABLE-RAZONA/tests/d07-google-drive.test.mjs:84:3)
+    async Test.run (node:internal/test_runner/test:1389:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+  ...
+1..12
+# tests 12
+# suites 0
+# pass 11
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 127.568778

@@ -1,0 +1,20 @@
+{
+  "status": "PASS",
+  "transport": "Cloudflare D1 REST adapter to actual syntheticMemory handler",
+  "case_id": "TEST-PHASE6-1C5E43E440AB",
+  "state_id": "TEST-STATE-1C5E43E440AB",
+  "operation_id": "TEST-OP-1C5E43E440AB",
+  "checks": [
+    "durable_replay",
+    "changed_operation_rejected",
+    "duplicate_insert",
+    "fractional_insert",
+    "replace",
+    "repeated_revision",
+    "CAS_race",
+    "failed_migration_rollback",
+    "foreign_keys"
+  ],
+  "http_access_d06": "NOT_TESTED",
+  "kv": "NOT_TESTED"
+}

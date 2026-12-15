@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import miniflare from 'miniflare';
+import {pythonHost,attestation,transportKey} from './fixtures/d06-python-host.mjs';
+import {D06_POLICY_VERSION,D06_POLICY_SHA256,D06_VERIFIER_VERSION} from '../.test-build/d06-mediation.js';
+const {Miniflare,convertV4MiniflareOptions}=miniflare;
+const script=(await build({entryPoints:['d06-bridge-worker/src/index.ts'],bundle:true,write:false,format:'esm',platform:'browser',target:'es2022'})).outputFiles[0].text;
+const bridgeKey='synthetic-d06-bridge-token-at-least-32-bytes';
+const context={request_sha256:'a'.repeat(64),principal_sub:'TEST-OWNER',nonce:'synthetic-test-nonce',policy_version:D06_POLICY_VERSION,policy_sha256:D06_POLICY_SHA256,verifier_version:D06_VERIFIER_VERSION};
+const payload=()=>({...context,token:attestation(context)});
+const rpc=(mf,input=payload(),secret=bridgeKey)=>mf.dispatchFetch('https://d06.internal/verify',{method:'POST',headers:{authorization:'Bearer '+secret},body:JSON.stringify(input)});
+function runtime(outboundService,overrides={}){return new Miniflare(convertV4MiniflareOptions({modules:true,cf:false,compatibilityDate:'2026-10-01',script,bindings:{D06_BRIDGE_TOKEN:bridgeKey,PYTHON_VERIFIER_URL:'https://verifier.synthetic.invalid/verify',PYTHON_VERIFIER_TOKEN:transportKey,...overrides},outboundService}));}
+test('D06 bridge calls the actual authenticated Python HTTP verifier and returns only bound PASS fields',async()=>{
+ const host=await pythonHost();let calls=0;
+ const mf=runtime(async req=>{calls++;assert.equal(req.url,'https://verifier.synthetic.invalid/verify');assert.equal(req.headers.get('authorization'),'Bearer '+transportKey);return fetch(host.url,{method:'POST',headers:{authorization:req.headers.get('authorization'),'content-type':'application/json'},body:await req.text(),redirect:'manual'});});
+ try{
+  assert.equal((await fetch(host.url,{method:'POST',body:JSON.stringify(payload())})).status,401);
+  const direct=await fetch(host.url,{method:'POST',headers:{authorization:'Bearer '+transportKey,'content-type':'application/json'},body:JSON.stringify(payload())});
+  assert.equal(direct.status,200,await direct.text());
+  const response=await rpc(mf);assert.equal(response.status,200);assert.deepEqual(await response.json(),{status:'PASS',...context});
+  assert.equal((await rpc(mf,{...payload(),token:'forged'})).status,403);assert.equal(calls,2);
+  assert.equal((await rpc(mf,payload(),'wrong')).status,401);assert.equal(calls,2);
+ }finally{await mf.dispose();await host.close();}
+});
+test('D06 bridge fails closed for outage, redirects, timeout, malformed or mismatched verifier output',async()=>{
+ let mode='error',calls=0;
+ const mf=runtime(async req=>{calls++;const input=await req.json();
+  if(mode==='error')throw Error('synthetic offline');
+  if(mode==='timeout')return new Promise(resolve=>setTimeout(()=>resolve(Response.json({status:'PASS',...input})),1800));
+  if(mode==='redirect')return new Response('',{status:302,headers:{location:'https://untrusted.invalid/capture'}});
+  if(mode==='bad-json')return new Response('invalid-json');
+  if(mode==='http-error')return new Response('private error',{status:500});
+  return Response.json({status:'PASS',...input,principal_sub:'wrong-subject',secret:'must not leak'});
+ });
+ try{
+  for(mode of ['error','redirect','bad-json','http-error','wrong-binding','timeout']){
+   const response=await rpc(mf);assert.equal(response.status,403,mode);assert.deepEqual(await response.json(),{status:'FAIL'});
+  }
+  assert.equal(calls,6);
+  const response=await rpc(mf,{...payload(),policy_version:'old'});assert.equal(response.status,403);assert.equal(calls,6);
+ }finally{await mf.dispose();}
+ const unsafe=runtime(async()=>{throw Error('must not call upstream');},{PYTHON_VERIFIER_URL:'http://verifier.synthetic.invalid/verify'});
+ try{assert.equal((await rpc(unsafe)).status,503);}finally{await unsafe.dispose();}
+});

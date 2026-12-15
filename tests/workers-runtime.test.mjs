@@ -1,13 +1,16 @@
 // Actual workerd runtime with synthetic Google replies and no real network or credentials.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readFile} from "node:fs/promises";
+import {readFile,mkdtemp,rm} from "node:fs/promises";
+import {resolve} from "node:path";
 import miniflare from "miniflare";
 const {Miniflare,convertV4MiniflareOptions}=miniflare;
 const origin="https://fable-razona.aldofloresp.workers.dev";
 const scope="https://www.googleapis.com/auth/drive.file";
 const production=await readFile(new URL("../src/google-drive.js",import.meta.url),"utf8");
 async function runtime(source,{redirect=false}={}) {
+  // Explicit local persistence avoids the Windows ephemeral KV backend's PUT 500.
+  const root=await mkdtemp(resolve('.test-build','oauth-kv-'));
   const outboundService=async(request)=>{
     if(request.url==="https://oauth2.googleapis.com/token" && request.method==="POST") {
       return redirect
@@ -18,11 +21,11 @@ async function runtime(source,{redirect=false}={}) {
       return Response.json({email:"aldofloresp@gmail.com",email_verified:true});
     throw new Error("Unexpected outbound destination in isolated runtime test");
   };
-  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:"2026-10-01",cf:false,
-    script:source+"\nexport default {fetch:handleGoogleDrive};",
+  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:"2026-10-01",cf:false,resourcePersistencePath:root,
+    script:source+"\nexport default {fetch:(request,env)=>handleGoogleDrive(request,env)};",
     bindings:{GOOGLE_CLIENT_ID:"synthetic-client",GOOGLE_CLIENT_SECRET:"synthetic-runtime-only-secret"},
     kvNamespaces:["FABLE_AUTH_KV"],outboundService}));
-  return {mf,mock:{close:async()=>{}}};
+  return {mf,mock:{close:async()=>{await rm(root,{recursive:true,force:true});}}};
 }
 async function connect(mf) {
   const form=await mf.dispatchFetch(origin+"/oauth/google/start");
@@ -33,7 +36,7 @@ async function connect(mf) {
   const start=await mf.dispatchFetch(origin+"/oauth/google/start",{method:"POST",redirect:"manual",headers:{
     origin,cookie:formCookie,"content-type":"application/x-www-form-urlencoded"
   },body:new URLSearchParams({_csrf:token}).toString()});
-  assert.equal(start.status,303);
+  assert.equal(start.status,303,start.status===303?'':await start.text());
   const state=new URL(start.headers.get("location")).searchParams.get("state");
   const cookie=start.headers.get("set-cookie").split(";")[0];
   return mf.dispatchFetch(origin+"/oauth/google/callback?state="+state+"&code=synthetic-code",{redirect:"manual",headers:{cookie}});

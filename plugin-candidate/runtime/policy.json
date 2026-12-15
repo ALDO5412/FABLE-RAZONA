@@ -1,0 +1,41 @@
+{
+  "policy_version": "4.3.2-rc.1",
+  "fail_closed": true,
+  "external_api_allowed": false,
+  "require_official_legal_sources": true,
+  "require_independent_reviewer": true,
+  "min_confidence_for_final": 80,
+  "max_source_age_hours": 24,
+  "critical_actions": [
+    "CARGOS",
+    "SOBRESEIMIENTO",
+    "VISTA_FISCAL",
+    "SANCION",
+    "DESTITUCION",
+    "DENUNCIA_PENAL",
+    "CIERRE_DEFINITIVO",
+    "ACTO_PATRIMONIAL"
+  ],
+  "anti_hallucination_policy": {
+    "rule_id": "NO_UNVERIFIED_V",
+    "source_file": "/FABLE/POLICY_NO_UNVERIFIED_V.json",
+    "drive_id": "1_9hzX2tqoSzJbsImOBnpZDP8IGzrastn",
+    "source_sha256": "b19595ea704676822089f7d1f65c3e8edbb8ad575fb69b3d9968018221e0e549",
+    "rules": [
+      "RULE-V-01",
+      "RULE-V-02",
+      "RULE-V-03",
+      "RULE-V-04"
+    ]
+  },
+  "require_same_session_source_for_v": true,
+  "require_source_metadata_for_v": true,
+  "require_specific_file_for_attribution": true,
+  "require_explicit_user_instruction_for_documents": true,
+  "experimental_rules": {
+    "IDENTITY_DISAMBIGUATION": "cuando dos o más personas presenten nombres, apellidos, cargos u otros identificadores similares, no atribuir evidencia a una persona determinada sin al menos un identificador corroborante independiente. Si no existe corroboración suficiente, mantener la identidad como [ND] y bloquear toda atribución categórica.",
+    "EXECUTED_CALCULATION_REQUIRED": "todo resultado numérico presentado como exacto debe provenir de una operación efectivamente ejecutada o de una fuente verificable que contenga el resultado. Si el cálculo no fue ejecutado, declarar [ND] respecto del valor exacto o entregar únicamente el método de cálculo, sin inventar ni aproximar el resultado.",
+    "PENAL_ADMIN_SEPARATION": "una eventual hipótesis penal no acredita por sí sola responsabilidad administrativa ni autoriza a declarar cometido un delito. Analizar cada régimen con sus propios hechos, elementos y fuentes. Toda afirmación sobre existencia de delito requiere fuente competente; en ausencia de ella, mantenerla como hipótesis o [ND]. DENUNCIA_PENAL permanece sujeta a Human Gate."
+  },
+  "G10": "no_regression_against_source_release_4.3.1_with_documented_security_contract_changes"
+}

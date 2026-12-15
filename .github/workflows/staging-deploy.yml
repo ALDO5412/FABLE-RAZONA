@@ -2,8 +2,24 @@ name: Staging Deploy
 on:
   workflow_dispatch:
     inputs:
+      d1_repair_only:
+        description: 'Inventario/reparacion D1 staging; maintenance=D1_REPAIR_PLAN o D1_REPAIR_APPLY; sin deploy'
+        default: false
+        type: boolean
+      d1_schema_only:
+        description: 'Solo lectura del esquema D1 staging; sin fixtures ni deploy; maintenance=D1_SCHEMA_ONLY'
+        default: false
+        type: boolean
+      diagnostics_only:
+        description: 'Solo Access/Python: sin Google, almacenamiento, secretos ni deploy; maintenance=DIAGNOSTICS_ONLY'
+        default: false
+        type: boolean
+      preflight_only:
+        description: 'Solo preflight Access/Python/Google; sin almacenamiento ni deploy; maintenance=PREFLIGHT_ONLY'
+        default: false
+        type: boolean
       maintenance:
-        description: 'Escribe STAGING_ONLY tras pausar clientes de staging'
+        description: 'STAGING_ONLY tras pausar clientes; DIAGNOSTICS_ONLY para diagnóstico sin deploy'
         required: true
         type: string
       rotate_receipt_key:
@@ -32,8 +48,140 @@ concurrency:
   group: fable-staging-deploy
   cancel-in-progress: false
 jobs:
+  d1_repair:
+    if: github.ref == 'refs/heads/integration/staging-deploy' && inputs.d1_repair_only
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Confirm isolated staging repair mode
+        env:
+          MAINTENANCE: ${{ inputs.maintenance }}
+        run: test "$MAINTENANCE" = D1_REPAIR_PLAN || test "$MAINTENANCE" = D1_REPAIR_APPLY
+      - run: npm ci --no-audit --no-fund
+      - name: Inventory or repair pinned staging schema without deployment
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          MAINTENANCE: ${{ inputs.maintenance }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--execute)
+          if [ "$MAINTENANCE" = D1_REPAIR_APPLY ]; then args+=(--apply); fi
+          node scripts/repair-staging-d1.js "${args[@]}"
+  d1_schema:
+    if: github.ref == 'refs/heads/integration/staging-deploy' && inputs.d1_schema_only && !inputs.d1_repair_only
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Confirm read-only D1 schema mode
+        env:
+          MAINTENANCE: ${{ inputs.maintenance }}
+        run: test "$MAINTENANCE" = D1_SCHEMA_ONLY
+      - run: npm ci --no-audit --no-fund
+      - name: Inspect only pinned staging D1 schema
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/diagnose-staging-d1.js --execute
+  diagnose:
+    if: github.ref == 'refs/heads/integration/staging-deploy' && inputs.diagnostics_only && !inputs.d1_schema_only && !inputs.d1_repair_only
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Confirm read-only diagnostic mode
+        env:
+          MAINTENANCE: ${{ inputs.maintenance }}
+        run: test "$MAINTENANCE" = DIAGNOSTICS_ONLY
+      - run: npm ci --no-audit --no-fund
+      - name: Verify Access and signed Python context without Google or deployment
+        env:
+          STAGING_ACCESS_JWT: ${{ secrets.STAGING_ACCESS_JWT }}
+          D06_SIGNING_KEY: ${{ secrets.D06_SIGNING_KEY }}
+          D06_TRANSPORT_TOKEN: ${{ secrets.D06_TRANSPORT_TOKEN }}
+          PYTHON_VERIFIER_URL: ${{ secrets.PYTHON_VERIFIER_URL }}
+          REMOTE_PUBLIC_DIR: ${{ runner.temp }}/fable-diagnostics
+        run: node scripts/diagnose-staging.js --execute
+      - name: Upload sanitized diagnostic only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fable-staging-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fable-diagnostics/access-python-diagnostics.json
+          if-no-files-found: warn
+          retention-days: 7
+  preflight:
+    if: github.ref == 'refs/heads/integration/staging-deploy' && inputs.preflight_only && !inputs.diagnostics_only && !inputs.d1_schema_only && !inputs.d1_repair_only
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Confirm read-only preflight mode
+        env:
+          MAINTENANCE: ${{ inputs.maintenance }}
+        run: test "$MAINTENANCE" = PREFLIGHT_ONLY
+      - uses: actions/setup-python@v5
+        if: vars.GOOGLE_AUTH_MODE == 'service_account'
+        with:
+          python-version: '3.12'
+      - name: Install locked Service Account dependencies
+        if: vars.GOOGLE_AUTH_MODE == 'service_account'
+        run: python3 -m pip install --require-hashes -r scripts/requirements-service-account.txt
+      - run: npm ci --no-audit --no-fund
+      - name: Verify Access, signed Python and Google grant without storage or deployment
+        env:
+          STAGING_ACCESS_JWT: ${{ secrets.STAGING_ACCESS_JWT }}
+          D06_SIGNING_KEY: ${{ secrets.D06_SIGNING_KEY }}
+          D06_TRANSPORT_TOKEN: ${{ secrets.D06_TRANSPORT_TOKEN }}
+          PYTHON_VERIFIER_URL: ${{ secrets.PYTHON_VERIFIER_URL }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          GOOGLE_AUTH_MODE: ${{ vars.GOOGLE_AUTH_MODE || 'oauth_user' }}
+          GOOGLE_SERVICE_ACCOUNT_KEY: ${{ vars.GOOGLE_AUTH_MODE == 'service_account' && secrets.GOOGLE_SERVICE_ACCOUNT_KEY || '' }}
+          GOOGLE_SERVICE_ACCOUNT_EMAIL: ${{ vars.GOOGLE_SERVICE_ACCOUNT_EMAIL }}
+          GOOGLE_SERVICE_ACCOUNT_TEST_FILE_ID: ${{ vars.GOOGLE_SERVICE_ACCOUNT_TEST_FILE_ID }}
+          GOOGLE_SERVICE_ACCOUNT_TEST_FOLDER_ID: ${{ vars.GOOGLE_SERVICE_ACCOUNT_TEST_FOLDER_ID }}
+          REMOTE_PUBLIC_DIR: ${{ runner.temp }}/fable-preflight
+        run: node scripts/preflight-staging.js --execute
+      - name: Upload sanitized preflight only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fable-staging-preflight-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fable-preflight/staging-preflight.json
+          if-no-files-found: warn
+          retention-days: 7
   deploy:
-    if: github.ref == 'refs/heads/integration/staging-deploy'
+    if: github.ref == 'refs/heads/integration/staging-deploy' && !inputs.diagnostics_only && !inputs.preflight_only && !inputs.d1_schema_only && !inputs.d1_repair_only
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -80,6 +228,12 @@ jobs:
           fi
       - run: npm ci --no-audit --no-fund
       - run: npm run check
+      - name: Check dashboard bundle matches current source
+        run: |
+          npm run build:dashboard
+          git diff --exit-code -- deploy/worker.js
+      - name: Audit locked dependencies
+        run: npm audit --audit-level=high
       - run: npm test
       - name: Compile three staging Workers without deployment
         run: |
@@ -128,6 +282,10 @@ jobs:
             work/remote-public/d1.json
             work/remote-public/recovery.json
             work/remote-public/fixture.json
+            work/remote-public/step-preflight.json
+            work/remote-public/step-prepare.json
+            work/remote-public/step-configure-secrets.json
+            work/remote-public/step-execute.json
           if-no-files-found: ignore
           retention-days: 7
       - name: Remove private runner files

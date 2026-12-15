@@ -1,0 +1,83 @@
+{
+  "storage_kind": "LOCAL_SYNTHETIC",
+  "case_id": "FABLE-TEST-D07-A-2026",
+  "state_id": "TEST-STATE-A",
+  "chat_a": {
+    "receipt": {
+      "payload": {
+        "schema_version": 1,
+        "storage_kind": "LOCAL_SYNTHETIC",
+        "operation_id": "TEST-D07-OPERATION-001",
+        "file_id": "TEST-D07-FILE-A",
+        "case_id": "FABLE-TEST-D07-A-2026",
+        "state_id": "TEST-STATE-A",
+        "actor_sub": "TEST-PRINCIPAL-A",
+        "revision_before": 0,
+        "logical_revision_after": 1,
+        "native_revision_before": null,
+        "native_revision_after": "local-native-1c0c5f46-45e1-49c8-b423-a9878c146287",
+        "request_sha256": "747c27b78a57e31c2ff19d0be2d196702d9f96ca0c052c6e7e3330f0692a59c4",
+        "post_sha256": "6798271ff2655baa814c19e9e4dafa1b39381fa60d208b1d8a233f9577e628bb",
+        "readback_sha256": "6798271ff2655baa814c19e9e4dafa1b39381fa60d208b1d8a233f9577e628bb",
+        "byte_length": 552,
+        "saved_at": "2026-10-23T12:59:59.544Z",
+        "readback_at": "2026-10-23T12:59:59.552Z",
+        "preserved_fields": "CASE_STATE_CREATED_AT_VERIFIED",
+        "status": "PASS_READBACK"
+      },
+      "signature": "vADuy3Rqw9JGMAUU3MfbxqSTpeg8MaZ4/J7ZDYNfd7M="
+    },
+    "stored_snapshot": {
+      "file_id": "TEST-D07-FILE-A",
+      "native_revision": "local-native-1c0c5f46-45e1-49c8-b423-a9878c146287",
+      "saved_at": "2026-10-23T12:59:59.544Z",
+      "bytes_base64": "eyJhY3Rvcl9zdWIiOiJURVNULVBSSU5DSVBBTC1BIiwiY2FzZV9pZCI6IkZBQkxFLVRFU1QtRDA3LUEtMjAyNiIsImNvbnRlbnQiOnsib2JqZWN0aXZlIjoic3ludGhldGljOiBNZWRpYWNpw7NuIHkgY29udGludWlkYWQiLCJwZW5kaW5nIjpbInN5bnRoZXRpYzogcmV2aXNhciBmdWVudGUiXSwidmFsdWUiOjd9LCJjcmVhdGVkX2F0IjoiMjAyNi0xMC0yM1QxMjo1OTo1OS41NDJaIiwibG9naWNhbF9yZXZpc2lvbiI6MSwibmF0aXZlX3JldmlzaW9uX2JlZm9yZSI6bnVsbCwib3BlcmF0aW9uX2lkIjoiVEVTVC1EMDctT1BFUkFUSU9OLTAwMSIsInJlcXVlc3Rfc2hhMjU2IjoiNzQ3YzI3Yjc4YTU3ZTMxYzJmZjE5ZDBiZTJkMTk2NzAyZDlmOTZjYTBjMDUyYzZlN2UzMzMwZjA2OTJhNTljNCIsInJldmlzaW9uX2JlZm9yZSI6MCwic2NoZW1hX3ZlcnNpb24iOjEsInNlYWwiOiJDalFMUFpudEVXY1pqSDNuVG12WWN5L2w2Rzl5QktVQzZVdFh3USsrNFlVPSIsInN0YXRlX2lkIjoiVEVTVC1TVEFURS1BIiwidXBkYXRlZF9hdCI6IjIwMjYtMTAtMjNUMTI6NTk6NTkuNTQyWiJ9"
+    }
+  },
+  "chat_b": {
+    "request_reference": {
+      "case_id": "FABLE-TEST-D07-A-2026",
+      "state_id": "TEST-STATE-A"
+    },
+    "content": {
+      "objective": "synthetic: Mediación y continuidad",
+      "pending": [
+        "synthetic: revisar fuente"
+      ],
+      "value": 7
+    },
+    "receipt": {
+      "payload": {
+        "schema_version": 1,
+        "storage_kind": "LOCAL_SYNTHETIC",
+        "operation_id": "TEST-D07-OPERATION-001",
+        "file_id": "TEST-D07-FILE-A",
+        "case_id": "FABLE-TEST-D07-A-2026",
+        "state_id": "TEST-STATE-A",
+        "actor_sub": "TEST-PRINCIPAL-A",
+        "revision_before": 0,
+        "logical_revision_after": 1,
+        "native_revision_before": null,
+        "native_revision_after": "local-native-1c0c5f46-45e1-49c8-b423-a9878c146287",
+        "request_sha256": "747c27b78a57e31c2ff19d0be2d196702d9f96ca0c052c6e7e3330f0692a59c4",
+        "post_sha256": "6798271ff2655baa814c19e9e4dafa1b39381fa60d208b1d8a233f9577e628bb",
+        "readback_sha256": "6798271ff2655baa814c19e9e4dafa1b39381fa60d208b1d8a233f9577e628bb",
+        "byte_length": 552,
+        "saved_at": "2026-10-23T12:59:59.544Z",
+        "readback_at": "2026-10-23T12:59:59.552Z",
+        "preserved_fields": "CASE_STATE_CREATED_AT_VERIFIED",
+        "status": "PASS_READBACK"
+      },
+      "signature": "vADuy3Rqw9JGMAUU3MfbxqSTpeg8MaZ4/J7ZDYNfd7M="
+    },
+    "readback": {
+      "file_id": "TEST-D07-FILE-A",
+      "logical_revision": 1,
+      "native_revision": "local-native-1c0c5f46-45e1-49c8-b423-a9878c146287",
+      "sha256": "6798271ff2655baa814c19e9e4dafa1b39381fa60d208b1d8a233f9577e628bb",
+      "readback_at": "2026-10-23T12:59:59.814Z",
+      "status": "PASS_READBACK"
+    }
+  },
+  "worker_and_gateway_recreated": true
+}

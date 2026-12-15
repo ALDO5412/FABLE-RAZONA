@@ -1,0 +1,10 @@
+[project]
+name = "fable-safety-runtime"
+version = "4.3.2rc1"
+requires-python = ">=3.10"
+
+[project.scripts]
+fable-validate = "fable_runtime.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]

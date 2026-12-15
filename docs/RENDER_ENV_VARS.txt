@@ -1,0 +1,33 @@
+# PLANTILLA PUBLICA — NO CONTIENE CLAVES REALES
+# Servicio Render: Web Service / Docker / rama integration/staging-deploy
+# Dockerfile Path: d06-bridge-worker/Dockerfile.python
+# Docker Build Context: .    Root Directory: vacio
+# Docker Command: vacio (usar CMD del Dockerfile)
+# Health Check Path: /healthz
+
+PORT=8788
+D06_PORT=8788
+D06_BIND_HOST=0.0.0.0
+PYTHONDONTWRITEBYTECODE=1
+PYTHONUNBUFFERED=1
+
+# Sustituir los marcadores en el panel privado de Render.
+# NO guardar valores reales en este archivo ni hacer commit de una copia con claves.
+D06_TRANSPORT_TOKEN=<MISMO_VALOR_DEL_SECRETO_GITHUB_D06_TRANSPORT_TOKEN>
+D06_SIGNING_KEY=<MISMO_VALOR_DEL_SECRETO_GITHUB_D06_SIGNING_KEY>
+D06_REVIEWER_KEY=<CLAVE_INDEPENDIENTE_SOLO_RENDER_Y_GESTOR_DEL_FISCAL>
+
+# Las tres claves: 64 caracteres hexadecimales aleatorios, distintos entre si.
+# No usar las claves synthetic-* de los tests.
+# No podemos leer/recuperar valores de GitHub Secrets.
+# Si ya conservas claves coordinadas, utiliza esas. Si eliges un juego nuevo,
+# sustituye los mismos valores en Render y GitHub antes de ejecutar Actions.
+# D06_REVIEWER_KEY no es necesario para ANALISIS TEST, pero debe seguir siendo
+# independiente para revision humana de actos criticos; los tests no la aprueban.
+
+# NO configurar Google OAuth, JWT de Access, Cloudflare API token, D07_RECEIPT_KEY
+# ni expedientes en Render. Este host solo verifica envelopes/firmas.
+# Al obtener https://TU-SERVICIO.onrender.com:
+# GitHub secret PYTHON_VERIFIER_URL=https://TU-SERVICIO.onrender.com/verify
+# El workflow instala PYTHON_VERIFIER_TOKEN en el Bridge usando el mismo
+# D06_TRANSPORT_TOKEN; no hace falta duplicarlo como secreto de GitHub.

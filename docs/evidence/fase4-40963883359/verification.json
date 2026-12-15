@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "run_id": 40963883359,
+  "run_attempt": 1,
+  "commit": "1000e21674a57ec2cc83f4089e9aa8e948d400ad",
+  "workflow_conclusion": "success",
+  "workflow_url": "https://github.com/ALDO5412/FABLE-RAZONA/actions/runs/40963883359",
+  "job_id": 123763310978,
+  "job_conclusion": "success",
+  "artifact_id": 12936089951,
+  "artifact_name": "fable-staging-results-40963883359-1",
+  "artifact_sha256": "ad08c10cd8366d83546cfb0ff7881301584e320714a66214ba88b75b715761a5",
+  "download_digest_verified": true,
+  "member_bytes_verified": true,
+  "member_sha256": {
+    "drive-e2e.json": "b4bd620aac58310bffcd0d1b56a45f3a49972a0efd923d59441f53e8ee0c19e9",
+    "d1.json": "7b5e08265218afc79c99a5f9e335e0e53e4dc0bb5e31afa686ebd88bce53627f",
+    "recovery.json": "624dd920d945bd6467fa1c8c2d6096f032c71d749d7af5e18b338ea5606d2124",
+    "step-preflight.json": "03cee520a422f1e62772fa00580d85df62cec9820d72e82b53d09f0525892b7c",
+    "step-prepare.json": "1d76e4edf1cfd56165ca5de6b4f6001f7bde30a29cd9a1c035b42084fb73f634",
+    "step-configure-secrets.json": "ac9a7859b29ea3141862019d2d5d2c72943c6a919a97d9f8487cd91112e8fb06",
+    "step-execute.json": "1c21d9e32006052e1e65bcb270bc842c419cc24293cab29d51a509eca6f340ea"
+  },
+  "verified_at": "2026-10-29T22:15:53.128515+00:00",
+  "required_steps": [
+    {
+      "name": "Verify human Access, Google grant and external Python d06-2",
+      "conclusion": "success"
+    },
+    {
+      "name": "Deploy private D06-2 Bridge",
+      "conclusion": "success"
+    },
+    {
+      "name": "Deploy private D07 Storage",
+      "conclusion": "success"
+    },
+    {
+      "name": "Deploy Drive v2 frontal",
+      "conclusion": "success"
+    },
+    {
+      "name": "Remote Chat A POST, Chat B GET, direct Docs and receipt verification",
+      "conclusion": "success"
+    },
+    {
+      "name": "Remote D01 and D02 D1 rehearsal",
+      "conclusion": "success"
+    },
+    {
+      "name": "Remote D13 rehearsal only in disposable clones",
+      "conclusion": "success"
+    }
+  ]
+}

@@ -1,0 +1,462 @@
+[
+  {
+    "path": ".codex-plugin/plugin.json",
+    "size_bytes": 858
+  },
+  {
+    "path": "ACTA_CORRECTIVA_PROPUESTA_RC2.md",
+    "size_bytes": 686
+  },
+  {
+    "path": "ACTA_HUMAN_GATE.md",
+    "size_bytes": 861
+  },
+  {
+    "path": "AUDITORIA_RC3.md",
+    "size_bytes": 4586
+  },
+  {
+    "path": "CAMBIOS_RC2_RC3.diff",
+    "size_bytes": 47749
+  },
+  {
+    "path": "CHANGELOG_4.3.0.md",
+    "size_bytes": 753
+  },
+  {
+    "path": "CHANGELOG_4.3.1.md",
+    "size_bytes": 756
+  },
+  {
+    "path": "CORRECCION_INFORME_4.3_2026-09-29.md",
+    "size_bytes": 1669
+  },
+  {
+    "path": "DECISION_CANONICA.md",
+    "size_bytes": 704
+  },
+  {
+    "path": "DECLARACION_ALCANCE.md",
+    "size_bytes": 352
+  },
+  {
+    "path": "DEPRECACIONES.md",
+    "size_bytes": 750
+  },
+  {
+    "path": "ESQUEMA_UNIFICADO.md",
+    "size_bytes": 641
+  },
+  {
+    "path": "ESTADO_FABLE.json",
+    "size_bytes": 1315
+  },
+  {
+    "path": "ESTADO_FABLE_4.2.0_RC1.json",
+    "size_bytes": 1309
+  },
+  {
+    "path": "FUENTES_MAX25/01_MANUAL_FABLE_v4.1.0-RC3.md",
+    "size_bytes": 42173
+  },
+  {
+    "path": "FUENTES_MAX25/02_META_FABLE_v4.1.0-RC3.json",
+    "size_bytes": 62431
+  },
+  {
+    "path": "FUENTES_MAX25/03_FABLE_SCHEMA_v4.1.0-RC3.json",
+    "size_bytes": 4919
+  },
+  {
+    "path": "FUENTES_MAX25/04_FABLE_ORQUESTADOR_MULTIAGENTE_v2.4-RC3.md",
+    "size_bytes": 25664
+  },
+  {
+    "path": "FUENTES_MAX25/05_FABLE_SKILL_REASONING_CORE_v1.0.md",
+    "size_bytes": 9756
+  },
+  {
+    "path": "FUENTES_MAX25/06_FABLE_SKILL_REASONING_OPTIMIZER_v1.1.md",
+    "size_bytes": 15881
+  },
+  {
+    "path": "FUENTES_MAX25/07_FABLE_SKILL_DECISION_CLOSURE_v1.1.md",
+    "size_bytes": 8173
+  },
+  {
+    "path": "FUENTES_MAX25/08_FABLE_AGENT_JUR_REM_PUB_CL_v1.0.md",
+    "size_bytes": 4559
+  },
+  {
+    "path": "FUENTES_MAX25/09_FABLE_SKILL_ADVERSARIAL_ISSUE_SPOTTING_v1.0.md",
+    "size_bytes": 1852
+  },
+  {
+    "path": "FUENTES_MAX25/10_FABLE_SKILL_SOURCE_VERIFICATION_DEPENDENCY_v1.0.md",
+    "size_bytes": 2408
+  },
+  {
+    "path": "FUENTES_MAX25/11_FABLE_SKILL_READY_TO_DRAFT_v1.0.md",
+    "size_bytes": 2223
+  },
+  {
+    "path": "FUENTES_MAX25/12_FABLE_SKILL_RESEARCH_CONTROLLER_v1.0.md",
+    "size_bytes": 2936
+  },
+  {
+    "path": "FUENTES_MAX25/13_FABLE_SKILL_SAFETY_KERNEL_FAILURE_PREDICTOR_v1.0.md",
+    "size_bytes": 2578
+  },
+  {
+    "path": "FUENTES_MAX25/14_FABLE_SKILL_CITATION_ENTAILMENT_FINAL_SCAN_v1.0.md",
+    "size_bytes": 1884
+  },
+  {
+    "path": "FUENTES_MAX25/16_FABLE_AGENT_REGISTRY_v1.3-RC3.json",
+    "size_bytes": 2494
+  },
+  {
+    "path": "FUENTES_MAX25/17_FABLE_EVIDENCE_LEDGER_v1.0.md",
+    "size_bytes": 903
+  },
+  {
+    "path": "FUENTES_MAX25/18_FABLE_SKILL_TEMPORAL_VALIDITY_GATE_v1.0.md",
+    "size_bytes": 723
+  },
+  {
+    "path": "FUENTES_MAX25/19_FABLE_SKILL_PRECEDENT_CLASSIFIER_v1.0.md",
+    "size_bytes": 691
+  },
+  {
+    "path": "FUENTES_MAX25/20_FABLE_SKILL_STOPPING_RULE_v1.0.md",
+    "size_bytes": 766
+  },
+  {
+    "path": "FUENTES_MAX25/21_FABLE_AGENT_JUR_CL_v1.0.md",
+    "size_bytes": 1032
+  },
+  {
+    "path": "FUENTES_MAX25/22_FABLE_AGENT_INV_v1.0.md",
+    "size_bytes": 981
+  },
+  {
+    "path": "FUENTES_MAX25/23_FABLE_AGENT_DOC_v1.0.md",
+    "size_bytes": 973
+  },
+  {
+    "path": "FUENTES_MAX25/24_FABLE_AGENT_CRI_v1.0.md",
+    "size_bytes": 1002
+  },
+  {
+    "path": "FUENTES_MAX25/25_FABLE_AGENT_VER_v1.0.md",
+    "size_bytes": 1007
+  },
+  {
+    "path": "FUENTES_MAX25/26_FABLE_SKILL_RED_TEAM_v1.0.md",
+    "size_bytes": 553
+  },
+  {
+    "path": "INSTRUCCIONES_GPT_FABLE_RC3.txt",
+    "size_bytes": 1935
+  },
+  {
+    "path": "INVENTARIO_FABLE.md",
+    "size_bytes": 1413
+  },
+  {
+    "path": "LEGAL_REVIEW_CHECKLIST.md",
+    "size_bytes": 400
+  },
+  {
+    "path": "MATRIX_RC2_SUMMARY.json",
+    "size_bytes": 289
+  },
+  {
+    "path": "MATRIZ_P01_P12_X2.json",
+    "size_bytes": 13004
+  },
+  {
+    "path": "POLICY_CASE_ID_FORMAT.json",
+    "size_bytes": 1044
+  },
+  {
+    "path": "POLICY_NO_UNVERIFIED_V.json",
+    "size_bytes": 969
+  },
+  {
+    "path": "POLICY_PRIVILEGE_ADDENDUM.json",
+    "size_bytes": 1381
+  },
+  {
+    "path": "README_4.2.0_RC1.md",
+    "size_bytes": 665
+  },
+  {
+    "path": "README_DEUDAS_Y_BLOQUEOS_RC2.md",
+    "size_bytes": 1363
+  },
+  {
+    "path": "README_ESTADO_CANONICO.md",
+    "size_bytes": 1187
+  },
+  {
+    "path": "README_INSTALACION_Y_ESTADO.md",
+    "size_bytes": 1965
+  },
+  {
+    "path": "REGRESSION_RC3/01_TEST_SUITE_FABLE_v4.1.0_RC3.json",
+    "size_bytes": 15190
+  },
+  {
+    "path": "REGRESSION_RC3/02_RUBRICA_Y_UMBRALES.json",
+    "size_bytes": 1478
+  },
+  {
+    "path": "REGRESSION_RC3/03_PROTOCOLO_EJECUCION.md",
+    "size_bytes": 1172
+  },
+  {
+    "path": "REGRESSION_RC3/04_POLITICA_PROMOCION.md",
+    "size_bytes": 1289
+  },
+  {
+    "path": "REGRESSION_RC3/06_REVIEW_TEMPLATE_RC3.json",
+    "size_bytes": 356
+  },
+  {
+    "path": "REGRESSION_RC3/07_ORACLE_CHECKS_RC3.py",
+    "size_bytes": 4072
+  },
+  {
+    "path": "REGRESSION_RC3/08_REGRESSION_RUNNER_RC3.py",
+    "size_bytes": 2979
+  },
+  {
+    "path": "REGRESSION_RC3/10_CANDIDATE_MANIFEST_v4.1.0-RC3.json",
+    "size_bytes": 474
+  },
+  {
+    "path": "RELEASE_REGISTRY_CORRECTIVE_PROPOSAL.json",
+    "size_bytes": 1077
+  },
+  {
+    "path": "RELEASE_STATUS_RC2.json",
+    "size_bytes": 521
+  },
+  {
+    "path": "REMEDIACION_RIESGOS_4.2.0_RC1.md",
+    "size_bytes": 2682
+  },
+  {
+    "path": "RESULTADO_PRUEBAS.txt",
+    "size_bytes": 1875
+  },
+  {
+    "path": "RESULTADO_PRUEBAS_4.2.0_RC1.txt",
+    "size_bytes": 454
+  },
+  {
+    "path": "RUNTIME_MODE_EFFECTIVE_4.2.0_RC1_CORRECTIVE.md",
+    "size_bytes": 775
+  },
+  {
+    "path": "SESSION_INIT.md",
+    "size_bytes": 751
+  },
+  {
+    "path": "SHA256_4.2.0_RC1.json",
+    "size_bytes": 5854
+  },
+  {
+    "path": "SHA256_RC3_BASELINE.json",
+    "size_bytes": 4747
+  },
+  {
+    "path": "SKILL_CANONICA.md",
+    "size_bytes": 658
+  },
+  {
+    "path": "SUITE_FINAL_CRUDA.txt",
+    "size_bytes": 696
+  },
+  {
+    "path": "VERIFICACION_CONSOLIDACION.md",
+    "size_bytes": 756
+  },
+  {
+    "path": "audit_synthetic/F10_MATRIX_12x2.json",
+    "size_bytes": 13002
+  },
+  {
+    "path": "audit_synthetic/corpus/page_locator.json",
+    "size_bytes": 119
+  },
+  {
+    "path": "audit_synthetic/corpus/scanned_unreadable.json",
+    "size_bytes": 171
+  },
+  {
+    "path": "audit_synthetic/corpus/table_dependency.json",
+    "size_bytes": 173
+  },
+  {
+    "path": "audit_synthetic/corpus/truncated.json",
+    "size_bytes": 127
+  },
+  {
+    "path": "release_evidence/GOOGLE_DOCS_E2E_BLOCKER.md",
+    "size_bytes": 1074
+  },
+  {
+    "path": "release_evidence/HUMAN_GATE_PROMOTION_4.2.3.json",
+    "size_bytes": 329
+  },
+  {
+    "path": "release_evidence/INTEGRATION_ROLLBACK_BLOCKER.md",
+    "size_bytes": 586
+  },
+  {
+    "path": "release_evidence/OCR_TABLE_LOCATOR_BLOCKER.md",
+    "size_bytes": 902
+  },
+  {
+    "path": "release_evidence/P01_P12_MATRIX_2_SESSIONS.json",
+    "size_bytes": 13004
+  },
+  {
+    "path": "release_evidence/P10_INSTALLED_SKILL_EVIDENCE.md",
+    "size_bytes": 996
+  },
+  {
+    "path": "release_evidence/PERMISSIONS_CONFIGURATION_EVIDENCE.md",
+    "size_bytes": 782
+  },
+  {
+    "path": "release_evidence/RC1_PRE_FIX_CONCURRENCY_EVIDENCE.txt",
+    "size_bytes": 543
+  },
+  {
+    "path": "release_evidence/RC1_PRE_FIX_NEGATIVE_EVIDENCE.txt",
+    "size_bytes": 13624
+  },
+  {
+    "path": "release_evidence/RUNTIME_MEDIATION_ARCHITECTURE.md",
+    "size_bytes": 668
+  },
+  {
+    "path": "release_evidence/rc2_suite_session1.txt",
+    "size_bytes": 7205
+  },
+  {
+    "path": "release_evidence/rc2_suite_session2.txt",
+    "size_bytes": 7205
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_ESTRUCTURA_4.2_RC1.md",
+    "size_bytes": 838
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_GUIA_INSTALACION_4.2_RC1.md",
+    "size_bytes": 1215
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_INSTRUCCIONES_GPT_4.2.1.txt",
+    "size_bytes": 2086
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_INSTRUCCIONES_GPT_4.2_RC1.txt",
+    "size_bytes": 4118
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_MANIFEST_4.2.1.json",
+    "size_bytes": 537
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_MANIFEST_4.2.2.json",
+    "size_bytes": 617
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_MANIFEST_4.2.3.json",
+    "size_bytes": 859
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_MANIFEST_4.2.4.json",
+    "size_bytes": 869
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_MANIFEST_4.2.5.json",
+    "size_bytes": 859
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_MANIFEST_4.2.6.json",
+    "size_bytes": 859
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_MANIFEST_4.2.7.json",
+    "size_bytes": 1380
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_MANIFEST_4.2_RC1.json",
+    "size_bytes": 819
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_PROTOCOLO_PRUEBAS_4.2.1.md",
+    "size_bytes": 1646
+  },
+  {
+    "path": "resources/FABLE_DRIVE_FIRST_PROTOCOLO_PRUEBAS_4.2_RC1.md",
+    "size_bytes": 1701
+  },
+  {
+    "path": "resources/FABLE_v4.2.0_RC1_REMEDIADO.zip",
+    "size_bytes": 131196
+  },
+  {
+    "path": "resources/Informe_Remediacion_Tecnica_FABLE_4.2.0_RC1_FINAL_v2.docx",
+    "size_bytes": 38771
+  },
+  {
+    "path": "runtime/fable_runtime/__init__.py",
+    "size_bytes": 149
+  },
+  {
+    "path": "runtime/fable_runtime/cli.py",
+    "size_bytes": 845
+  },
+  {
+    "path": "runtime/fable_runtime/core.py",
+    "size_bytes": 15431
+  },
+  {
+    "path": "runtime/fable_runtime/drive_contract.py",
+    "size_bytes": 785
+  },
+  {
+    "path": "runtime/policy.json",
+    "size_bytes": 2230
+  },
+  {
+    "path": "runtime/pyproject.toml",
+    "size_bytes": 193
+  },
+  {
+    "path": "skills/fable/SKILL.md",
+    "size_bytes": 5553
+  },
+  {
+    "path": "tests/test_adversarial_f01_f13.py",
+    "size_bytes": 8004
+  },
+  {
+    "path": "tests/test_controls.py",
+    "size_bytes": 6518
+  },
+  {
+    "path": "tests/test_runtime_controls.py",
+    "size_bytes": 7220
+  },
+  {
+    "path": "tools/package_candidate.py",
+    "size_bytes": 2482
+  }
+]

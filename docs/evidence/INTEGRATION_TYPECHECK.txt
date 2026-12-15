@@ -1,0 +1,4 @@
+
+> fable-razona-worker@0.3.2-rc.1 check
+> tsc --noEmit
+
