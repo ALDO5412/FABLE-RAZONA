@@ -1,3 +1,4 @@
+import {requiredReviewKind,assessDraftGate,type GateRef} from './sumarios-gate.js';
 import {FS_RULE_STATE,assessDiscipline} from './sumarios-rules.js';
 import {FS_REVIEW_STATE,parseReview,evaluateReview} from './sumarios-review.js';
 import {FS_MATRIX_STATE,canonicalMatrix} from './sumarios-evidence.js';
@@ -109,8 +110,17 @@ export async function save(env:Env,p:Principal,cmd:SaveCommand):Promise<WriteRes
    previous=record.value;
   }
   try{validateTransition(previous,value)}catch{throw new MemoryFault('INVALID_SUMARIOS_TRANSITION',409)}
+  const kind=requiredReviewKind(value);
+  let gateRefs:GateRef[]=[];
+  if(kind){
+   // No promotion to human submission without verified legal provenance and Human Gate.
+   if(JSON.parse(value).stage==='AWAITING_HUMAN')throw new MemoryFault('FS_HUMAN_GATE_UNCERTIFIED',409);
+   const records=await Promise.all([FS_MATRIX_STATE,FS_REVIEW_STATE,FS_RULE_STATE].map(id=>load(env,p,cmd.case_id,id)));
+   gateRefs=records.map(({receipt:r})=>({state_id:r.state_id,revision:r.revision,operation_id:r.operation_id,payload_sha256:r.payload_sha256}));
+   try{assessDraftGate(kind,records[1].value,records[2].value,gateRefs[0]);}catch(e){throw new MemoryFault(e instanceof Error?e.message:'FS_GATE_DENIED',409)}
+  }
   await grant(db,p,cmd.case_id);
-  return persist(db,env,p,{...cmd,value},matches);
+  return persist(db,env,p,{...cmd,value},matches,gateRefs);
  }
  if(cmd.state_id===FS_MATRIX_STATE){
   if(!/^TEST-FS-[A-Z0-9_-]{4,52}$/.test(cmd.case_id)||typeof cmd.value!=='string'||cmd.value.length>MAX_EXTERNAL_VALUE)throw new MemoryFault('INVALID_SUMARIOS_COMMAND',400);
@@ -180,7 +190,7 @@ export async function persistLegalDecision(env:Env,p:Principal,cmd:WriteIdentity
  const value=JSON.stringify({schema:'FABLE_LEGAL_DECISION_V1',...decision});
  return persist(db,env,p,{...cmd,value},async stored=>stored===value);
 }
-async function persist(db:D1Database,env:Env,p:Principal,cmd:SaveCommand,matches:(value:string)=>Promise<boolean>):Promise<WriteResult>{
+async function persist(db:D1Database,env:Env,p:Principal,cmd:SaveCommand,matches:(value:string)=>Promise<boolean>,gateRefs:GateRef[]=[]):Promise<WriteResult>{
  if(cmd.value.length>MAX_VERSIONED_VALUE)throw new MemoryFault('INVALID_COMMAND',400);
  const payload=JSON.stringify(cmd.value),hash=await digest(payload);
  const replay=await findReplay(db,env,p,cmd,matches);
@@ -192,14 +202,14 @@ async function persist(db:D1Database,env:Env,p:Principal,cmd:SaveCommand,matches
  // D1 batch transaction: an unsuccessful insert cannot commit a receipt without its head and audit.
  const change=cmd.expected_revision===0
   ? db.prepare('INSERT OR IGNORE INTO heads(case_id,state_id,revision,payload_json,payload_sha256,operation_id,receipt_mac) VALUES(?,?,1,?,?,?,?)').bind(cmd.case_id,cmd.state_id,encrypted,hash,cmd.operation_id,receipt.mac)
-  : db.prepare('UPDATE heads SET revision=?,payload_json=?,payload_sha256=?,operation_id=?,receipt_mac=? WHERE case_id=? AND state_id=? AND revision=?').bind(next,encrypted,hash,cmd.operation_id,receipt.mac,cmd.case_id,cmd.state_id,cmd.expected_revision);
+  : db.prepare('UPDATE heads SET revision=?,payload_json=?,payload_sha256=?,operation_id=?,receipt_mac=? WHERE case_id=? AND state_id=? AND revision=?'+gateRefs.map(()=> ' AND EXISTS (SELECT 1 FROM heads g WHERE g.case_id=? AND g.state_id=? AND g.revision=? AND g.operation_id=? AND g.payload_sha256=?)').join('')).bind(next,encrypted,hash,cmd.operation_id,receipt.mac,cmd.case_id,cmd.state_id,cmd.expected_revision,...gateRefs.flatMap(r=>[cmd.case_id,r.state_id,r.revision,r.operation_id,r.payload_sha256]));
  // A conflict produces 0 changes, so dependent statements do not write. 
  const result=await db.batch([
   change,
   db.prepare('INSERT INTO operations(operation_id,case_id,state_id,principal_sub,expected_revision,revision,payload_json,payload_sha256,receipt_mac) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1')
    .bind(cmd.operation_id,cmd.case_id,cmd.state_id,p.sub,cmd.expected_revision,next,encrypted,hash,receipt.mac),
   db.prepare("INSERT INTO audit(audit_id,operation_id,case_id,principal_sub,action,outcome,metadata_json) SELECT ?,?,?,?,'WRITE','OK',? WHERE changes()=1")
-   .bind(crypto.randomUUID(),cmd.operation_id,cmd.case_id,p.sub,JSON.stringify({state_id:cmd.state_id,version:next,legacy_action:next===1?'SYNTHETIC_STATE_INSERT':'SYNTHETIC_STATE_UPDATE'}))
+   .bind(crypto.randomUUID(),cmd.operation_id,cmd.case_id,p.sub,JSON.stringify({state_id:cmd.state_id,version:next,legacy_action:next===1?'SYNTHETIC_STATE_INSERT':'SYNTHETIC_STATE_UPDATE',...(gateRefs.length?{gate_refs:gateRefs}:{})}))
  ]);
  if(result.length!==3||result.some(r=>!r.success||r.meta.changes!==1))throw new MemoryFault('REVISION_CONFLICT');
  const row=await db.prepare('SELECT revision,payload_json,payload_sha256,receipt_mac FROM heads WHERE case_id=? AND state_id=?').bind(cmd.case_id,cmd.state_id).first<any>();
