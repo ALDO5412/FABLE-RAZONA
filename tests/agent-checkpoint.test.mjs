@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {checkpointCommand,recoverCheckpoint} from '../.test-build/memory-v2/agent-checkpoint.js';
+import {simulateSyntheticWorkflow} from '../.test-build/memory-v2/agent-workflow.js';
+import {memoryScope} from '../.test-build/d06-context.mjs';
+const task={case_id:'TEST-CASE-0001',task_id:'TEST-TASK-0001',domains:['SUMARIOS'],max_attempts:2};
+const cmd=(obs=[],t=task)=>checkpointCommand(t,obs,'TEST-OP-AGENT-0001',0);
+test('checkpoint compatible with existing generic memory write',async()=>{const c=await cmd(['PASS']);assert.match(c.value,/^synthetic:[a-zA-Z0-9 _.-]{1,100}$/);assert.equal(c.state_id,'TEST-AGENT-0001');const req=new Request('https://test.invalid/v2/memory',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(c)});assert.deepEqual(await memoryScope(req),{case_id:task.case_id,permissions:['MEMORY_WRITE']});});
+test('checkpoint recovery reproduces simulation',async()=>{const obs=['RETRY','PASS','PASS'];assert.deepEqual(await recoverCheckpoint(task,(await cmd(obs)).value),simulateSyntheticWorkflow(task,obs));});
+test('checkpoint blocked state recoverable',async()=>assert.equal((await recoverCheckpoint(task,(await cmd(['FAIL'])).value)).status,'BLOCKED'));
+test('checkpoint never authorizes human gate',async()=>{const x=await recoverCheckpoint(task,(await cmd(['PASS','PASS','PASS','PASS'])).value);assert.equal(x.status,'AWAITING_HUMAN_GATE');assert.equal(x.execution_authorized,false);});
+for(const patch of [{case_id:'TEST-CASE-0002'},{task_id:'TEST-TASK-0002'},{domains:['CIVIL']},{max_attempts:3}])test('checkpoint rejects different '+Object.keys(patch)[0],async()=>assert.rejects(recoverCheckpoint({...task,...patch},(await cmd()).value),/SCOPE_MISMATCH/));
+test('checkpoint rejects malformed value',async()=>assert.rejects(recoverCheckpoint(task,'synthetic:approved'),/INVALID_CHECKPOINT/));
+test('checkpoint rejects forged human approval sequence',async()=>{const c=await cmd(['PASS','PASS','PASS','PASS']);await assert.rejects(recoverCheckpoint(task,c.value+'P'),/HUMAN_GATE/);});
+test('checkpoint rejects invalid operation or revision',async()=>{await assert.rejects(checkpointCommand(task,[],'invalid',0),/INVALID_CHECKPOINT_COMMAND/);await assert.rejects(checkpointCommand(task,[],'TEST-OP-AGENT-0001',-1),/INVALID_CHECKPOINT_COMMAND/);});
