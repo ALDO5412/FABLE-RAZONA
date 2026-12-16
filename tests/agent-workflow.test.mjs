@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {simulateSyntheticWorkflow as run} from '../.test-build/memory-v2/agent-workflow.js';
+import {DOMAINS} from '../.test-build/memory-v2/agent-planning.js';
+const task={case_id:'TEST-CASE-0001',task_id:'TEST-TASK-0001',domains:['SUMARIOS'],max_attempts:2};
+test('workflow no observations',()=>assert.equal(run(task,[]).phase,'RESEARCH'));
+test('workflow progress',()=>assert.equal(run(task,['PASS']).phase,'ANALYZE'));
+test('workflow retries bounded',()=>assert.equal(run(task,['RETRY','RETRY']).status,'BLOCKED'));
+test('workflow explicit failure',()=>assert.equal(run(task,['PASS','FAIL']).status,'BLOCKED'));
+test('workflow retry budget reset',()=>assert.equal(run(task,['RETRY','PASS','RETRY','PASS']).phase,'CRITIQUE'));
+test('workflow awaits human gate',()=>{const r=run(task,['PASS','PASS','PASS','PASS']);assert.equal(r.status,'AWAITING_HUMAN_GATE');assert.equal(r.execution_authorized,false);assert.equal(r.ready_for_cases,false);});
+test('workflow forbids simulated human approval',()=>assert.throws(()=>run(task,Array(5).fill('PASS')),/HUMAN_GATE/));
+test('workflow rejects observations after failure',()=>assert.throws(()=>run(task,['FAIL','PASS']),/AFTER_BLOCK/));
+test('workflow rejects invalid fixtures',()=>{for(const v of [null,['APPROVE'],Array(13).fill('PASS'),Array(1)])assert.throws(()=>run(task,v),/INVALID_FIXTURE/);});
+test('workflow rejects non synthetic scope',()=>assert.throws(()=>run({...task,case_id:'REAL-CASE'},[])));
+test('domain registry immutable',()=>{assert.ok(Object.isFrozen(DOMAINS));assert.throws(()=>DOMAINS.push('OTHER'));});
