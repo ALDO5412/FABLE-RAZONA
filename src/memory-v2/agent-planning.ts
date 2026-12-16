@@ -1,5 +1,5 @@
 // Pure planning contract for synthetic FABLE tasks. No I/O, grants or execution.
-export const DOMAINS = ['QUIEBRA','TRIBUTARIO','SUMARIOS','CIVIL','CRIPTO','DATA'] as const;
+export const DOMAINS = Object.freeze(['QUIEBRA','TRIBUTARIO','SUMARIOS','CIVIL','CRIPTO','DATA'] as const);
 export type Domain = typeof DOMAINS[number];
 export type Phase = 'RESEARCH'|'ANALYZE'|'CRITIQUE'|'VERIFY'|'HUMAN_GATE';
 export type Plan = Readonly<{version:1; task_id:string; case_id:string; domain:Domain; phases:readonly Phase[]; max_attempts:1|2|3; execution_authorized:false; ready_for_cases:false}>;
