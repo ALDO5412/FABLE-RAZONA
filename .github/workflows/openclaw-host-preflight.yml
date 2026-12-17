@@ -6,6 +6,10 @@ on:
         description: 'Run isolated GGUF download and CPU inference smoke test'
         type: boolean
         default: true
+      openclaw_test:
+        description: 'Run local OpenClaw integration (synthetic, tools disabled)'
+        type: boolean
+        default: true
 permissions: {}
 concurrency:
   group: fable-openclaw-host
@@ -42,7 +46,7 @@ jobs:
       - name: Authenticate via OIDC and verify private model metadata
         env:
           WIF_PROVIDER: ${{ vars.FABLE_DRIVE_WIF_PROVIDER }}
-          INFERENCE_TEST: ${{ inputs.inference_test }}
+          INFERENCE_TEST: ${{ inputs.inference_test || inputs.openclaw_test }}
           SERVICE_ACCOUNT: ${{ vars.FABLE_DRIVE_SERVICE_ACCOUNT }}
         shell: bash
         run: |
@@ -115,7 +119,7 @@ jobs:
           print('MODEL_BYTES_SHA256_PASS')
           PY
       - name: Isolated CPU inference pilot
-        if: inputs.inference_test
+        if: inputs.inference_test || inputs.openclaw_test
         shell: bash
         run: |
           set -euo pipefail
@@ -199,8 +203,124 @@ jobs:
             echo 'LLAMA_GENERATION_METRICS_NOT_CONFIRMED'
             exit 1
           fi
-          echo 'LLAMA_PROCESS_COMPLETED; SYNTHETIC_OUTPUT_REVIEW_REQUIRED; OPENCLAW_NOT_ACTIVATED'
+          echo 'LLAMA_PROCESS_COMPLETED; SYNTHETIC_OUTPUT_REVIEW_REQUIRED'
+      - name: Prepare isolated OpenClaw client
+        if: inputs.openclaw_test
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pinned OpenClaw client
+        if: inputs.openclaw_test
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/fable-llama-pilot"
+          mkdir -m 700 "$root/home" "$root/state" "$root/workspace" "$root/npm"
+          # No checkout, no credentials, no actual case data. Install before entering offline namespace.
+          env -i PATH="$PATH" HOME="$root/home" npm_config_cache="$root/npm" npm install --prefix "$root/client" --ignore-scripts --no-audit --no-fund openclaw@2026.12.1
+          test -x "$root/client/node_modules/.bin/openclaw"
+      - name: Connect OpenClaw to loopback llama-server
+        if: inputs.openclaw_test
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/fable-llama-pilot"
+          server=$(find "$root/runtime" -type f -name llama-server -print -quit)
+          test -n "$server" && test -x "$server"
+          nodepath=$(dirname "$(command -v node)")
+          cat > "$root/state/openclaw.json" <<'JSON'
+          {
+            "models": {
+              "mode": "replace",
+              "providers": {
+                "fable-local": {
+                  "baseUrl": "http://127.0.0.1:18080/v1",
+                  "apiKey": "local-only",
+                  "api": "openai-completions",
+                  "timeoutSeconds": 240,
+                  "models": [{
+                    "id": "fable-llama",
+                    "name": "FABLE local Llama",
+                    "reasoning": false,
+                    "input": ["text"],
+                    "cost": {"input":0,"output":0,"cacheRead":0,"cacheWrite":0},
+                    "contextWindow": 4096,
+                    "maxTokens": 32,
+                    "compat": {"supportsTools": false}
+                  }]
+                }
+              }
+            },
+            "agents": {
+              "defaults": {
+                "model": {"primary":"fable-local/fable-llama","fallbacks":[]},
+                "skipBootstrap": true,
+                "bootstrapMaxChars": 1000,
+                "bootstrapTotalMaxChars": 2000
+              },
+              "entries": {
+                "fable-local-pilot": {
+                  "workspace": "WORKSPACE_PLACEHOLDER",
+                  "sandbox": {"mode":"all","backend":"docker","workspaceAccess":"none","docker":{"network":"none","readOnlyRoot":true},"browser":{"enabled":false}},
+                  "tools":{"deny":["*"],"elevated":{"enabled":false}}
+                }
+              }
+            },
+            "tools":{"deny":["*"],"elevated":{"enabled":false}}
+          }
+          JSON
+          python3 - "$root" <<'PY'
+          import sys,json,pathlib
+          root=pathlib.Path(sys.argv[1])
+          p=root/'state/openclaw.json'
+          d=json.loads(p.read_text())
+          d['agents']['entries']['fable-local-pilot']['workspace']=str(root/'workspace')
+          p.write_text(json.dumps(d))
+          PY
+          cat > "$root/session.sh" <<'SH'
+          set -euo pipefail
+          cd "$ROOT/workspace"
+          cli="$ROOT/client/node_modules/.bin/openclaw"
+          "$cli" --version
+          "$cli" config validate --json
+          "$cli" sandbox explain --agent fable-local-pilot --json > "$ROOT/sandbox.json"
+          jq -e '.agentId == "fable-local-pilot" and .sandbox.sessionIsSandboxed and .sandbox.backend == "docker" and (.elevated.enabled | not)' "$ROOT/sandbox.json"
+          "$SERVER" --help > "$ROOT/server-help.log" 2>&1
+          args=(-m "$ROOT/model.gguf" --host 127.0.0.1 --port 18080 --alias fable-llama -c 4096 -t 2 -ngl 0 --batch-size 32 --ubatch-size 16 --parallel 1)
+          for flag in --no-warmup --no-webui; do
+            if grep -q -- "$flag" "$ROOT/server-help.log"; then args+=("$flag"); fi
+          done
+          "$SERVER" "${args[@]}" > "$ROOT/server.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; tail -n 80 "$ROOT/server.log"' EXIT
+          ready=false
+          for i in $(seq 1 90); do
+            kill -0 "$pid" || exit 1
+            if curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:18080/health > /dev/null; then ready=true; break; fi
+            sleep 2
+          done
+          test "$ready" = true
+          curl --noproxy '*' -fsS http://127.0.0.1:18080/v1/models | jq -e '.data[] | select(.id=="fable-llama")'
+          echo 'LLAMA_LOOPBACK_SERVER_PASS'
+          curl --noproxy '*' -fsS --max-time 90 http://127.0.0.1:18080/v1/chat/completions -H 'Content-Type: application/json' -d '{"model":"fable-llama","messages":[{"role":"user","content":"Reply only with OK"}],"max_tokens":8,"temperature":0}' > "$ROOT/api.json"
+          jq -e '.choices[0].message.content | strings | select(length>0)' "$ROOT/api.json"
+          echo 'LLAMA_LOCAL_CHAT_API_PASS'
+          # No tool invocation is authorized in this pilot; network namespace has loopback only.
+          timeout --kill-after=10s 240 "$cli" agent --local --agent fable-local-pilot --message 'Reply only with the word OK.' --json > "$ROOT/agent.json" 2> "$ROOT/agent.err" || { tail -n 80 "$ROOT/agent.err"; tail -n 80 "$ROOT/agent.json"; exit 1; }
+          cat "$ROOT/agent.json"
+          jq -e '[.. | objects | .text? | strings | select(test("^\\s*OK[.!]?\\s*$";"i"))] | length > 0' "$ROOT/agent.json"
+          # Require an actual second chat-completion request in server logs.
+          test "$(grep -c 'POST /v1/chat/completions' "$ROOT/server.log" || true)" -ge 2
+          echo 'OPENCLAW_LOCAL_SYNTHETIC_TURN_PASS; TOOLS_NOT_CERTIFIED; READY_FOR_CASES_FALSE'
+          SH
+          # Separate namespace with loopback only; drop uid/gid before launching both processes.
+          # No inherited GitHub tokens, no public port, no external provider fallback.
+          sudo unshare --net -- bash -c '
+            set -e
+            ip link set lo up
+            exec setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs -- env -i PATH="$3:/usr/bin:/bin" HOME="$4/home" ROOT="$4" SERVER="$5" LD_LIBRARY_PATH="$(dirname "$5")" OPENCLAW_STATE_DIR="$4/state" OPENCLAW_CONFIG_PATH="$4/state/openclaw.json" CI=true timeout --kill-after=15s 540 bash "$4/session.sh"
+          ' _ "$(id -u)" "$(id -g)" "$nodepath" "$root" "$server"
       - name: Remove ephemeral model and runtime
-        if: always() && inputs.inference_test
+        if: always() && (inputs.inference_test || inputs.openclaw_test)
         shell: bash
         run: rm -rf -- "$RUNNER_TEMP/fable-llama-pilot"
