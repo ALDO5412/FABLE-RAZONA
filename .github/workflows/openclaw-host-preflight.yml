@@ -15,7 +15,7 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - name: Verify host and fresh budget attestation
+      - name: Verify fresh budget attestation and measure host
         env:
           BUDGET_ATTESTED_UTC: ${{ vars.FABLE_ACTIONS_BUDGET_ATTESTED_UTC }}
         shell: bash
@@ -31,8 +31,8 @@ jobs:
           mem=int(next(x.split()[1] for x in open('/proc/meminfo') if x.startswith('MemAvailable:')))*1024
           disk=shutil.disk_usage('/tmp').free
           print(json.dumps({'ram_available_bytes':mem,'disk_free_bytes':disk,'cpu':os.cpu_count(),'ready_for_cases':False}))
-          if mem < 10*1024**3 or disk < 15*1024**3:
-              raise SystemExit('INSUFFICIENT_HOST_RESOURCES')
+          print('BUDGET_ATTESTATION_PASS')
+          print('HOST_INFERENCE_RESOURCE_GATE_PASS' if mem >= 10*1024**3 and disk >= 15*1024**3 else 'HOST_INFERENCE_RESOURCE_GATE_NOT_MET; METADATA_ONLY')
           PY
       - name: Authenticate via OIDC and verify private model metadata
         env:
@@ -60,7 +60,7 @@ jobs:
           audience='//iam.googleapis.com/'+provider
           try:
               oidc_url=os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']
-              oidc=request(oidc_url+'&'+p.urlencode({'audience':audience}),os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN'])['value']
+              oidc=request(oidc_url+'&'+p.urlencode({'audience':'https:'+audience}),os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN'])['value']
               federated=request('https://sts.googleapis.com/v1/token',data={
                   'audience':audience,'grant_type':'urn:ietf:params:oauth:grant-type:token-exchange',
                   'requested_token_type':'urn:ietf:params:oauth:token-type:access_token',
@@ -81,5 +81,5 @@ jobs:
               raise SystemExit('MODEL_METADATA_MISMATCH')
           if meta.get('sha256Checksum')!='7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c':
               raise SystemExit('MODEL_CHECKSUM_METADATA_MISMATCH')
-          print('HOST_PREFLIGHT_PASS; OIDC_DRIVE_METADATA_PASS; MODEL_PROVIDER_NOT_ACTIVATED')
+          print('OIDC_DRIVE_METADATA_PASS; MODEL_PROVIDER_NOT_ACTIVATED; READY_FOR_CASES_FALSE')
           PY
