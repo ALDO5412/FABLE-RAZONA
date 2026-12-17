@@ -1,11 +1,14 @@
 name: FABLE QUIEBRA - candidato aislado
 on:
   push:
-    branches: [specialization/fable-quiebra-pr39, fix/quiebra-contraste-material-v2, test/quiebra-d06-executive-acceptance]
-  pull_request:
+    branches: [refactor/quiebra-canonical-reconciled]
     paths:
       - 'plugin-candidate/runtime/fable_runtime/quiebra.py'
       - 'plugin-candidate/runtime/fable_runtime/core.py'
+      - 'plugin-candidate/runtime/fable_runtime/mediation.py'
+      - 'plugin-candidate/runtime/policy.json'
+      - 'plugin-candidate/runtime/smoke_quiebra_d06_image.py'
+      - 'd06-bridge-worker/Dockerfile.python'
       - 'plugin-candidate/runtime/test_quiebra.py'
       - '.github/workflows/fable-quiebra.yml'
 permissions:
@@ -43,7 +46,7 @@ jobs:
           require(expected <= passed, "Missing successful vectors: " + str(sorted(expected - passed)))
           count = unittest.defaultTestLoader.loadTestsFromModule(t).countTestCases()
           match = re.search(r"^Ran (\d+) tests? in ", log, re.M)
-          require(match is not None and int(match[1]) == count and count >= 699, "Test count mismatch or baseline reduced")
+          require(match is not None and int(match[1]) == count and count >= 700, "Test count mismatch or baseline reduced")
           require(re.search(r"^OK$", log, re.M) is not None, "Suite not fully successful")
           print(f"Coverage verified: {len(MODULES)} routes, {len(expected)} vectors, {count} tests")
           PY
@@ -63,7 +66,7 @@ jobs:
           if-no-files-found: error
 
   quiebra-python-image-test:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/test/quiebra-d06-executive-acceptance'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/refactor/quiebra-canonical-reconciled'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

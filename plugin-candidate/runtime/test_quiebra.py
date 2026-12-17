@@ -295,6 +295,21 @@ class ContrastTests(unittest.TestCase):
                 del c["axes"][axis]
                 self.denied(e)
 
+    def test_unknown_mandate_party_liquidation_requires_conditional_review(self):
+        e, c = self.setup_review()
+        row = c["axes"]["liquidacion_del_mandante_o_mandatario"]
+        row.update(
+            question="¿Existe liquidación del mandante o del mandatario relevante para este acto?",
+            state="PENDIENTE",
+            next_step="Verificar resolución, parte afectada, fecha y acto antes de concluir.",
+            if_yes=dict(decision="CAMBIA_ALCANCE", effect="Contrastar facultades y efectos concursales según parte, fecha y acto."),
+            if_no=dict(decision="SIN_CAMBIO", effect="Continuar el contraste de los restantes títulos y efectos sin atribuir efectos concursales no probados."))
+        self.denied(e)
+        c["status"] = "CONDICIONAL"
+        self.assertEqual(guard().validate_output(seal(e), KEY)["gates"]["QUIEBRA_TEST_REVIEW"], "PASS")
+        self.assertFalse(e["final"])
+
+
     def test_pending_cycle_cannot_claim_resolved_contrast(self):
         e, c = self.setup_review()
         c["axes"]["ciclo_de_pago"].update(state="PENDIENTE", next_step="Pedir cartola y fechas de abono.")
