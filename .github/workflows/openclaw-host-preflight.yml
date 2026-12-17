@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       inference_test:
-        description: 'Run isolated GGUF download and CPU inference smoke test'
+        description: 'Run standalone CPU inference only when integration is disabled'
         type: boolean
-        default: true
+        default: false
       openclaw_test:
         description: 'Run local OpenClaw integration (synthetic, tools disabled)'
         type: boolean
@@ -43,6 +43,25 @@ jobs:
           print('BUDGET_ATTESTATION_PASS')
           print('HOST_INFERENCE_RESOURCE_GATE_PASS' if mem >= 10*1024**3 and disk >= 15*1024**3 else 'HOST_STANDARD_RESOURCE_GATE_NOT_MET; EXPERIMENTAL_GATE_SEPARATE')
           PY
+      - name: Verify Docker custody prerequisites in isolated runner context
+        if: inputs.openclaw_test
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Check the same UID, group set and Unix endpoint used in the integrated turn.
+          # A Docker version or generic container smoke test does not establish custody.
+          test -S /var/run/docker.sock
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" \
+            --clear-groups --no-new-privs -- env -i PATH=/usr/bin:/bin bash -eu -o pipefail -c '
+              endpoint=unix:///var/run/docker.sock
+              docker --host "$endpoint" version --format "{{.Server.Version}}"
+              identity=$(timeout 30 docker --host "$endpoint" info --format "{{.ID}}")
+              if [[ ! "$identity" =~ ^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,255}$ ]]; then
+                printf "DOCKER_CUSTODY_ID_INVALID (length=%s)\n" "${#identity}" >&2
+                exit 1
+              fi
+              echo DOCKER_CUSTODY_PREREQUISITES_PASS
+            '
       - name: Authenticate via OIDC and verify private model metadata
         env:
           WIF_PROVIDER: ${{ vars.FABLE_DRIVE_WIF_PROVIDER }}
@@ -118,24 +137,27 @@ jobs:
               raise SystemExit('MODEL_DOWNLOAD_OR_INTEGRITY_FAILED')
           print('MODEL_BYTES_SHA256_PASS')
           PY
-      - name: Isolated CPU inference pilot
+      - name: Verify and extract locked llama.cpp runtime
         if: inputs.inference_test || inputs.openclaw_test
         shell: bash
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/fable-llama-pilot"
-          # Resolve one explicit release; require GitHub-published SHA-256 asset digest.
+          # b11600, Ubuntu x64 CPU. Compare to the recorded release digest, not live metadata.
           tag=b11600
           asset="llama-${tag}-bin-ubuntu-x64.tar.gz"
-          curl -fsSL --max-time 30 "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$tag" > "$root/release.json"
-          url=$(jq -er --arg asset "$asset" '.assets[] | select(.name==$asset) | .browser_download_url' "$root/release.json")
-          digest=$(jq -er --arg asset "$asset" '.assets[] | select(.name==$asset) | .digest' "$root/release.json")
-          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-          [[ "$url" == "https://github.com/ggml-org/llama.cpp/releases/download/$tag/$asset" ]]
-          curl -fsSL --max-time 120 "$url" -o "$root/runtime.tgz"
-          printf '%s  %s\n' "${digest#sha256:}" "$root/runtime.tgz" | sha256sum -c -
+          sha256=a5ce0dfd864e2acad5922e0d508fe56aaa18298e79327f511efa93b16dcbfbcc
+          curl --proto '=https' --proto-redir '=https' -fsSL --max-time 120 \
+            "https://github.com/ggml-org/llama.cpp/releases/download/$tag/$asset" -o "$root/runtime.tgz"
+          printf '%s  %s\n' "$sha256" "$root/runtime.tgz" | sha256sum -c -
           mkdir "$root/runtime"
           tar --no-same-owner --no-same-permissions -xzf "$root/runtime.tgz" -C "$root/runtime"
+      - name: Isolated CPU inference pilot
+        if: inputs.inference_test && !inputs.openclaw_test
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/fable-llama-pilot"
           bin=$(find "$root/runtime" -type f -name llama-completion -print -quit)
           if [[ -z "$bin" ]]; then
             bin=$(find "$root/runtime" -type f -name llama-cli -print -quit)
@@ -206,7 +228,7 @@ jobs:
           echo 'LLAMA_PROCESS_COMPLETED; SYNTHETIC_OUTPUT_REVIEW_REQUIRED'
       - name: Prepare isolated OpenClaw client
         if: inputs.openclaw_test
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
       - name: Install pinned OpenClaw client
@@ -228,11 +250,9 @@ jobs:
           docker version --format '{{.Server.Version}}'
           docker context show
           test -S /var/run/docker.sock
-          docker pull node:22-bookworm
-          docker image inspect node:22-bookworm --format '{{.Id}}'
-          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,nodev node:22-bookworm node -e 'if(process.getuid()===0)process.exit(1); console.log("DOCKER_ISOLATED_CONTAINER_PASS")'
-          # Locate the installed version's custody guard for exact diagnostics, not a bypass.
-          grep -R -n -F --include='*.js' 'Invalid persistent sandbox Docker target' "$root/client/node_modules/openclaw/dist" | cut -c1-320 | head -12 || true
+          docker pull node@sha256:d3f9b422a9bdb6b3fd243ea1965f668f136163d2df6c37ae2821302825c94e41
+          docker image inspect node@sha256:d3f9b422a9bdb6b3fd243ea1965f668f136163d2df6c37ae2821302825c94e41 --format '{{.Id}}'
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,nodev node@sha256:d3f9b422a9bdb6b3fd243ea1965f668f136163d2df6c37ae2821302825c94e41 node -e 'if(process.getuid()===0)process.exit(1); console.log("DOCKER_ISOLATED_CONTAINER_PASS")'
       - name: Connect OpenClaw to loopback llama-server
         if: inputs.openclaw_test
         shell: bash
@@ -275,7 +295,7 @@ jobs:
               "entries": {
                 "fable-local-pilot": {
                   "workspace": "WORKSPACE_PLACEHOLDER",
-                  "sandbox": {"mode":"all","backend":"docker","scope":"session","workspaceAccess":"none","docker":{"image":"node:22-bookworm","containerPrefix":"fable-oc-pilot-","network":"none","readOnlyRoot":true,"capDrop":["ALL"],"user":"1000:1000","memory":"256m","memorySwap":"256m","pidsLimit":64,"cpus":0.5},"browser":{"enabled":false}},
+                  "sandbox": {"mode":"all","backend":"docker","scope":"session","workspaceAccess":"none","docker":{"image":"node@sha256:d3f9b422a9bdb6b3fd243ea1965f668f136163d2df6c37ae2821302825c94e41","containerPrefix":"fable-oc-pilot-","network":"none","readOnlyRoot":true,"capDrop":["ALL"],"user":"1000:1000","memory":"256m","memorySwap":"256m","pidsLimit":64,"cpus":0.5},"browser":{"enabled":false}},
                   "tools":{"deny":["*"],"elevated":{"enabled":false}}
                 }
               }
@@ -298,7 +318,7 @@ jobs:
           "$cli" --version
           echo DOCKER_NAMESPACE_PREFLIGHT
           docker --host unix:///var/run/docker.sock version --format '{{.Server.Version}}'
-          docker --host unix:///var/run/docker.sock image inspect node:22-bookworm --format '{{.Id}}'
+          docker --host unix:///var/run/docker.sock image inspect node@sha256:d3f9b422a9bdb6b3fd243ea1965f668f136163d2df6c37ae2821302825c94e41 --format '{{.Id}}'
           "$cli" config validate --json
           "$cli" sandbox explain --agent fable-local-pilot --json > "$ROOT/sandbox.json"
           jq -e '.agentId == "fable-local-pilot" and .sandbox.sessionIsSandboxed and .sandbox.backend == "docker" and (.elevated.enabled | not)' "$ROOT/sandbox.json"
@@ -330,7 +350,7 @@ jobs:
           ids=$(docker ps -aq --filter name=fable-oc-pilot-)
           test -n "$ids"
           for id in $ids; do
-            docker inspect "$id" | jq -e '.[0] | .HostConfig.NetworkMode == "none" and .HostConfig.ReadonlyRootfs and (.HostConfig.Privileged | not) and (.HostConfig.CapDrop | index("ALL") != null) and (.Config.User != "" and .Config.User != "0" and .Config.User != "root") and (.Mounts | all(.Source | contains("docker.sock") | not))'
+            docker inspect "$id" | jq -e '.[0] | .HostConfig.NetworkMode == "none" and .HostConfig.ReadonlyRootfs and (.HostConfig.Privileged | not) and (.HostConfig.Memory == 268435456) and (.HostConfig.MemorySwap == 268435456) and (.HostConfig.PidsLimit == 64) and (.HostConfig.NanoCpus == 500000000) and (.HostConfig.SecurityOpt | any(. == "no-new-privileges" or . == "no-new-privileges:true")) and (.HostConfig.CapDrop | index("ALL") != null) and (.Config.User == "1000:1000") and (.Mounts | all(.Source | contains("docker.sock") | not))'
           done
           jq -e '[.. | objects | .text? | strings | select(test("^\\s*OK[.!]?\\s*$";"i"))] | length > 0' "$ROOT/agent.json"
           # Require an actual second chat-completion request in server logs.
