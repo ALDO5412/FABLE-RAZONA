@@ -41,6 +41,7 @@ on:
           - quiebra-fix
           - quiebra-d06
           - quiebra-acceptance
+          - quiebra-all
       audit_reviewed:
         description: 'Confirm selected excerpt contains no secrets, personal or real case data'
         type: boolean
@@ -59,12 +60,21 @@ jobs:
     if: vars.FABLE_ACTIONS_ZERO_COST_APPROVED == 'true' && vars.FABLE_ACTIONS_BUDGET_ATTESTED_UTC != '' && github.ref == 'refs/heads/feature/fable-agents-pr39'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        target: ${{ fromJSON(inputs.joint_pass_run_id == 'audit:50159064656' && inputs.audit_target == 'quiebra-all' && '["quiebra-specialization","quiebra-fix","quiebra-d06","quiebra-acceptance"]' || '["selected"]') }}
     env:
       FABLE_QUALIFY: ${{ inputs.joint_pass_run_id == 'qualification:50159064656' }}
       FABLE_AUDIT: ${{ inputs.joint_pass_run_id == 'audit:50159064656' }}
     outputs:
       qualification_payload: ${{ steps.qualification_output.outputs.payload }}
       qualification_digest: ${{ steps.qualification_output.outputs.digest }}
+      audit_specialization: ${{ steps.audit_evidence.outputs['quiebra-specialization'] }}
+      audit_fix: ${{ steps.audit_evidence.outputs['quiebra-fix'] }}
+      audit_d06: ${{ steps.audit_evidence.outputs['quiebra-d06'] }}
+      audit_acceptance: ${{ steps.audit_evidence.outputs['quiebra-acceptance'] }}
     permissions:
       id-token: write
       actions: read
@@ -73,6 +83,8 @@ jobs:
       - name: Verify fresh budget attestation and measure host
         env:
           BUDGET_ATTESTED_UTC: ${{ vars.FABLE_ACTIONS_BUDGET_ATTESTED_UTC }}
+          BATCH_AUDIT: ${{ inputs.joint_pass_run_id == 'audit:50159064656' && inputs.audit_target == 'quiebra-all' }}
+          BATCH_APPROVED: ${{ vars.FABLE_OPEN_BATCH_49_MINUTES_APPROVED }}
         shell: bash
         run: |
           python3 - <<'PY'
@@ -83,6 +95,8 @@ jobs:
               if not 0 <= age <= 86400: raise ValueError()
           except (ValueError, TypeError):
               raise SystemExit('BUDGET_ATTESTATION_INVALID_OR_EXPIRED')
+          if os.environ['BATCH_AUDIT']=='true' and os.environ['BATCH_APPROVED']!='true':
+              raise SystemExit('BATCH_49_MINUTE_QUOTA_ATTESTATION_REQUIRED')
           mem=int(next(x.split()[1] for x in open('/proc/meminfo') if x.startswith('MemAvailable:')))*1024
           disk=shutil.disk_usage('/tmp').free
           print(json.dumps({'ram_available_bytes':mem,'disk_free_bytes':disk,'cpu':os.cpu_count(),'ready_for_cases':False}))
@@ -862,7 +876,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           AUDIT_PATH: ${{ inputs.audit_path }}
-          AUDIT_TARGET: ${{ inputs.audit_target }}
+          AUDIT_TARGET: ${{ matrix.target == 'selected' && inputs.audit_target || matrix.target }}
           AUDIT_START: ${{ inputs.audit_start_line }}
           AUDIT_REVIEWED: ${{ inputs.audit_reviewed }}
         shell: bash
@@ -1150,6 +1164,7 @@ jobs:
             "$FABLE_LOG_EXEC" "$FABLE_IMAGE" "$FABLE_DOCKER_DAEMON_ID" "$FABLE_DOCKER_IMAGE_ID" "$runmode" "$([[ "$runmode" == real ]] && echo 420 || echo 500)" "$([[ "$runmode" == real ]] && echo 315 || echo 410)" || { rc=$?; tail -n 80 "$root/server.log"; exit "$rc"; }
           echo 'OPENCLAW_TURN_AND_MEMORY_PASS; TOOLS_NOT_CERTIFIED; READY_FOR_CASES_FALSE'
       - name: Publish bounded FABLE OPEN audit evidence
+        id: audit_evidence
         if: env.FABLE_AUDIT == 'true'
         shell: bash
         run: |
@@ -1160,7 +1175,13 @@ jobs:
           import os,pathlib,json
           root=pathlib.Path(os.environ['FABLE_PILOT_ROOT'])
           data=json.loads((root/'audit-result.json').read_text())
-          print('FABLE_OPEN_AUDIT_RESULT '+json.dumps(data,ensure_ascii=True))
+          encoded=json.dumps(data,ensure_ascii=True,separators=(',',':'))
+          print('FABLE_OPEN_AUDIT_RESULT '+encoded)
+          target=data['source']['target']
+          if target not in ('agent','quiebra-specialization','quiebra-fix','quiebra-d06','quiebra-acceptance'):
+              raise SystemExit('INVALID_RESULT_TARGET')
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out:
+              out.write(f'{target}={encoded}\n')
           print('AUDIT_SCOPE=ONE_REVIEWED_EXCERPT_OF_PINNED_TARGET; NOT_FULL_REPOSITORY; FINDING_NOT_INDEPENDENTLY_VERIFIED')
           PY
       - name: Seal synthetic qualification answer for D1 test
@@ -1229,3 +1250,39 @@ jobs:
           config=$(mktemp -d)
           trap 'rm -rf -- "$config"' EXIT
           XDG_CONFIG_HOME="$config" node test/qualification/engineer-memory.mjs
+
+  audit-batch-summary:
+    if: ${{ always() && inputs.joint_pass_run_id == 'audit:50159064656' && inputs.audit_target == 'quiebra-all' && vars.FABLE_ACTIONS_ZERO_COST_APPROVED == 'true' && vars.FABLE_OPEN_BATCH_49_MINUTES_APPROVED == 'true' && github.ref == 'refs/heads/feature/fable-agents-pr39' }}
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    permissions: {}
+    env:
+      SPECIALIZATION: ${{ needs.preflight.outputs.audit_specialization }}
+      FIX: ${{ needs.preflight.outputs.audit_fix }}
+      D06: ${{ needs.preflight.outputs.audit_d06 }}
+      ACCEPTANCE: ${{ needs.preflight.outputs.audit_acceptance }}
+      PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+    steps:
+      - name: Consolidate four independently generated model findings
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os,json
+          expected={'SPECIALIZATION':'quiebra-specialization','FIX':'quiebra-fix','D06':'quiebra-d06','ACCEPTANCE':'quiebra-acceptance'}
+          records=[]
+          for key,target in expected.items():
+              raw=os.environ.get(key,'')
+              if not raw:
+                  print('MISSING_AUDIT_RESULT='+target)
+                  continue
+              record=json.loads(raw)
+              if record['source']['target']!=target or record['status']!='MODEL_FINDING_UNVERIFIED' or record['ready_for_cases'] is not False:
+                  raise SystemExit('INVALID_BATCH_RECORD')
+              records.append(record)
+          report=dict(scope='FOUR_PINNED_REVISIONS_ONE_EXCERPT_EACH',coverage=len(records),findings=records,ready_for_cases=False,certification='NOT_GRANTED')
+          print('FABLE_OPEN_QUIEBRA_BATCH_REPORT '+json.dumps(report,ensure_ascii=True))
+          if len(records)!=4 or os.environ['PREFLIGHT_RESULT']!='success':
+              raise SystemExit('BATCH_INCOMPLETE')
+          print('BATCH_EXCERPT_AUDIT_COMPLETE; FULL_REPOSITORY_AUDIT_NOT_CERTIFIED')
+          PY
