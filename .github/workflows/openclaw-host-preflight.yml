@@ -5,7 +5,7 @@ on:
       inference_test:
         description: 'Run isolated GGUF download and CPU inference smoke test'
         type: boolean
-        default: false
+        default: true
 permissions: {}
 concurrency:
   group: fable-openclaw-host
@@ -137,7 +137,7 @@ jobs:
           export LD_LIBRARY_PATH="$(dirname "$bin")"
           # Only synthetic text, no repository checkout or agent tools.
           # Run in a separate network namespace with no inherited environment secrets.
-          sudo unshare --net -- env -i PATH=/usr/bin:/bin LD_LIBRARY_PATH="$LD_LIBRARY_PATH" \
+          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs -- env -i PATH=/usr/bin:/bin LD_LIBRARY_PATH="$LD_LIBRARY_PATH" \
             timeout 180 "$bin" -m "$root/model.gguf" -c 1024 -t 2 -ngl 0 -n 16 \
             --no-conversation -p 'Complete this sequence of integers: 1, 2, 3,' > "$root/inference.log" 2>&1
           test -s "$root/inference.log"
