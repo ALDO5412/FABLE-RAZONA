@@ -10,6 +10,10 @@ on:
         description: 'Run local OpenClaw integration (synthetic, tools disabled)'
         type: boolean
         default: true
+      custody_only:
+        description: 'Check Docker custody only; no Drive, Llama or OpenClaw model turn'
+        type: boolean
+        default: true
 permissions: {}
 concurrency:
   group: fable-openclaw-host
@@ -18,7 +22,7 @@ jobs:
   preflight:
     # Administrative attestation, NOT a billing API or proof of zero cost.
     # Set only after verifying account-level hard spending stop and included quota.
-    if: vars.FABLE_ACTIONS_ZERO_COST_APPROVED == 'true' && vars.FABLE_ACTIONS_BUDGET_ATTESTED_UTC != '' && vars.FABLE_DRIVE_WIF_PROVIDER != '' && vars.FABLE_DRIVE_SERVICE_ACCOUNT != '' && github.ref == 'refs/heads/feature/fable-agents-pr39'
+    if: vars.FABLE_ACTIONS_ZERO_COST_APPROVED == 'true' && vars.FABLE_ACTIONS_BUDGET_ATTESTED_UTC != '' && github.ref == 'refs/heads/feature/fable-agents-pr39'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -43,26 +47,89 @@ jobs:
           print('BUDGET_ATTESTATION_PASS')
           print('HOST_INFERENCE_RESOURCE_GATE_PASS' if mem >= 10*1024**3 and disk >= 15*1024**3 else 'HOST_STANDARD_RESOURCE_GATE_NOT_MET; EXPERIMENTAL_GATE_SEPARATE')
           PY
-      - name: Verify Docker custody prerequisites in isolated runner context
-        if: inputs.openclaw_test
+      - name: Verify Docker custody and workload isolation without Llama
+        if: inputs.openclaw_test || inputs.custody_only
         shell: bash
         run: |
           set -euo pipefail
-          # Check the same UID, group set and Unix endpoint used in the integrated turn.
-          # A Docker version or generic container smoke test does not establish custody.
-          test -S /var/run/docker.sock
-          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" \
-            --clear-groups --no-new-privs -- env -i PATH=/usr/bin:/bin bash -eu -o pipefail -c '
-              endpoint=unix:///var/run/docker.sock
-              docker --host "$endpoint" version --format "{{.Server.Version}}"
-              identity=$(timeout 30 docker --host "$endpoint" info --format "{{.ID}}")
-              if [[ ! "$identity" =~ ^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,255}$ ]]; then
-                printf "DOCKER_CUSTODY_ID_INVALID (length=%s)\n" "${#identity}" >&2
-                exit 1
-              fi
-              echo DOCKER_CUSTODY_PREREQUISITES_PASS
+          socket=/var/run/docker.sock
+          endpoint=unix://$socket
+          image=node@sha256:d3f9b422a9bdb6b3fd243ea1965f668f136163d2df6c37ae2821302825c94e41
+          uid=$(id -u)
+          gid=$(id -g)
+          test "$uid" -ne 0
+          test -S "$socket"
+          read -r owner docker_gid mode < <(stat -Lc '%u %g %a' "$socket")
+          # Use only the runner's existing Docker group; never change the socket or account ACL.
+          test "$owner" = 0 && test "$mode" = 660 && test "$gid" != "$docker_gid"
+          test "$(getent group docker | cut -d: -f3)" = "$docker_gid"
+          [[ " $(id -G) " == *" $docker_gid "* ]]
+          printf 'DOCKER_SOCKET_OWNER=%s GROUP=%s MODE=%s RUNNER_PRIMARY_GROUP=%s\n' "$owner" "$docker_gid" "$mode" "$gid"
+          # Report rootless prerequisites without installing packages or changing the host.
+          for tool in dockerd-rootless.sh rootlesskit newuidmap newgidmap; do
+            if command -v "$tool" >/dev/null; then printf 'ROOTLESS_TOOL_PRESENT=%s\n' "$tool"; else printf 'ROOTLESS_TOOL_MISSING=%s\n' "$tool"; fi
+          done
+          for ids in /etc/subuid /etc/subgid; do
+            if awk -F: -v u="$(id -un)" -v n="$uid" '($1==u || $1==n) && $3>=65536 {ok=1} END{exit !ok}' "$ids"; then
+              printf 'ROOTLESS_RANGE_AVAILABLE=%s\n' "$ids"
+            else
+              printf 'ROOTLESS_RANGE_UNAVAILABLE=%s\n' "$ids"
+            fi
+          done
+          if test -S "/run/user/$uid/bus" && test -f /sys/fs/cgroup/cgroup.controllers; then
+            echo 'ROOTLESS_USER_BUS_AND_CGROUP_V2_PRESENT; DELEGATION_NOT_ATTESTED'
+          else
+            echo 'ROOTLESS_USER_BUS_OR_CGROUP_V2_MISSING'
+          fi
+          run_isolated() {
+            local group_option=$1
+            shift
+            sudo unshare --net -- setpriv --reuid="$uid" --regid="$gid" "$group_option" \
+              --no-new-privs -- env -i PATH=/usr/bin:/bin "$@"
+          }
+          # Negative: unchanged socket, same UID, original primary GID, zero supplementary groups.
+          run_isolated --clear-groups python3 -c '
+          import errno, os, socket, sys
+          assert os.getuid() != 0 and not os.getgroups()
+          with socket.socket(socket.AF_UNIX) as client:
+              try:
+                  client.connect(sys.argv[1])
+              except OSError as exc:
+                  if exc.errno != errno.EACCES:
+                      raise
+              else:
+                  raise SystemExit("DOCKER_SOCKET_UNEXPECTEDLY_ACCESSIBLE")
+          print("DOCKER_SOCKET_DENIED_WITHOUT_GROUP")
+          ' "$socket"
+          # Positive: the trusted client has only the one existing supplementary GID.
+          run_isolated "--groups=$docker_gid" bash -eu -o pipefail -c '
+            [[ "$(id -G)" == "$(id -g) $1" ]]
+            docker --host "$2" version --format "{{.Server.Version}}"
+            identity=$(timeout 30 docker --host "$2" info --format "{{.ID}}")
+            [[ "$identity" =~ ^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,255}$ ]] || { echo DOCKER_CUSTODY_ID_INVALID; exit 1; }
+            echo DOCKER_ORCHESTRATOR_CUSTODY_PASS
+          ' _ "$docker_gid" "$endpoint"
+          # The existing daemon pulls the pinned image. No host socket/volume is mounted.
+          run_isolated "--groups=$docker_gid" docker --host "$endpoint" pull "$image"
+          run_isolated "--groups=$docker_gid" docker --host "$endpoint" run --rm \
+            --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --user 1000:1000 --memory 256m --memory-swap 256m --pids-limit 64 --cpus 0.5 \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev "$image" node -e '
+            const fs=require("node:fs"), assert=require("node:assert/strict");
+            assert.equal(process.getuid(), 1000);
+            assert.equal(process.getgid(), 1000);
+            assert.equal(fs.existsSync("/var/run/docker.sock"), false);
+            assert.equal(fs.existsSync("/run/docker.sock"), false);
+            assert.equal(process.env.DOCKER_HOST, undefined);
+            const status=fs.readFileSync("/proc/self/status","utf8");
+            assert.match(status,/^CapEff:\s+0+$/m);
+            assert.match(status,/^NoNewPrivs:\s+1$/m);
+            console.log("DOCKER_WORKLOAD_SOCKET_ABSENT_AND_NONPRIVILEGED");
             '
+          printf 'FABLE_DOCKER_GID=%s\n' "$docker_gid" >> "$GITHUB_ENV"
+          echo 'DOCKER_CUSTODY_SMOKE_PASS; OPENCLAW_TURN_NOT_TESTED; READY_FOR_CASES_FALSE'
       - name: Authenticate via OIDC and verify private model metadata
+        if: '!inputs.custody_only'
         env:
           WIF_PROVIDER: ${{ vars.FABLE_DRIVE_WIF_PROVIDER }}
           INFERENCE_TEST: ${{ inputs.inference_test || inputs.openclaw_test }}
@@ -138,7 +205,7 @@ jobs:
           print('MODEL_BYTES_SHA256_PASS')
           PY
       - name: Verify and extract locked llama.cpp runtime
-        if: inputs.inference_test || inputs.openclaw_test
+        if: '!inputs.custody_only && (inputs.inference_test || inputs.openclaw_test)'
         shell: bash
         run: |
           set -euo pipefail
@@ -153,7 +220,7 @@ jobs:
           mkdir "$root/runtime"
           tar --no-same-owner --no-same-permissions -xzf "$root/runtime.tgz" -C "$root/runtime"
       - name: Isolated CPU inference pilot
-        if: inputs.inference_test && !inputs.openclaw_test
+        if: '!inputs.custody_only && inputs.inference_test && !inputs.openclaw_test'
         shell: bash
         run: |
           set -euo pipefail
@@ -227,12 +294,12 @@ jobs:
           fi
           echo 'LLAMA_PROCESS_COMPLETED; SYNTHETIC_OUTPUT_REVIEW_REQUIRED'
       - name: Prepare isolated OpenClaw client
-        if: inputs.openclaw_test
+        if: '!inputs.custody_only && inputs.openclaw_test'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
       - name: Install pinned OpenClaw client
-        if: inputs.openclaw_test
+        if: '!inputs.custody_only && inputs.openclaw_test'
         shell: bash
         run: |
           set -euo pipefail
@@ -241,20 +308,8 @@ jobs:
           # No checkout, no credentials, no actual case data. Install before entering offline namespace.
           env -i PATH="$PATH" HOME="$root/home" npm_config_cache="$root/npm" npm install --prefix "$root/client" --ignore-scripts --no-audit --no-fund openclaw@2026.12.1
           test -x "$root/client/node_modules/.bin/openclaw"
-      - name: Prepare and verify disposable Docker sandbox
-        if: inputs.openclaw_test
-        shell: bash
-        run: |
-          set -euo pipefail
-          root="$RUNNER_TEMP/fable-llama-pilot"
-          docker version --format '{{.Server.Version}}'
-          docker context show
-          test -S /var/run/docker.sock
-          docker pull node@sha256:d3f9b422a9bdb6b3fd243ea1965f668f136163d2df6c37ae2821302825c94e41
-          docker image inspect node@sha256:d3f9b422a9bdb6b3fd243ea1965f668f136163d2df6c37ae2821302825c94e41 --format '{{.Id}}'
-          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,nodev node@sha256:d3f9b422a9bdb6b3fd243ea1965f668f136163d2df6c37ae2821302825c94e41 node -e 'if(process.getuid()===0)process.exit(1); console.log("DOCKER_ISOLATED_CONTAINER_PASS")'
       - name: Connect OpenClaw to loopback llama-server
-        if: inputs.openclaw_test
+        if: '!inputs.custody_only && inputs.openclaw_test'
         shell: bash
         run: |
           set -euo pipefail
@@ -322,26 +377,14 @@ jobs:
           "$cli" config validate --json
           "$cli" sandbox explain --agent fable-local-pilot --json > "$ROOT/sandbox.json"
           jq -e '.agentId == "fable-local-pilot" and .sandbox.sessionIsSandboxed and .sandbox.backend == "docker" and (.elevated.enabled | not)' "$ROOT/sandbox.json"
-          "$SERVER" --help > "$ROOT/server-help.log" 2>&1
-          args=(-m "$ROOT/model.gguf" --host 127.0.0.1 --port 18080 --alias fable-llama -c 4096 -t 2 -ngl 0 --batch-size 32 --ubatch-size 16 --parallel 1)
-          for flag in --no-warmup --no-webui; do
-            if grep -q -- "$flag" "$ROOT/server-help.log"; then args+=("$flag"); fi
-          done
-          "$SERVER" "${args[@]}" > "$ROOT/server.log" 2>&1 &
-          pid=$!
-          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; tail -n 80 "$ROOT/server.log"' EXIT
           ready=false
           for i in $(seq 1 90); do
-            kill -0 "$pid" || exit 1
             if curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:18080/health > /dev/null; then ready=true; break; fi
             sleep 2
           done
           test "$ready" = true
           curl --noproxy '*' -fsS http://127.0.0.1:18080/v1/models | jq -e '.data[] | select(.id=="fable-llama")'
           echo 'LLAMA_LOOPBACK_SERVER_PASS'
-          curl --noproxy '*' -fsS --max-time 90 http://127.0.0.1:18080/v1/chat/completions -H 'Content-Type: application/json' -d '{"model":"fable-llama","messages":[{"role":"user","content":"Reply only with OK"}],"max_tokens":8,"temperature":0}' > "$ROOT/api.json"
-          jq -e '.choices[0].message.content | strings | select(length>0)' "$ROOT/api.json"
-          echo 'LLAMA_LOCAL_CHAT_API_PASS'
           # No tool invocation is authorized in this pilot; network namespace has loopback only.
           timeout --kill-after=10s 240 "$cli" agent --local --agent fable-local-pilot --message 'Reply only with the word OK.' --json > "$ROOT/agent.json" 2> "$ROOT/agent.err" || { tail -n 80 "$ROOT/agent.err"; tail -n 80 "$ROOT/agent.json"; exit 1; }
           cat "$ROOT/agent.json"
@@ -353,22 +396,53 @@ jobs:
             docker inspect "$id" | jq -e '.[0] | .HostConfig.NetworkMode == "none" and .HostConfig.ReadonlyRootfs and (.HostConfig.Privileged | not) and (.HostConfig.Memory == 268435456) and (.HostConfig.MemorySwap == 268435456) and (.HostConfig.PidsLimit == 64) and (.HostConfig.NanoCpus == 500000000) and (.HostConfig.SecurityOpt | any(. == "no-new-privileges" or . == "no-new-privileges:true")) and (.HostConfig.CapDrop | index("ALL") != null) and (.Config.User == "1000:1000") and (.Mounts | all(.Source | contains("docker.sock") | not))'
           done
           jq -e '[.. | objects | .text? | strings | select(test("^\\s*OK[.!]?\\s*$";"i"))] | length > 0' "$ROOT/agent.json"
-          # Require an actual second chat-completion request in server logs.
-          test "$(grep -c 'POST /v1/chat/completions' "$ROOT/server.log" || true)" -ge 2
+          # Require the actual OpenClaw turn to reach the loopback model.
+          grep -q 'POST /v1/chat/completions' "$ROOT/server.log"
           echo 'OPENCLAW_LOCAL_SYNTHETIC_TURN_PASS; TOOLS_NOT_CERTIFIED; READY_FOR_CASES_FALSE'
           SH
-          # Separate namespace with loopback only; drop uid/gid before launching both processes.
-          # No inherited GitHub tokens, no public port, no external provider fallback.
-          sudo unshare --net -- bash -c '
-            set -e
+          # Only OpenClaw's trusted host launcher has the existing daemon GID.
+          # Use a distinct no-login UID for Llama so it cannot inherit or access OpenClaw's process state.
+          command -v setfacl >/dev/null
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin fable-llama-pilot
+          llama_uid=$(id -u fable-llama-pilot)
+          llama_gid=$(id -g fable-llama-pilot)
+          test "$llama_uid" != "$(id -u)" && test "$llama_gid" != "$FABLE_DOCKER_GID"
+          setfacl -m "u:$llama_uid:--x" "$RUNNER_TEMP" "$root"
+          setfacl -m "u:$llama_uid:r--" "$root/model.gguf"
+          setfacl -R -m "u:$llama_uid:r-X" "$root/runtime"
+          # No OIDC, public listener or network egress from either process.
+          sudo unshare --net -- /usr/bin/bash -eu -o pipefail -c '
             ip link set lo up
-            exec setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs -- env -i PATH="$3:/usr/bin:/bin" HOME="$4/home" ROOT="$4" SERVER="$5" LD_LIBRARY_PATH="$(dirname "$5")" OPENCLAW_STATE_DIR="$4/state" OPENCLAW_CONFIG_PATH="$4/state/openclaw.json" DOCKER_HOST=unix:///var/run/docker.sock CI=true timeout --kill-after=15s 540 bash "$4/session.sh"
-          ' _ "$(id -u)" "$(id -g)" "$nodepath" "$root" "$server"
+            # All paths are used after the privilege transition. No workspace code runs as root.
+            # Pass launch coordinates explicitly; the Llama environment contains no Docker settings.
+            control_uid=$1 control_gid=$2 nodepath=$3 root=$4 server=$5
+            model_uid=$6 model_gid=$7 docker_gid=$8
+            help=$(setpriv --reuid="$model_uid" --regid="$model_gid" --clear-groups --no-new-privs \
+              -- env -i PATH=/usr/bin:/bin LD_LIBRARY_PATH="$(dirname "$server")" timeout 20 "$server" --help 3>&- 2>&1)
+            args=(-m "$root/model.gguf" --host 127.0.0.1 --port 18080 --alias fable-llama -c 4096 -t 2 -ngl 0 --batch-size 32 --ubatch-size 16 --parallel 1)
+            for flag in --no-warmup --no-webui; do
+              if grep -q -- "$flag" <<< "$help"; then args+=("$flag"); fi
+            done
+            setpriv --reuid="$model_uid" --regid="$model_gid" --clear-groups --no-new-privs \
+              -- env -i PATH=/usr/bin:/bin LD_LIBRARY_PATH="$(dirname "$server")" \
+              timeout --kill-after=10s 530 "$server" "${args[@]}" >&3 2>&1 3>&- &
+            pid=$!
+            cleanup() { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
+            trap cleanup EXIT
+            setpriv --reuid="$control_uid" --regid="$control_gid" --groups="$docker_gid" --no-new-privs \
+              -- env -i PATH="$nodepath:/usr/bin:/bin" HOME="$root/home" ROOT="$root" \
+              OPENCLAW_STATE_DIR="$root/state" OPENCLAW_CONFIG_PATH="$root/state/openclaw.json" \
+              DOCKER_HOST=unix:///var/run/docker.sock CI=true \
+              timeout --kill-after=15s 540 bash "$root/session.sh" 3>&-
+          ' _ "$(id -u)" "$(id -g)" "$nodepath" "$root" "$server" "$llama_uid" "$llama_gid" "$FABLE_DOCKER_GID" 3>"$root/server.log" || { tail -n 80 "$root/server.log"; exit 1; }
       - name: Remove ephemeral model and runtime
-        if: always() && (inputs.inference_test || inputs.openclaw_test)
+        if: always() && !inputs.custody_only && (inputs.inference_test || inputs.openclaw_test)
         shell: bash
         run: |
           set -euo pipefail
-          ids=$(docker ps -aq --filter name=fable-oc-pilot-)
-          if [[ -n "$ids" ]]; then docker rm -f $ids; fi
+          if [[ -n "${FABLE_DOCKER_GID:-}" ]]; then
+            ids=$(docker --host unix:///var/run/docker.sock ps -aq --filter name=fable-oc-pilot-)
+            if [[ -n "$ids" ]]; then docker --host unix:///var/run/docker.sock rm -f $ids; fi
+          fi
+          if id fable-llama-pilot >/dev/null 2>&1; then sudo userdel fable-llama-pilot; fi
           rm -rf -- "$RUNNER_TEMP/fable-llama-pilot"
