@@ -1,44 +1,85 @@
 name: FABLE OpenClaw - anfitrion experimental
 on:
   workflow_dispatch:
-    inputs:
-      quota_verified:
-        description: "Confirmar cuota incluida y bloqueo de gasto adicional"
-        type: boolean
-        required: true
-        default: false
-permissions:
-  contents: read
+permissions: {}
 concurrency:
   group: fable-openclaw-host
   cancel-in-progress: false
 jobs:
   preflight:
-    if: inputs.quota_verified == true
+    # Administrative attestation, NOT a billing API or proof of zero cost.
+    # Set only after verifying account-level hard spending stop and included quota.
+    if: vars.FABLE_ACTIONS_ZERO_COST_APPROVED == 'true' && vars.FABLE_ACTIONS_BUDGET_ATTESTED_UTC != '' && vars.FABLE_DRIVE_WIF_PROVIDER != '' && vars.FABLE_DRIVE_SERVICE_ACCOUNT != '' && github.ref == 'refs/heads/feature/fable-agents-pr39'
     runs-on: ubuntu-24.04
     timeout-minutes: 3
+    permissions:
+      id-token: write
     steps:
-      - name: Comprobar recursos y acceso privado sin descargar modelo
+      - name: Verify host and fresh budget attestation
         env:
-          DRIVE_ACCESS_TOKEN: ${{ secrets.FABLE_LLAMA_DRIVE_READ_TOKEN }}
+          BUDGET_ATTESTED_UTC: ${{ vars.FABLE_ACTIONS_BUDGET_ATTESTED_UTC }}
         shell: bash
         run: |
           python3 - <<'PY'
-          import os, shutil, json, urllib.request
-          mem = int(next(x.split()[1] for x in open('/proc/meminfo') if x.startswith('MemAvailable:'))) * 1024
-          disk = shutil.disk_usage('/tmp').free
+          import datetime as d, os, shutil, json
+          try:
+              t=d.datetime.fromisoformat(os.environ['BUDGET_ATTESTED_UTC'].replace('Z','+00:00'))
+              age=(d.datetime.now(d.timezone.utc)-t).total_seconds()
+              if not 0 <= age <= 86400: raise ValueError()
+          except (ValueError, TypeError):
+              raise SystemExit('BUDGET_ATTESTATION_INVALID_OR_EXPIRED')
+          mem=int(next(x.split()[1] for x in open('/proc/meminfo') if x.startswith('MemAvailable:')))*1024
+          disk=shutil.disk_usage('/tmp').free
           print(json.dumps({'ram_available_bytes':mem,'disk_free_bytes':disk,'cpu':os.cpu_count(),'ready_for_cases':False}))
           if mem < 10*1024**3 or disk < 15*1024**3:
               raise SystemExit('INSUFFICIENT_HOST_RESOURCES')
-          token=os.environ.get('DRIVE_ACCESS_TOKEN','')
-          if not token: raise SystemExit('DRIVE_READ_TOKEN_MISSING')
-          url='https://www.googleapis.com/drive/v3/files/1M1Ne6qwd2kwH_VcA-CoH9HYfua8hS31w?fields=id,name,size'
-          req=urllib.request.Request(url,headers={'Authorization':'Bearer '+token})
+          PY
+      - name: Authenticate via OIDC and verify private model metadata
+        env:
+          WIF_PROVIDER: ${{ vars.FABLE_DRIVE_WIF_PROVIDER }}
+          SERVICE_ACCOUNT: ${{ vars.FABLE_DRIVE_SERVICE_ACCOUNT }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request as u, urllib.parse as p, re
+          provider=os.environ['WIF_PROVIDER']
+          account=os.environ['SERVICE_ACCOUNT']
+          if not re.fullmatch(r'projects/[0-9]+/locations/global/workloadIdentityPools/[a-z0-9-]+/providers/[a-z0-9-]+',provider):
+              raise SystemExit('INVALID_WIF_PROVIDER')
+          if not re.fullmatch(r'[a-z0-9-]+@[a-z0-9-]+\.iam\.gserviceaccount\.com',account):
+              raise SystemExit('INVALID_SERVICE_ACCOUNT')
+          def request(url, token=None, data=None, form=False):
+              headers={}
+              if token: headers['Authorization']='Bearer '+token
+              body=None
+              if data is not None:
+                  headers['Content-Type']='application/x-www-form-urlencoded' if form else 'application/json'
+                  body=(p.urlencode(data) if form else json.dumps(data)).encode()
+              with u.urlopen(u.Request(url,data=body,headers=headers),timeout=20) as r:
+                  return json.load(r)
+          audience='//iam.googleapis.com/'+provider
           try:
-              with urllib.request.urlopen(req,timeout=20) as r:
-                  meta=json.load(r)
+              oidc_url=os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']
+              oidc=request(oidc_url+'&'+p.urlencode({'audience':audience}),os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN'])['value']
+              federated=request('https://sts.googleapis.com/v1/token',data={
+                  'audience':audience,'grant_type':'urn:ietf:params:oauth:grant-type:token-exchange',
+                  'requested_token_type':'urn:ietf:params:oauth:token-type:access_token',
+                  'subject_token_type':'urn:ietf:params:oauth:token-type:jwt',
+                  'subject_token':oidc,'scope':'https://www.googleapis.com/auth/cloud-platform'
+              },form=True)['access_token']
+              token=request('https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/'+p.quote(account,safe='')+':generateAccessToken',federated,{
+                  'scope':['https://www.googleapis.com/auth/drive.readonly'],'lifetime':'300s'
+              })['accessToken']
+          except Exception:
+              raise SystemExit('OIDC_FEDERATION_FAILED')
+          try:
+              fields='id,name,size,sha256Checksum,trashed'
+              meta=request('https://www.googleapis.com/drive/v3/files/1M1Ne6qwd2kwH_VcA-CoH9HYfua8hS31w?'+p.urlencode({'fields':fields}),token)
           except Exception:
               raise SystemExit('DRIVE_PRIVATE_ACCESS_FAILED')
-          if meta.get('size')!='4920739232': raise SystemExit('MODEL_SIZE_MISMATCH')
-          print('HOST_PREFLIGHT_PASS; MODEL_PROVIDER_NOT_ACTIVATED')
+          if meta.get('trashed') is not False or meta.get('name')!='Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf' or meta.get('size')!='4920739232':
+              raise SystemExit('MODEL_METADATA_MISMATCH')
+          if meta.get('sha256Checksum')!='7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c':
+              raise SystemExit('MODEL_CHECKSUM_METADATA_MISMATCH')
+          print('HOST_PREFLIGHT_PASS; OIDC_DRIVE_METADATA_PASS; MODEL_PROVIDER_NOT_ACTIVATED')
           PY
