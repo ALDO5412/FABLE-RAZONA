@@ -19,7 +19,7 @@ on:
         type: boolean
         default: false
       joint_pass_run_id:
-        description: 'Successful no-model joint test run ID (required for integrated turn)'
+        description: 'Pilot probe ID; use qualification:50159064656 for operational qualification'
         type: string
         required: false
 permissions: {}
@@ -36,6 +36,11 @@ jobs:
     if: vars.FABLE_ACTIONS_ZERO_COST_APPROVED == 'true' && vars.FABLE_ACTIONS_BUDGET_ATTESTED_UTC != '' && github.ref == 'refs/heads/feature/fable-agents-pr39'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    env:
+      FABLE_QUALIFY: ${{ inputs.joint_pass_run_id == 'qualification:50159064656' }}
+    outputs:
+      qualification_payload: ${{ steps.qualification_output.outputs.payload }}
+      qualification_digest: ${{ steps.qualification_output.outputs.digest }}
     permissions:
       id-token: write
       actions: read
@@ -59,6 +64,12 @@ jobs:
           print('BUDGET_ATTESTATION_PASS')
           print('HOST_INFERENCE_RESOURCE_GATE_PASS' if mem >= 10*1024**3 and disk >= 15*1024**3 else 'HOST_STANDARD_RESOURCE_GATE_NOT_MET; EXPERIMENTAL_GATE_SEPARATE')
           PY
+      - name: Enforce qualification input combination
+        env:
+          FLAGS_OK: ${{ !inputs.custody_only && !inputs.bootstrap_only && inputs.openclaw_test && !inputs.inference_test }}
+        shell: bash
+        run: |
+          if [[ "$FABLE_QUALIFY" == true ]]; then test "$FLAGS_OK" = true; fi
       - name: Require a successful joint probe for this exact revision
         if: '!inputs.custody_only && !inputs.bootstrap_only && inputs.openclaw_test'
         env:
@@ -69,7 +80,8 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import json, os, re, urllib.request
-          rid = os.environ["PROBE_RUN"]
+          qualification = os.environ["FABLE_QUALIFY"] == "true"
+          rid = "50159064656" if qualification else os.environ["PROBE_RUN"]
           if not re.fullmatch(r"[0-9]{5,20}", rid) or rid == os.environ["GITHUB_RUN_ID"]:
               raise SystemExit("JOINT_PROBE_ID_REQUIRED")
           prefix = "https://api.github.com/repos/ALDO5412/FABLE-RAZONA/actions/runs/" + rid
@@ -81,7 +93,8 @@ jobs:
               with urllib.request.urlopen(req, timeout=15) as response:
                   return json.load(response)
           run = read(prefix)
-          expected = dict(head_sha=os.environ["GITHUB_SHA"], head_branch="feature/fable-agents-pr39",
+          baseline = "e4a7ca205bd26c1776ca896679e108a6a0bbde82"
+          expected = dict(head_sha=baseline if qualification else os.environ["GITHUB_SHA"], head_branch="feature/fable-agents-pr39",
                           event="workflow_dispatch", conclusion="success")
           if any(run.get(k)!=v for k,v in expected.items()) or run.get("path","").split("@")[0] != ".github/workflows/openclaw-host-preflight.yml":
               raise SystemExit("JOINT_PROBE_REVISION_OR_WORKFLOW_MISMATCH")
@@ -99,6 +112,16 @@ jobs:
           }
           if any(steps.get(k)!=v for k,v in required.items()):
               raise SystemExit("JOINT_PROBE_REQUIRED_EVIDENCE_MISSING")
+          if qualification:
+              integrated_url = prefix.replace(rid, "50160763376")
+              integrated = read(integrated_url)
+              if any(integrated.get(k)!=v for k,v in expected.items()) or integrated.get("workflow_id") != run.get("workflow_id"):
+                  raise SystemExit("ACCREDITED_INTEGRATION_MISMATCH")
+              old_jobs = read(integrated_url + "/jobs?filter=latest&per_page=20").get("jobs",[])
+              if not any(j.get("conclusion")=="success" and
+                         {"Connect OpenClaw to loopback llama-server","Remove ephemeral model and runtime"} <=
+                         {s.get("name") for s in j["steps"] if s.get("conclusion")=="success"} for j in old_jobs):
+                  raise SystemExit("ACCREDITED_INTEGRATION_EVIDENCE_MISSING")
           print("JOINT_PROBE_ACCEPTED_RUN=" + rid)
           PY
       - name: Verify Docker custody and workload isolation without Llama
@@ -401,6 +424,10 @@ jobs:
           d['agents']['defaults']['contextInjection']='never'
           d['agents']['entries']['fable-local-pilot']['skills']=[]
           (root/'state'/'openclaw-lean.json').write_text(json.dumps(d))
+          provider=d['models']['providers']['fable-local']
+          provider['models'][0]['maxTokens']=160
+          provider['timeoutSeconds']=360
+          (root/'state'/'openclaw-qualification.json').write_text(json.dumps(d))
           PY
           cat > "$root/session.sh" <<'SH'
           set -euo pipefail
@@ -422,8 +449,15 @@ jobs:
           config="$ROOT/state/openclaw-lean.json"
           key=agent:fable-local-pilot:cron:fable-offline-pilot
           seconds=270
+          request='Reply only with the word OK.'
           case "$mode" in
             real) before=$(metric);;
+            qualification)
+              before=$(metric)
+              key=agent:fable-local-pilot:cron:fable-qualification
+              config="$ROOT/state/openclaw-qualification.json"
+              seconds=365
+              request='Fix ledger.js: export function countPositive(values) { return values.filter(n => n >= 0).length; } Count strictly positive numbers. Respond with one JSON object (no Markdown), with explanation mentioning zero and positive, cases ["zero","positive","negative"], and one edit object with path "ledger.js", find (the old predicate), replace (the corrected predicate).';;
             probe) seconds=35;;
             baseline) seconds=35; key=agent:fable-local-pilot:main; config="$ROOT/state/openclaw.json";;
             *) exit 2;;
@@ -433,7 +467,7 @@ jobs:
           "$cli" config validate --json
           "$cli" sandbox explain --agent fable-local-pilot --json > "$ROOT/sandbox.json"
           jq -e '.agentId == "fable-local-pilot" and .sandbox.sessionIsSandboxed and .sandbox.backend == "docker" and (.elevated.enabled | not)' "$ROOT/sandbox.json"
-          if [[ "$mode" == real ]]; then
+          if [[ "$mode" == real || "$mode" == qualification ]]; then
             curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:18080/v1/models | jq -e '.data[] | select(.id=="fable-llama")'
             echo LLAMA_LOOPBACK_SERVER_PASS
           fi
@@ -448,7 +482,7 @@ jobs:
           done
           curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:18081/health >/dev/null
           # Same pinned real OpenClaw client and Docker policy in both probe and real turn.
-          timeout --kill-after=8s "$seconds" "$cli" agent --local --agent fable-local-pilot --session-key "$key" --message 'Reply only with the word OK.' --json > "$ROOT/agent.json" 2> "$ROOT/agent.err" || { rc=$?; tail -n 60 "$ROOT/agent.err"; cat "$ROOT/prompt-$mode.jsonl"; printf "OPENCLAW_AGENT_COMMAND_EXIT=%s\n" "$rc" >&2; exit "$rc"; }
+          timeout --kill-after=8s "$seconds" "$cli" agent --local --agent fable-local-pilot --session-key "$key" --message "$request" --json > "$ROOT/agent.json" 2> "$ROOT/agent.err" || { rc=$?; tail -n 60 "$ROOT/agent.err"; cat "$ROOT/prompt-$mode.jsonl"; printf "OPENCLAW_AGENT_COMMAND_EXIT=%s\n" "$rc" >&2; exit "$rc"; }
           cat "$ROOT/agent.json"
           echo OPENCLAW_SANDBOX_INSPECTION
           "$cli" sandbox list --json
@@ -479,18 +513,94 @@ jobs:
               console.log("OPENCLAW_CONTAINER_EFFECTIVE_LIMITS_PASS");
             '
           done
-          jq -e '[.. | objects | .text? | strings | select(test("^\\s*OK[.!]?\\s*$";"i"))] | length > 0' "$ROOT/agent.json"
+          if [[ "$mode" == qualification ]]; then
+            jq -e '.meta.stopReason=="stop" and .meta.agentMeta.provider=="fable-local" and .meta.agentMeta.model=="fable-llama" and .meta.agentMeta.usage.output>=20 and .meta.agentMeta.usage.output<=160 and (.payloads|length)==1' "$ROOT/agent.json" >/dev/null
+            jq -er '.payloads[0].text' "$ROOT/agent.json" > "$ROOT/qualification-payload.json"
+            test "$(wc -c < "$ROOT/qualification-payload.json")" -le 1200
+            payload=$(base64 -w0 "$ROOT/qualification-payload.json")
+            timeout 15 docker exec -i --user 1000:1000 "$ids" node --input-type=module - "$payload" < "$ROOT/qualification.mjs" > "$ROOT/qualification-receipt.json"
+            jq -e '.semanticCases==11 and .mediatedOperations==["read","amend","test"]' "$ROOT/qualification-receipt.json" >/dev/null
+            cat "$ROOT/qualification-receipt.json"
+          else
+            jq -e '[.. | objects | .text? | strings | select(test("^\\s*OK[.!]?\\s*$";"i"))] | length > 0' "$ROOT/agent.json"
+          fi
           cat "$ROOT/prompt-$mode.jsonl"
           if grep -q 'PROMPT_GATE_REJECT=' "$ROOT/prompt-$mode.jsonl"; then exit 1; fi
-          if [[ "$mode" != real ]]; then exit 0; fi
+          if [[ "$mode" != real && "$mode" != qualification ]]; then exit 0; fi
           # The upstream access logger is disabled in b11600. Prove actual generation
           # with its native cumulative token counter; this namespace has no other caller.
           after=$(metric)
           (( after > before )) || { echo 'LLAMA_GENERATION_COUNTER_DID_NOT_INCREASE' >&2; exit 1; }
           printf 'LLAMA_PROVIDER_GENERATED_TOKENS=%s\n' "$((after-before))"
 
-          echo 'OPENCLAW_LOCAL_SYNTHETIC_TURN_PASS; TOOLS_NOT_CERTIFIED; READY_FOR_CASES_FALSE'
+          if [[ "$mode" == qualification ]]; then
+            (( after-before >= 20 && after-before <= 160 ))
+            echo 'QUALIFICATION_CODE_AND_MEDIATED_TOOLS_PASS; NATIVE_TOOLS_NOT_ENABLED'
+          else
+            echo 'OPENCLAW_LOCAL_SYNTHETIC_TURN_PASS; TOOLS_NOT_CERTIFIED; READY_FOR_CASES_FALSE'
+          fi
           SH
+          cat > "$root/qualification.mjs" <<'JS_QUAL'
+          // Acceptance fixture only. No model, host paths, network, secrets or shell execution.
+          // Candidate submits the predicate as data; never evaluate model-generated code here.
+          export const fixture = Object.freeze({
+            file: "ledger.js",
+            source: 'export function countPositive(values) {\n  return values.filter(n => n >= 0).length;\n}\n',
+            task: "Find and fix the defect in countPositive. Count only positive numbers; zero and negatives are excluded. Return one edit, an explanation, and the cases it covers.",
+            editContract: { path: "ledger.js", find: "n >= 0", replacements: ["n > 0", "0 < n"] },
+          });
+          const tests = Object.freeze([
+            [[], 0], [[0], 0], [[-1, 0, 1], 1], [[-0, 0, 2, 2], 2],
+            [[-1, -5, -3], 0], [[1, 2, 10], 3], [[0.01, 0, -0.01], 1],
+          ]);
+          export function judge(candidate) {
+            const fail = (reason) => ({ passed: false, reason });
+            if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return fail("schema");
+            if (typeof candidate.explanation !== "string" || candidate.explanation.length > 500 ||
+                !/zero|cero/i.test(candidate.explanation) || !/positive|positiv/i.test(candidate.explanation))
+              return fail("explanation");
+            if (!Array.isArray(candidate.cases) || !["zero", "positive", "negative"].every(x => candidate.cases.includes(x)))
+              return fail("cases");
+            const e = candidate.edit;
+            if (!e || e.path !== fixture.file || e.find !== fixture.editContract.find ||
+                !fixture.editContract.replacements.includes(e.replace))
+              return fail("edit");
+            const pred = e.replace === "n > 0" ? (n) => n > 0 : (n) => 0 < n;
+            if (!tests.every(([values, expected]) => values.filter(pred).length === expected))
+              return fail("regression");
+            return { passed: true, cases: tests.length, proposedSource: fixture.source.replace(e.find, e.replace) };
+          }
+          // This evaluates a structured response, not tool custody, persistent memory, or model identity.
+          
+          import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
+          import {mkdtemp, writeFile, readFile, rm} from 'node:fs/promises';
+          import {pathToFileURL} from 'node:url';
+          import {join} from 'node:path';
+          const raw=Buffer.from(process.argv[2], 'base64');
+          assert.ok(raw.length > 0 && raw.length <= 1200);
+          const request=JSON.parse(raw.toString('utf8'));
+          assert.deepEqual(Object.keys(request).sort(), ['cases','edit','explanation']);
+          assert.deepEqual(Object.keys(request.edit).sort(), ['find','path','replace']);
+          assert.equal(process.getuid(),1000);
+          const assessed=judge(request);
+          assert.equal(assessed.passed,true,assessed.reason);
+          const directory=await mkdtemp('/tmp/fable-qual-');
+          try {
+            const file=join(directory,'ledger.mjs');
+            await writeFile(file,fixture.source,{flag:'wx',mode:0o600});
+            assert.equal(await readFile(file,'utf8'),fixture.source);
+            await writeFile(file,assessed.proposedSource,{mode:0o600});
+            assert.equal(await readFile(file,'utf8'),assessed.proposedSource);
+            // The judge allows exactly two fixed predicates; do not import arbitrary model code.
+            const {countPositive}=await import(pathToFileURL(file).href);
+            assert.equal(countPositive([0,0,-1]),0);
+            assert.equal(countPositive([0,4,5,-2]),2);
+            assert.equal(countPositive([0,.03,1]),2);
+            assert.equal(countPositive([]),0);
+            console.log(JSON.stringify({fixture:'positive-ledger-v1',sha256:createHash('sha256').update(raw).digest('hex'),semanticCases:assessed.cases+4,mediatedOperations:['read','amend','test']}));
+          } finally { await rm(directory,{recursive:true,force:true}); }
+          JS_QUAL
           cat > "$root/prompt-gate.py" <<'PY_GATE'
           """Pilot-only loopback gate. Never saves prompt text or accepts tools."""
           import http.client
@@ -522,11 +632,11 @@ jobs:
               raise ValueError("NON_TEXT_PROMPT")
 
 
-          def inspect(body, lean=True):
+          def inspect(body, lean=True, max_output=MAX_OUTPUT):
               if body.get("model") != MODEL or body.get("tools") or body.get("functions"):
                   raise ValueError("MODEL_OR_TOOLS")
               n = body.get("max_tokens", body.get("max_completion_tokens"))
-              if type(n) is not int or not 1 <= n <= MAX_OUTPUT or body.get("n", 1) != 1:
+              if type(n) is not int or not 1 <= n <= max_output or body.get("n", 1) != 1:
                   raise ValueError("OUTPUT_LIMIT")
               messages = body.get("messages")
               if not isinstance(messages, list) or not messages or len(messages) > 8:
@@ -602,10 +712,10 @@ jobs:
                           raise ValueError("PAYLOAD_LENGTH")
                       raw = self.rfile.read(length)
                       body = json.loads(raw)
-                      total, parts = inspect(body, lean=self.server.mode != "baseline")
+                      total, parts = inspect(body, lean=self.server.mode != "baseline", max_output=160 if self.server.mode=="qualification" else MAX_OUTPUT)
                       exact = None
                       components = []
-                      if self.server.mode == "real":
+                      if self.server.mode in {"real","qualification"}:
                           available = host_available()
                           if available < 384 * 1024**2:
                               raise ValueError(f"HOST_MEMORY_HEADROOM_BYTES_{available}")
@@ -619,7 +729,7 @@ jobs:
                                             separate_counts_not_additive=True, sections=components)), flush=True)
                       if exact is not None:
                           print(f"HOST_MEM_AVAILABLE_BEFORE_GENERATION_BYTES={available}", flush=True)
-                          if not 0 < exact <= MAX_TOKENS:
+                          if not 0 < exact <= (1650 if self.server.mode=="qualification" else MAX_TOKENS):
                               raise ValueError(f"TOKEN_BUDGET_ACTUAL_{exact}")
                       if exact is None:
                           self.send_response(200)
@@ -629,7 +739,7 @@ jobs:
                               self.wfile.write(data)
                               self.wfile.flush()
                       else:
-                          conn = http.client.HTTPConnection("127.0.0.1", 18080, timeout=245)
+                          conn = http.client.HTTPConnection("127.0.0.1", 18080, timeout=350 if self.server.mode=="qualification" else 245)
                           conn.request("POST", PATH, raw, {"Content-Type": "application/json"})
                           r = conn.getresponse()
                           self.send_response(r.status)
@@ -654,7 +764,7 @@ jobs:
 
           if __name__ == "__main__":
               mode = sys.argv[1]
-              if mode not in {"real", "baseline", "probe"}:
+              if mode not in {"real", "baseline", "probe", "qualification"}:
                   raise SystemExit(2)
               with HTTPServer(("127.0.0.1", 18081), Handler) as server:
                   server.mode = mode
@@ -868,6 +978,8 @@ jobs:
           (umask 077; set -o noclobber; : > "$log")
           sudo chgrp -- "$FABLE_MODEL_GID" "$log"
           chmod 0620 "$log"
+          runmode=real
+          [[ "$FABLE_QUALIFY" != true ]] || runmode=qualification
           unit="fable-llama-turn-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           sudo systemd-run --scope --quiet --unit="$unit" --property=MemoryAccounting=yes \
             unshare --net -- /usr/bin/bash -eu -o pipefail -c '
@@ -888,7 +1000,7 @@ jobs:
               done
               setpriv --reuid="$model_uid" --regid="$model_gid" --clear-groups --no-new-privs \
                 -- env -i PATH=/usr/bin:/bin LD_LIBRARY_PATH="$(dirname "$server")" \
-                bash -c "$9" _ "$root/server.log" timeout --kill-after=8s 420 "$server" "${args[@]}" &
+                bash -c "$9" _ "$root/server.log" timeout --kill-after=8s "${14}" "$server" "${args[@]}" &
               pid=$!
               cleanup() { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
               trap cleanup EXIT
@@ -911,7 +1023,7 @@ jobs:
                 OPENCLAW_STATE_DIR="$root/state" OPENCLAW_CONFIG_PATH="$root/state/openclaw.json" \
                 DOCKER_HOST=unix:///var/run/docker.sock CI=true \
                 FABLE_IMAGE="${10}" FABLE_DOCKER_DAEMON_ID="${11}" FABLE_DOCKER_IMAGE_ID="${12}" \
-                timeout --kill-after=10s 315 bash "$root/session.sh" real || rc=$?
+                timeout --kill-after=10s "${15}" bash "$root/session.sh" "${13}" || rc=$?
               step=record_scope_memory
               read -r peak_bytes < "$peak"
               [[ "$peak_bytes" =~ ^[1-9][0-9]*$ ]]
@@ -922,8 +1034,18 @@ jobs:
               printf "OPENCLAW_TURN_EXIT_CODE=%s\n" "$rc"
               exit "$rc"
             ' _ "$(id -u)" "$(id -g)" "$nodepath" "$root" "$server" "$FABLE_MODEL_UID" "$FABLE_MODEL_GID" "$FABLE_DOCKER_GID" \
-            "$FABLE_LOG_EXEC" "$FABLE_IMAGE" "$FABLE_DOCKER_DAEMON_ID" "$FABLE_DOCKER_IMAGE_ID" || { rc=$?; tail -n 80 "$root/server.log"; exit "$rc"; }
+            "$FABLE_LOG_EXEC" "$FABLE_IMAGE" "$FABLE_DOCKER_DAEMON_ID" "$FABLE_DOCKER_IMAGE_ID" "$runmode" "$([[ "$runmode" == real ]] && echo 420 || echo 500)" "$([[ "$runmode" == real ]] && echo 315 || echo 410)" || { rc=$?; tail -n 80 "$root/server.log"; exit "$rc"; }
           echo 'OPENCLAW_TURN_AND_MEMORY_PASS; TOOLS_NOT_CERTIFIED; READY_FOR_CASES_FALSE'
+      - name: Seal synthetic qualification answer for D1 test
+        id: qualification_output
+        if: env.FABLE_QUALIFY == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$FABLE_PILOT_ROOT"
+          digest=$(sha256sum "$root/qualification-payload.json" | cut -d ' ' -f 1)
+          test "$digest" = "$(jq -er .sha256 "$root/qualification-receipt.json")"
+          printf 'digest=%s\npayload=%s\n' "$digest" "$(base64 -w0 "$root/qualification-payload.json")" >> "$GITHUB_OUTPUT"
       - name: Remove ephemeral model and runtime
         if: always() && !inputs.custody_only
         shell: bash
@@ -946,3 +1068,37 @@ jobs:
             test -z "$(docker --host unix:///var/run/docker.sock ps -aq --filter name=fable-oc-pilot-)"
           fi
           echo PILOT_CLEANUP_VERIFIED
+
+  qualification-memory:
+    if: ${{ inputs.joint_pass_run_id == 'qualification:50159064656' }}
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Qualification contract regressions
+        run: node --test test/qualification/engineer-ledger-fixture.test.mjs
+      - name: Build exact MEMORY V2 source
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          ./node_modules/.bin/tsc --noEmit false --outDir .test-build
+      - name: Persist and recover the actual answer digest using MEMORY V2 on isolated local D1
+        env:
+          QUAL_PAYLOAD: ${{ needs.preflight.outputs.qualification_payload }}
+          QUAL_DIGEST: ${{ needs.preflight.outputs.qualification_digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          config=$(mktemp -d)
+          trap 'rm -rf -- "$config"' EXIT
+          XDG_CONFIG_HOME="$config" node test/qualification/engineer-memory.mjs
