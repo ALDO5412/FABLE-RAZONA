@@ -37,7 +37,7 @@ jobs:
           disk=shutil.disk_usage('/tmp').free
           print(json.dumps({'ram_available_bytes':mem,'disk_free_bytes':disk,'cpu':os.cpu_count(),'ready_for_cases':False}))
           print('BUDGET_ATTESTATION_PASS')
-          print('HOST_INFERENCE_RESOURCE_GATE_PASS' if mem >= 10*1024**3 and disk >= 15*1024**3 else 'HOST_INFERENCE_RESOURCE_GATE_NOT_MET; METADATA_ONLY')
+          print('HOST_INFERENCE_RESOURCE_GATE_PASS' if mem >= 10*1024**3 and disk >= 15*1024**3 else 'HOST_STANDARD_RESOURCE_GATE_NOT_MET; EXPERIMENTAL_GATE_SEPARATE')
           PY
       - name: Authenticate via OIDC and verify private model metadata
         env:
@@ -132,7 +132,10 @@ jobs:
           printf '%s  %s\n' "${digest#sha256:}" "$root/runtime.tgz" | sha256sum -c -
           mkdir "$root/runtime"
           tar --no-same-owner --no-same-permissions -xzf "$root/runtime.tgz" -C "$root/runtime"
-          bin=$(find "$root/runtime" -type f -name llama-cli -print -quit)
+          bin=$(find "$root/runtime" -type f -name llama-completion -print -quit)
+          if [[ -z "$bin" ]]; then
+            bin=$(find "$root/runtime" -type f -name llama-cli -print -quit)
+          fi
           if [[ -z "$bin" ]]; then
             echo 'LLAMA_BINARY_NOT_FOUND'
             find "$root/runtime" -maxdepth 3 -type f | head -80
@@ -157,16 +160,35 @@ jobs:
           offline timeout 30 "$bin" --version 2>&1 | tee "$root/version.log"
           echo 'LLAMA_HELP_BEGIN'
           offline timeout 30 "$bin" --help > "$root/help.log" 2>&1 || { cat "$root/help.log"; exit 1; }
-          args=(-m "$root/model.gguf" -c 1024 -t 2 -ngl 0 -n 16)
+          args=(-m "$root/model.gguf" -c 512 -t 2 -ngl 0 -n 8)
+          for flag in --batch-size --ubatch-size; do
+            grep -q -- "$flag" "$root/help.log" || { echo "REQUIRED_MEMORY_FLAG_MISSING=$flag"; exit 1; }
+          done
+          args+=(--batch-size 32 --ubatch-size 16)
+          if grep -q -- '--no-warmup' "$root/help.log"; then
+            args+=(--no-warmup)
+          fi
+          if grep -Eq '(^|[ ,])--mmap([ ,]|$)' "$root/help.log"; then
+            args+=(--mmap)
+          fi
           if grep -q -- '--no-conversation' "$root/help.log"; then
             args+=(--no-conversation)
+          elif grep -Eq '(^|[ ,])-no-cnv([ ,]|$)' "$root/help.log"; then
+            args+=(-no-cnv)
           fi
+          echo "LLAMA_BINARY=$(basename "$bin")"
+          printf 'LLAMA_ARGS=%q ' "${args[@]}"; echo
+          grep -E 'MemAvailable|SwapFree' /proc/meminfo
+          cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.events 2>/dev/null || true
+          ulimit -c 0
           echo 'LLAMA_LOAD_AND_INFERENCE_BEGIN'
           set +e
-          offline /usr/bin/time -v timeout 180 "$bin" "${args[@]}" -p 'Complete this sequence of integers: 1, 2, 3,' </dev/null > "$root/inference.log" 2>&1
+          offline /usr/bin/time -v timeout --kill-after=15s 480 "$bin" "${args[@]}" -p 'Complete this sequence of integers: 1, 2, 3,' </dev/null > "$root/inference.log" 2>&1
           rc=$?
           set -e
           echo "LLAMA_EXIT_CODE=$rc"
+          grep -E 'MemAvailable|SwapFree' /proc/meminfo
+          cat /sys/fs/cgroup/memory.events 2>/dev/null || true
           # Synthetic output only. Print diagnostics before cleanup on success or failure.
           tail -n 160 "$root/inference.log"
           if (( rc != 0 )); then
