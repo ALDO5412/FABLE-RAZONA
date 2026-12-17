@@ -219,6 +219,20 @@ jobs:
           # No checkout, no credentials, no actual case data. Install before entering offline namespace.
           env -i PATH="$PATH" HOME="$root/home" npm_config_cache="$root/npm" npm install --prefix "$root/client" --ignore-scripts --no-audit --no-fund openclaw@2026.12.1
           test -x "$root/client/node_modules/.bin/openclaw"
+      - name: Prepare and verify disposable Docker sandbox
+        if: inputs.openclaw_test
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/fable-llama-pilot"
+          docker version --format '{{.Server.Version}}'
+          docker context show
+          test -S /var/run/docker.sock
+          docker pull node:22-bookworm
+          docker image inspect node:22-bookworm --format '{{.Id}}'
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,nodev node:22-bookworm node -e 'if(process.getuid()===0)process.exit(1); console.log("DOCKER_ISOLATED_CONTAINER_PASS")'
+          # Locate the installed version's custody guard for exact diagnostics, not a bypass.
+          grep -R -n -F --include='*.js' 'Invalid persistent sandbox Docker target' "$root/client/node_modules/openclaw/dist" | cut -c1-320 | head -12 || true
       - name: Connect OpenClaw to loopback llama-server
         if: inputs.openclaw_test
         shell: bash
@@ -261,7 +275,7 @@ jobs:
               "entries": {
                 "fable-local-pilot": {
                   "workspace": "WORKSPACE_PLACEHOLDER",
-                  "sandbox": {"mode":"all","backend":"docker","workspaceAccess":"none","docker":{"network":"none","readOnlyRoot":true},"browser":{"enabled":false}},
+                  "sandbox": {"mode":"all","backend":"docker","scope":"session","workspaceAccess":"none","docker":{"image":"node:22-bookworm","containerPrefix":"fable-oc-pilot-","network":"none","readOnlyRoot":true,"capDrop":["ALL"],"user":"1000:1000","memory":"256m","memorySwap":"256m","pidsLimit":64,"cpus":0.5},"browser":{"enabled":false}},
                   "tools":{"deny":["*"],"elevated":{"enabled":false}}
                 }
               }
@@ -282,6 +296,9 @@ jobs:
           cd "$ROOT/workspace"
           cli="$ROOT/client/node_modules/.bin/openclaw"
           "$cli" --version
+          echo DOCKER_NAMESPACE_PREFLIGHT
+          docker --host unix:///var/run/docker.sock version --format '{{.Server.Version}}'
+          docker --host unix:///var/run/docker.sock image inspect node:22-bookworm --format '{{.Id}}'
           "$cli" config validate --json
           "$cli" sandbox explain --agent fable-local-pilot --json > "$ROOT/sandbox.json"
           jq -e '.agentId == "fable-local-pilot" and .sandbox.sessionIsSandboxed and .sandbox.backend == "docker" and (.elevated.enabled | not)' "$ROOT/sandbox.json"
@@ -308,6 +325,13 @@ jobs:
           # No tool invocation is authorized in this pilot; network namespace has loopback only.
           timeout --kill-after=10s 240 "$cli" agent --local --agent fable-local-pilot --message 'Reply only with the word OK.' --json > "$ROOT/agent.json" 2> "$ROOT/agent.err" || { tail -n 80 "$ROOT/agent.err"; tail -n 80 "$ROOT/agent.json"; exit 1; }
           cat "$ROOT/agent.json"
+          echo OPENCLAW_SANDBOX_INSPECTION
+          "$cli" sandbox list --json
+          ids=$(docker ps -aq --filter name=fable-oc-pilot-)
+          test -n "$ids"
+          for id in $ids; do
+            docker inspect "$id" | jq -e '.[0] | .HostConfig.NetworkMode == "none" and .HostConfig.ReadonlyRootfs and (.HostConfig.Privileged | not) and (.HostConfig.CapDrop | index("ALL") != null) and (.Config.User != "" and .Config.User != "0" and .Config.User != "root") and (.Mounts | all(.Source | contains("docker.sock") | not))'
+          done
           jq -e '[.. | objects | .text? | strings | select(test("^\\s*OK[.!]?\\s*$";"i"))] | length > 0' "$ROOT/agent.json"
           # Require an actual second chat-completion request in server logs.
           test "$(grep -c 'POST /v1/chat/completions' "$ROOT/server.log" || true)" -ge 2
@@ -318,9 +342,13 @@ jobs:
           sudo unshare --net -- bash -c '
             set -e
             ip link set lo up
-            exec setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs -- env -i PATH="$3:/usr/bin:/bin" HOME="$4/home" ROOT="$4" SERVER="$5" LD_LIBRARY_PATH="$(dirname "$5")" OPENCLAW_STATE_DIR="$4/state" OPENCLAW_CONFIG_PATH="$4/state/openclaw.json" CI=true timeout --kill-after=15s 540 bash "$4/session.sh"
+            exec setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs -- env -i PATH="$3:/usr/bin:/bin" HOME="$4/home" ROOT="$4" SERVER="$5" LD_LIBRARY_PATH="$(dirname "$5")" OPENCLAW_STATE_DIR="$4/state" OPENCLAW_CONFIG_PATH="$4/state/openclaw.json" DOCKER_HOST=unix:///var/run/docker.sock CI=true timeout --kill-after=15s 540 bash "$4/session.sh"
           ' _ "$(id -u)" "$(id -g)" "$nodepath" "$root" "$server"
       - name: Remove ephemeral model and runtime
         if: always() && (inputs.inference_test || inputs.openclaw_test)
         shell: bash
-        run: rm -rf -- "$RUNNER_TEMP/fable-llama-pilot"
+        run: |
+          set -euo pipefail
+          ids=$(docker ps -aq --filter name=fable-oc-pilot-)
+          if [[ -n "$ids" ]]; then docker rm -f $ids; fi
+          rm -rf -- "$RUNNER_TEMP/fable-llama-pilot"
