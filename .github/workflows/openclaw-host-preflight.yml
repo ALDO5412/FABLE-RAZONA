@@ -133,15 +133,50 @@ jobs:
           mkdir "$root/runtime"
           tar --no-same-owner --no-same-permissions -xzf "$root/runtime.tgz" -C "$root/runtime"
           bin=$(find "$root/runtime" -type f -name llama-cli -print -quit)
-          test -n "$bin"
+          if [[ -z "$bin" ]]; then
+            echo 'LLAMA_BINARY_NOT_FOUND'
+            find "$root/runtime" -maxdepth 3 -type f | head -80
+            exit 1
+          fi
+          test -x "$bin" || { echo 'LLAMA_BINARY_NOT_EXECUTABLE'; exit 1; }
           export LD_LIBRARY_PATH="$(dirname "$bin")"
-          # Only synthetic text, no repository checkout or agent tools.
-          # Run in a separate network namespace with no inherited environment secrets.
-          sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs -- env -i PATH=/usr/bin:/bin LD_LIBRARY_PATH="$LD_LIBRARY_PATH" \
-            timeout 180 "$bin" -m "$root/model.gguf" -c 1024 -t 2 -ngl 0 -n 16 \
-            --no-conversation -p 'Complete this sequence of integers: 1, 2, 3,' > "$root/inference.log" 2>&1
-          test -s "$root/inference.log"
-          grep -E 'eval time|eval rate|tokens per second' "$root/inference.log" | tail -5
+          echo 'LLAMA_BINARY_FOUND'
+          file "$bin"
+          ldd "$bin" | tee "$root/ldd.log"
+          if grep -q 'not found' "$root/ldd.log"; then
+            echo 'LLAMA_SHARED_LIBRARY_MISSING'
+            exit 1
+          fi
+          # All execution of the downloaded binary stays offline and unprivileged.
+          # The empty environment prevents inheritance of OIDC credentials.
+          offline() {
+            sudo unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups --no-new-privs -- env -i PATH=/usr/bin:/bin LD_LIBRARY_PATH="$LD_LIBRARY_PATH" "$@"
+          }
+          offline /usr/bin/id
+          echo 'LLAMA_VERSION_BEGIN'
+          offline timeout 30 "$bin" --version 2>&1 | tee "$root/version.log"
+          echo 'LLAMA_HELP_BEGIN'
+          offline timeout 30 "$bin" --help > "$root/help.log" 2>&1 || { cat "$root/help.log"; exit 1; }
+          args=(-m "$root/model.gguf" -c 1024 -t 2 -ngl 0 -n 16)
+          if grep -q -- '--no-conversation' "$root/help.log"; then
+            args+=(--no-conversation)
+          fi
+          echo 'LLAMA_LOAD_AND_INFERENCE_BEGIN'
+          set +e
+          offline /usr/bin/time -v timeout 180 "$bin" "${args[@]}" -p 'Complete this sequence of integers: 1, 2, 3,' </dev/null > "$root/inference.log" 2>&1
+          rc=$?
+          set -e
+          echo "LLAMA_EXIT_CODE=$rc"
+          # Synthetic output only. Print diagnostics before cleanup on success or failure.
+          tail -n 160 "$root/inference.log"
+          if (( rc != 0 )); then
+            echo 'LLAMA_INFERENCE_FAILED'
+            exit "$rc"
+          fi
+          if ! grep -E '(^|[[:space:]])eval time|eval rate|tokens per second|[0-9]+[[:space:]]*t/s' "$root/inference.log" | tail -5; then
+            echo 'LLAMA_GENERATION_METRICS_NOT_CONFIRMED'
+            exit 1
+          fi
           echo 'LLAMA_PROCESS_COMPLETED; SYNTHETIC_OUTPUT_REVIEW_REQUIRED; OPENCLAW_NOT_ACTIVATED'
       - name: Remove ephemeral model and runtime
         if: always() && inputs.inference_test
