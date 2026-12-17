@@ -14,6 +14,10 @@ on:
         description: 'Check Docker custody only; no Drive, Llama or OpenClaw model turn'
         type: boolean
         default: true
+      bootstrap_only:
+        description: 'Run the isolated service-user bootstrap without Drive or the model (disable custody_only)'
+        type: boolean
+        default: false
 permissions: {}
 concurrency:
   group: fable-openclaw-host
@@ -48,7 +52,9 @@ jobs:
           print('HOST_INFERENCE_RESOURCE_GATE_PASS' if mem >= 10*1024**3 and disk >= 15*1024**3 else 'HOST_STANDARD_RESOURCE_GATE_NOT_MET; EXPERIMENTAL_GATE_SEPARATE')
           PY
       - name: Verify Docker custody and workload isolation without Llama
-        if: inputs.openclaw_test || inputs.custody_only
+        if: inputs.custody_only || (!inputs.bootstrap_only && inputs.openclaw_test)
+        env:
+          CUSTODY_ONLY: ${{ inputs.custody_only }}
         shell: bash
         run: |
           set -euo pipefail
@@ -65,6 +71,11 @@ jobs:
           test "$(getent group docker | cut -d: -f3)" = "$docker_gid"
           [[ " $(id -G) " == *" $docker_gid "* ]]
           printf 'DOCKER_SOCKET_OWNER=%s GROUP=%s MODE=%s RUNNER_PRIMARY_GROUP=%s\n' "$owner" "$docker_gid" "$mode" "$gid"
+          if [[ "$CUSTODY_ONLY" != true ]]; then
+            printf 'FABLE_DOCKER_GID=%s\n' "$docker_gid" >> "$GITHUB_ENV"
+            echo DOCKER_SOCKET_PROFILE_RECONFIRMED
+            exit 0
+          fi
           # Report rootless prerequisites without installing packages or changing the host.
           for tool in dockerd-rootless.sh rootlesskit newuidmap newgidmap; do
             if command -v "$tool" >/dev/null; then printf 'ROOTLESS_TOOL_PRESENT=%s\n' "$tool"; else printf 'ROOTLESS_TOOL_MISSING=%s\n' "$tool"; fi
@@ -134,8 +145,98 @@ jobs:
             '
           printf 'FABLE_DOCKER_GID=%s\n' "$docker_gid" >> "$GITHUB_ENV"
           echo 'DOCKER_CUSTODY_SMOKE_PASS; OPENCLAW_TURN_NOT_TESTED; READY_FOR_CASES_FALSE'
-      - name: Authenticate via OIDC and verify private model metadata
+      - name: Prepare private pilot directory
         if: '!inputs.custody_only'
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=$(mktemp -d /tmp/fable-llama-pilot.XXXXXXXX)
+          printf 'FABLE_PILOT_ROOT=%s\n' "$root" >> "$GITHUB_ENV"
+      - name: Verify and extract locked llama.cpp runtime
+        if: '!inputs.custody_only && (inputs.bootstrap_only || inputs.inference_test || inputs.openclaw_test)'
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$FABLE_PILOT_ROOT"
+          # b11600, Ubuntu x64 CPU. Compare to the recorded release digest, not live metadata.
+          tag=b11600
+          asset="llama-${tag}-bin-ubuntu-x64.tar.gz"
+          sha256=a5ce0dfd864e2acad5922e0d508fe56aaa18298e79327f511efa93b16dcbfbcc
+          curl --proto '=https' --proto-redir '=https' -fsSL --max-time 120 \
+            "https://github.com/ggml-org/llama.cpp/releases/download/$tag/$asset" -o "$root/runtime.tgz"
+          printf '%s  %s\n' "$sha256" "$root/runtime.tgz" | sha256sum -c -
+          mkdir "$root/runtime"
+          tar --no-same-owner --no-same-permissions -xzf "$root/runtime.tgz" -C "$root/runtime"
+      - name: Validate service-user bootstrap with locked llama-server
+        if: '!inputs.custody_only && (inputs.bootstrap_only || inputs.openclaw_test)'
+        shell: bash
+        run: |
+          set -euo pipefail
+          phase=initialization
+          trap 'rc=$?; printf "BOOTSTRAP_FAIL stage=%s command=%s rc=%s\n" "$phase" "$BASH_COMMAND" "$rc" >&2; exit "$rc"' ERR
+          root="$FABLE_PILOT_ROOT"
+          phase=ensure_account_absent
+          if getent passwd fable-llama-pilot >/dev/null; then
+            echo 'Unexpected existing pilot account; refusing to reuse it.' >&2
+            exit 1
+          fi
+          phase=useradd
+          sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin fable-llama-pilot
+          printf 'FABLE_MODEL_ACCOUNT_CREATED=true\n' >> "$GITHUB_ENV"
+          phase=resolve_uid
+          uid=$(id -u fable-llama-pilot)
+          phase=resolve_gid
+          gid=$(id -g fable-llama-pilot)
+          phase=check_distinct_user_and_group
+          [[ "$uid" != 0 && "$uid" != "$(id -u)" && "$gid" != 0 && "$gid" != "$(id -g)" && "$gid" != "${FABLE_DOCKER_GID:-none}" ]]
+          phase=grant_private_directory_traversal
+          sudo chgrp -- "$gid" "$root"
+          chmod 0710 "$root"
+          phase=find_llama_server
+          server=$(find "$root/runtime" -type f -name llama-server -print -quit)
+          test -n "$server"
+          phase=verify_effective_traversal_and_binary
+          cd /
+          run_as_llama() {
+            sudo setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs \
+              -- env -i PATH=/usr/bin:/bin LD_LIBRARY_PATH="$(dirname "$server")" "$@"
+          }
+          run_as_llama python3 -c '
+          import os, pathlib, sys
+          server=pathlib.Path(sys.argv[1])
+          assert os.getuid()!=0 and not os.getgroups(), "unexpected effective identity"
+          for parent in server.parents:
+              if not os.access(parent, os.X_OK):
+                  raise SystemExit(f"non-traversable ancestor: {parent.name or chr(47)}")
+          assert os.access(server, os.R_OK|os.X_OK), "server not readable/executable"
+          ' "$server"
+          phase=verify_shared_libraries
+          run_as_llama ldd "$server" > "$root/llama-ldd.log"
+          if grep -q 'not found' "$root/llama-ldd.log"; then cat "$root/llama-ldd.log"; exit 1; fi
+          phase=execute_real_llama_help_inside_network_namespace_and_measurement_scope
+          unit="fable-llama-bootstrap-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          sudo systemd-run --scope --quiet --unit="$unit" --property=MemoryAccounting=yes \
+            unshare --net -- bash -eu -o pipefail -c '
+              ip link set lo up
+              cg=$(awk -F: '"'"'$1=="0" {print $3}'"'"' /proc/self/cgroup)
+              [[ -n "$cg" && "$cg" != / ]]
+              test -r "/sys/fs/cgroup$cg/memory.peak"
+              exec setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs \
+                -- env -i PATH=/usr/bin:/bin LD_LIBRARY_PATH="$(dirname "$3")" timeout 20 "$3" --help
+            ' _ "$uid" "$gid" "$server" > "$root/llama-help.log" 2>&1 || {
+              rc=$?
+              tail -n 35 "$root/llama-help.log"
+              printf "BOOTSTRAP_FAIL stage=%s rc=%s\n" "$phase" "$rc" >&2
+              exit "$rc"
+            }
+          phase=verify_required_llama_flags
+          for flag in --host --port --alias --metrics --batch-size --ubatch-size --parallel; do
+            grep -q -- "$flag" "$root/llama-help.log"
+          done
+          printf 'FABLE_MODEL_UID=%s\nFABLE_MODEL_GID=%s\nFABLE_LLAMA_SERVER=%s\n' "$uid" "$gid" "$server" >> "$GITHUB_ENV"
+          echo 'LLAMA_SERVICE_BOOTSTRAP_PASS; GGUF_NOT_NEEDED'
+      - name: Authenticate via OIDC and verify private model metadata
+        if: '!inputs.custody_only && !inputs.bootstrap_only'
         env:
           WIF_PROVIDER: ${{ vars.FABLE_DRIVE_WIF_PROVIDER }}
           INFERENCE_TEST: ${{ inputs.inference_test || inputs.openclaw_test }}
@@ -187,8 +288,7 @@ jobs:
           if os.environ['INFERENCE_TEST'] != 'true':
               print('MODEL_PROVIDER_NOT_ACTIVATED; METADATA_ONLY')
               raise SystemExit(0)
-          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'fable-llama-pilot'
-          root.mkdir(mode=0o700,exist_ok=False)
+          root=pathlib.Path(os.environ['FABLE_PILOT_ROOT'])
           mem=int(next(x.split()[1] for x in open('/proc/meminfo') if x.startswith('MemAvailable:')))*1024
           if mem < 6.5*1024**3 or shutil.disk_usage(root).free < 9*1024**3:
               raise SystemExit('PILOT_RESOURCE_GATE_NOT_MET')
@@ -210,27 +310,12 @@ jobs:
               raise SystemExit('MODEL_DOWNLOAD_OR_INTEGRITY_FAILED')
           print('MODEL_BYTES_SHA256_PASS')
           PY
-      - name: Verify and extract locked llama.cpp runtime
-        if: '!inputs.custody_only && (inputs.inference_test || inputs.openclaw_test)'
-        shell: bash
-        run: |
-          set -euo pipefail
-          root="$RUNNER_TEMP/fable-llama-pilot"
-          # b11600, Ubuntu x64 CPU. Compare to the recorded release digest, not live metadata.
-          tag=b11600
-          asset="llama-${tag}-bin-ubuntu-x64.tar.gz"
-          sha256=a5ce0dfd864e2acad5922e0d508fe56aaa18298e79327f511efa93b16dcbfbcc
-          curl --proto '=https' --proto-redir '=https' -fsSL --max-time 120 \
-            "https://github.com/ggml-org/llama.cpp/releases/download/$tag/$asset" -o "$root/runtime.tgz"
-          printf '%s  %s\n' "$sha256" "$root/runtime.tgz" | sha256sum -c -
-          mkdir "$root/runtime"
-          tar --no-same-owner --no-same-permissions -xzf "$root/runtime.tgz" -C "$root/runtime"
       - name: Isolated CPU inference pilot
-        if: '!inputs.custody_only && inputs.inference_test && !inputs.openclaw_test'
+        if: '!inputs.custody_only && !inputs.bootstrap_only && inputs.inference_test && !inputs.openclaw_test'
         shell: bash
         run: |
           set -euo pipefail
-          root="$RUNNER_TEMP/fable-llama-pilot"
+          root="$FABLE_PILOT_ROOT"
           bin=$(find "$root/runtime" -type f -name llama-completion -print -quit)
           if [[ -z "$bin" ]]; then
             bin=$(find "$root/runtime" -type f -name llama-cli -print -quit)
@@ -300,28 +385,29 @@ jobs:
           fi
           echo 'LLAMA_PROCESS_COMPLETED; SYNTHETIC_OUTPUT_REVIEW_REQUIRED'
       - name: Prepare isolated OpenClaw client
-        if: '!inputs.custody_only && inputs.openclaw_test'
+        if: '!inputs.custody_only && !inputs.bootstrap_only && inputs.openclaw_test'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
       - name: Install pinned OpenClaw client
-        if: '!inputs.custody_only && inputs.openclaw_test'
+        if: '!inputs.custody_only && !inputs.bootstrap_only && inputs.openclaw_test'
         shell: bash
         run: |
           set -euo pipefail
-          root="$RUNNER_TEMP/fable-llama-pilot"
+          root="$FABLE_PILOT_ROOT"
           mkdir -m 700 "$root/home" "$root/state" "$root/workspace" "$root/npm"
           # No checkout, no credentials, no actual case data. Install before entering offline namespace.
           env -i PATH="$PATH" HOME="$root/home" npm_config_cache="$root/npm" npm install --prefix "$root/client" --ignore-scripts --no-audit --no-fund openclaw@2026.12.1
           test -x "$root/client/node_modules/.bin/openclaw"
       - name: Connect OpenClaw to loopback llama-server
-        if: '!inputs.custody_only && inputs.openclaw_test'
+        if: '!inputs.custody_only && !inputs.bootstrap_only && inputs.openclaw_test'
         shell: bash
         run: |
           set -euo pipefail
-          root="$RUNNER_TEMP/fable-llama-pilot"
-          server=$(find "$root/runtime" -type f -name llama-server -print -quit)
-          test -n "$server" && test -x "$server"
+          root="$FABLE_PILOT_ROOT"
+          trap 'rc=$?; printf "INTEGRATION_FAIL line=%s command=%s rc=%s\n" "$LINENO" "$BASH_COMMAND" "$rc" >&2; exit "$rc"' ERR
+          server="$FABLE_LLAMA_SERVER"
+          test -x "$server"
           nodepath=$(dirname "$(command -v node)")
           cat > "$root/state/openclaw.json" <<'JSON'
           {
@@ -374,6 +460,7 @@ jobs:
           PY
           cat > "$root/session.sh" <<'SH'
           set -euo pipefail
+          trap 'rc=$?; printf "SESSION_FAIL line=%s command=%s rc=%s\n" "$LINENO" "$BASH_COMMAND" "$rc" >&2; exit "$rc"' ERR
           cd "$ROOT/workspace"
           cli="$ROOT/client/node_modules/.bin/openclaw"
           "$cli" --version
@@ -391,58 +478,105 @@ jobs:
           test "$ready" = true
           curl --noproxy '*' -fsS http://127.0.0.1:18080/v1/models | jq -e '.data[] | select(.id=="fable-llama")'
           echo 'LLAMA_LOOPBACK_SERVER_PASS'
+          metric() {
+            local snapshot
+            snapshot=$(curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:18080/metrics)
+            awk '$1=="llamacpp:tokens_predicted_total" && $2~/^[0-9]+$/ {n++;v=$2} END{if(n!=1)exit 1; print v}' <<< "$snapshot"
+          }
+          before=$(metric)
           # No tool invocation is authorized in this pilot; network namespace has loopback only.
-          timeout --kill-after=10s 240 "$cli" agent --local --agent fable-local-pilot --message 'Reply only with the word OK.' --json > "$ROOT/agent.json" 2> "$ROOT/agent.err" || { tail -n 80 "$ROOT/agent.err"; tail -n 80 "$ROOT/agent.json"; exit 1; }
+          timeout --kill-after=10s 240 "$cli" agent --local --agent fable-local-pilot --message 'Reply only with the word OK.' --json > "$ROOT/agent.json" 2> "$ROOT/agent.err" || { rc=$?; tail -n 80 "$ROOT/agent.err"; tail -n 80 "$ROOT/agent.json"; printf "OPENCLAW_AGENT_COMMAND_EXIT=%s\n" "$rc" >&2; exit "$rc"; }
           cat "$ROOT/agent.json"
           echo OPENCLAW_SANDBOX_INSPECTION
           "$cli" sandbox list --json
           ids=$(docker ps -aq --filter name=fable-oc-pilot-)
           test -n "$ids"
           for id in $ids; do
-            docker inspect "$id" | jq -e '.[0] | .HostConfig.NetworkMode == "none" and .HostConfig.ReadonlyRootfs and (.HostConfig.Privileged | not) and (.HostConfig.Memory == 268435456) and (.HostConfig.MemorySwap == 268435456) and (.HostConfig.PidsLimit == 64) and (.HostConfig.NanoCpus == 500000000) and (.HostConfig.SecurityOpt | any(. == "no-new-privileges" or . == "no-new-privileges:true")) and (.HostConfig.CapDrop | index("ALL") != null) and (.Config.User == "1000:1000") and (.Mounts | all(.Source | contains("docker.sock") | not))'
+            docker inspect "$id" | jq -e '.[0] | .HostConfig.NetworkMode == "none" and .HostConfig.ReadonlyRootfs and (.HostConfig.Privileged | not) and (.HostConfig.PidMode != "host") and (.HostConfig.Memory == 268435456) and (.HostConfig.MemorySwap == 268435456) and (.HostConfig.PidsLimit == 64) and (.HostConfig.NanoCpus == 500000000) and (.HostConfig.SecurityOpt | any(. == "no-new-privileges" or . == "no-new-privileges:true")) and (.HostConfig.CapDrop | index("ALL") != null) and (.Config.User == "1000:1000") and (.Mounts | all(.Source | contains("docker.sock") | not))'
+          done
+          # Read effective limits in the actual OpenClaw container without exposing agent tools.
+          for id in $ids; do
+            docker exec --user 1000:1000 "$id" node -e '
+              const fs=require("node:fs"), a=require("node:assert/strict");
+              const read=(f)=>fs.readFileSync(f,"utf8").trim();
+              const limit=(f)=>read("/sys/fs/cgroup/"+f);
+              a.equal(process.getuid(),1000);
+              a.equal(process.getgid(),1000);
+              a.equal(fs.existsSync("/var/run/docker.sock"),false);
+              a.equal(fs.existsSync("/run/docker.sock"),false);
+              a.match(read("/proc/self/status"),/^CapEff:\s+0+$/m);
+              a.match(read("/proc/self/status"),/^NoNewPrivs:\s+1$/m);
+              a.equal(limit("memory.max"),"268435456");
+              a.equal(limit("memory.swap.max"),"0");
+              a.equal(limit("pids.max"),"64");
+              const [quota,period]=limit("cpu.max").split(/\s+/).map(Number);
+              a.ok(period>0 && quota*2===period);
+              console.log("OPENCLAW_CONTAINER_EFFECTIVE_LIMITS_PASS");
+            '
           done
           jq -e '[.. | objects | .text? | strings | select(test("^\\s*OK[.!]?\\s*$";"i"))] | length > 0' "$ROOT/agent.json"
-          # Require the actual OpenClaw turn to reach the loopback model.
-          grep -q 'POST /v1/chat/completions' "$ROOT/server.log"
+          # The upstream access logger is disabled in b11600. Prove actual generation
+          # with its native cumulative token counter; this namespace has no other caller.
+          after=$(metric)
+          (( after > before )) || { echo 'LLAMA_GENERATION_COUNTER_DID_NOT_INCREASE' >&2; exit 1; }
+          printf 'LLAMA_PROVIDER_GENERATED_TOKENS=%s\n' "$((after-before))"
+
           echo 'OPENCLAW_LOCAL_SYNTHETIC_TURN_PASS; TOOLS_NOT_CERTIFIED; READY_FOR_CASES_FALSE'
           SH
-          # Only OpenClaw's trusted host launcher has the existing daemon GID.
-          # Use a distinct no-login UID for Llama so it cannot inherit or access OpenClaw's process state.
-          command -v setfacl >/dev/null
-          sudo useradd --system --no-create-home --shell /usr/sbin/nologin fable-llama-pilot
-          llama_uid=$(id -u fable-llama-pilot)
-          llama_gid=$(id -g fable-llama-pilot)
-          test "$llama_uid" != "$(id -u)" && test "$llama_gid" != "$FABLE_DOCKER_GID"
-          setfacl -m "u:$llama_uid:--x" "$RUNNER_TEMP" "$root"
-          setfacl -m "u:$llama_uid:r--" "$root/model.gguf"
-          setfacl -R -m "u:$llama_uid:r-X" "$root/runtime"
-          # No OIDC, public listener or network egress from either process.
-          sudo unshare --net -- /usr/bin/bash -eu -o pipefail -c '
-            ip link set lo up
-            # All paths are used after the privilege transition. No workspace code runs as root.
-            # Pass launch coordinates explicitly; the Llama environment contains no Docker settings.
-            control_uid=$1 control_gid=$2 nodepath=$3 root=$4 server=$5
-            model_uid=$6 model_gid=$7 docker_gid=$8
-            help=$(setpriv --reuid="$model_uid" --regid="$model_gid" --clear-groups --no-new-privs \
-              -- env -i PATH=/usr/bin:/bin LD_LIBRARY_PATH="$(dirname "$server")" timeout 20 "$server" --help 3>&- 2>&1)
-            args=(-m "$root/model.gguf" --host 127.0.0.1 --port 18080 --alias fable-llama -c 4096 -t 2 -ngl 0 --batch-size 32 --ubatch-size 16 --parallel 1)
-            for flag in --no-warmup --no-webui; do
-              if grep -q -- "$flag" <<< "$help"; then args+=("$flag"); fi
-            done
-            setpriv --reuid="$model_uid" --regid="$model_gid" --clear-groups --no-new-privs \
-              -- env -i PATH=/usr/bin:/bin LD_LIBRARY_PATH="$(dirname "$server")" \
-              timeout --kill-after=10s 530 "$server" "${args[@]}" >&3 2>&1 3>&- &
-            pid=$!
-            cleanup() { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
-            trap cleanup EXIT
-            setpriv --reuid="$control_uid" --regid="$control_gid" --groups="$docker_gid" --no-new-privs \
-              -- env -i PATH="$nodepath:/usr/bin:/bin" HOME="$root/home" ROOT="$root" \
-              OPENCLAW_STATE_DIR="$root/state" OPENCLAW_CONFIG_PATH="$root/state/openclaw.json" \
-              DOCKER_HOST=unix:///var/run/docker.sock CI=true \
-              timeout --kill-after=15s 540 bash "$root/session.sh" 3>&-
-          ' _ "$(id -u)" "$(id -g)" "$nodepath" "$root" "$server" "$llama_uid" "$llama_gid" "$FABLE_DOCKER_GID" 3>"$root/server.log" || { tail -n 80 "$root/server.log"; exit 1; }
+          # Model file is writable by its owner only, readable by the dedicated model group.
+          cd /
+          sudo chgrp -- "$FABLE_MODEL_GID" "$root/model.gguf"
+          chmod 0640 "$root/model.gguf"
+          sudo setpriv --reuid="$FABLE_MODEL_UID" --regid="$FABLE_MODEL_GID" --clear-groups --no-new-privs \
+            -- env -i PATH=/usr/bin:/bin python3 -c '
+          import os, sys
+          assert not os.getgroups()
+          assert os.access(sys.argv[1], os.R_OK) and not os.access(sys.argv[1], os.W_OK)
+          with open(sys.argv[1], "rb") as f:
+              assert f.read(4)==b"GGUF"
+          ' "$root/model.gguf"
+          unit="fable-llama-turn-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          sudo systemd-run --scope --quiet --unit="$unit" --property=MemoryAccounting=yes \
+            unshare --net -- /usr/bin/bash -eu -o pipefail -c '
+              step=network_loopback
+              trap '"'"'rc=$?; printf "TURN_FAIL stage=%s rc=%s\n" "$step" "$rc" >&2; exit "$rc"'"'"' ERR
+              ip link set lo up
+              control_uid=$1 control_gid=$2 nodepath=$3 root=$4 server=$5
+              model_uid=$6 model_gid=$7 docker_gid=$8
+              step=scope_accounting
+              cg=$(awk -F: '"'"'$1=="0" {print $3}'"'"' /proc/self/cgroup)
+              [[ -n "$cg" && "$cg" != / ]]
+              peak="/sys/fs/cgroup$cg/memory.peak"
+              test -r "$peak"
+              step=launch_llama
+              args=(-m "$root/model.gguf" --host 127.0.0.1 --port 18080 --alias fable-llama -c 4096 -t 2 -ngl 0 --batch-size 32 --ubatch-size 16 --parallel 1 --metrics)
+              for flag in --no-warmup --no-webui; do
+                if grep -q -- "$flag" "$root/llama-help.log"; then args+=("$flag"); fi
+              done
+              setpriv --reuid="$model_uid" --regid="$model_gid" --clear-groups --no-new-privs \
+                -- env -i PATH=/usr/bin:/bin LD_LIBRARY_PATH="$(dirname "$server")" \
+                timeout --kill-after=10s 530 "$server" "${args[@]}" >&3 2>&1 3>&- &
+              pid=$!
+              cleanup() { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
+              trap cleanup EXIT
+              step=openclaw_turn
+              rc=0
+              setpriv --reuid="$control_uid" --regid="$control_gid" --groups="$docker_gid" --no-new-privs \
+                -- env -i PATH="$nodepath:/usr/bin:/bin" HOME="$root/home" ROOT="$root" \
+                OPENCLAW_STATE_DIR="$root/state" OPENCLAW_CONFIG_PATH="$root/state/openclaw.json" \
+                DOCKER_HOST=unix:///var/run/docker.sock CI=true \
+                timeout --kill-after=15s 540 bash "$root/session.sh" 3>&- || rc=$?
+              step=record_scope_memory
+              read -r peak_bytes < "$peak"
+              [[ "$peak_bytes" =~ ^[1-9][0-9]*$ ]]
+              printf "CONCURRENT_OPENCLAW_LLAMA_SCOPE_PEAK_BYTES=%s\n" "$peak_bytes"
+              printf "OPENCLAW_TURN_EXIT_CODE=%s\n" "$rc"
+              exit "$rc"
+            ' _ "$(id -u)" "$(id -g)" "$nodepath" "$root" "$server" "$FABLE_MODEL_UID" "$FABLE_MODEL_GID" "$FABLE_DOCKER_GID" \
+            3>"$root/server.log" || { rc=$?; tail -n 80 "$root/server.log"; exit "$rc"; }
+          echo 'OPENCLAW_TURN_AND_MEMORY_PASS; TOOLS_NOT_CERTIFIED; READY_FOR_CASES_FALSE'
       - name: Remove ephemeral model and runtime
-        if: always() && !inputs.custody_only && (inputs.inference_test || inputs.openclaw_test)
+        if: always() && !inputs.custody_only
         shell: bash
         run: |
           set -euo pipefail
@@ -450,5 +584,16 @@ jobs:
             ids=$(docker --host unix:///var/run/docker.sock ps -aq --filter name=fable-oc-pilot-)
             if [[ -n "$ids" ]]; then docker --host unix:///var/run/docker.sock rm -f $ids; fi
           fi
-          if id fable-llama-pilot >/dev/null 2>&1; then sudo userdel fable-llama-pilot; fi
-          rm -rf -- "$RUNNER_TEMP/fable-llama-pilot"
+          if [[ "${FABLE_MODEL_ACCOUNT_CREATED:-}" == true ]]; then
+            sudo userdel fable-llama-pilot
+            ! id fable-llama-pilot >/dev/null 2>&1
+          fi
+          if [[ -n "${FABLE_PILOT_ROOT:-}" ]]; then
+            [[ "$FABLE_PILOT_ROOT" =~ ^/tmp/fable-llama-pilot\.[a-zA-Z0-9]{8}$ ]]
+            rm -rf -- "$FABLE_PILOT_ROOT"
+            test ! -e "$FABLE_PILOT_ROOT"
+          fi
+          if [[ -n "${FABLE_DOCKER_GID:-}" ]]; then
+            test -z "$(docker --host unix:///var/run/docker.sock ps -aq --filter name=fable-oc-pilot-)"
+          fi
+          echo PILOT_CLEANUP_VERIFIED
