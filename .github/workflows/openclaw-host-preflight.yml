@@ -15,7 +15,7 @@ on:
         type: boolean
         default: true
       bootstrap_only:
-        description: 'Run the isolated service-user bootstrap without Drive or the model (disable custody_only)'
+        description: 'Run custody and prompt regression without Drive or GGUF (disable custody_only)'
         type: boolean
         default: false
       joint_pass_run_id:
@@ -35,7 +35,7 @@ jobs:
     # Set only after verifying account-level hard spending stop and included quota.
     if: vars.FABLE_ACTIONS_ZERO_COST_APPROVED == 'true' && vars.FABLE_ACTIONS_BUDGET_ATTESTED_UTC != '' && github.ref == 'refs/heads/feature/fable-agents-pr39'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 12
     permissions:
       id-token: write
       actions: read
@@ -92,6 +92,7 @@ jobs:
           steps = {s["name"]:s.get("conclusion") for s in jobs[0]["steps"]}
           required = {
               "Verify joint logging and Docker continuity without model":"success",
+              "Verify prompt regression without Drive or GGUF":"success",
               "Authenticate via OIDC and verify private model metadata":"skipped",
               "Connect OpenClaw to loopback llama-server":"skipped",
               "Remove ephemeral model and runtime":"success",
@@ -281,7 +282,7 @@ jobs:
               exit "$rc"
             }
           phase=verify_required_llama_flags
-          for flag in --host --port --alias --metrics --batch-size --ubatch-size --parallel; do
+          for flag in --host --port --alias --metrics --batch-size --ubatch-size --parallel --threads-batch --cache-ram; do
             grep -q -- "$flag" "$root/llama-help.log"
           done
           printf 'FABLE_MODEL_UID=%s\nFABLE_MODEL_GID=%s\nFABLE_LLAMA_SERVER=%s\n' "$uid" "$gid" "$server" >> "$GITHUB_ENV"
@@ -322,6 +323,376 @@ jobs:
           test "$(stat -c '%a:%g' "$probe")" = "620:$FABLE_MODEL_GID"
           test ! -e "$root/model.gguf"
           echo 'JOINT_LOGGING_AND_PINNED_DOCKER_PASS; NO_DRIVE_NO_GGUF'
+      - name: Prepare isolated OpenClaw client
+        if: '!inputs.custody_only && (inputs.bootstrap_only || inputs.openclaw_test)'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Install pinned OpenClaw client
+        if: '!inputs.custody_only && (inputs.bootstrap_only || inputs.openclaw_test)'
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$FABLE_PILOT_ROOT"
+          mkdir -m 700 "$root/home" "$root/state" "$root/workspace" "$root/npm"
+          # No checkout, no credentials, no actual case data. Install before entering offline namespace.
+          env -i PATH="$PATH" HOME="$root/home" npm_config_cache="$root/npm" npm install --prefix "$root/client" --ignore-scripts --no-audit --no-fund openclaw@2026.12.1
+          test -x "$root/client/node_modules/.bin/openclaw"
+      - name: Prepare bounded synthetic OpenClaw turn
+        if: '!inputs.custody_only && (inputs.bootstrap_only || inputs.openclaw_test)'
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$FABLE_PILOT_ROOT"
+          trap 'rc=$?; printf "INTEGRATION_FAIL line=%s command=%s rc=%s\n" "$LINENO" "$BASH_COMMAND" "$rc" >&2; exit "$rc"' ERR
+          server="$FABLE_LLAMA_SERVER"
+          test -x "$server"
+          nodepath=$(dirname "$(command -v node)")
+          cat > "$root/state/openclaw.json" <<'JSON'
+          {
+            "models": {
+              "mode": "replace",
+              "providers": {
+                "fable-local": {
+                  "baseUrl": "http://127.0.0.1:18081/v1",
+                  "apiKey": "local-only",
+                  "api": "openai-completions",
+                  "timeoutSeconds": 255,
+                  "models": [{
+                    "id": "fable-llama",
+                    "name": "FABLE local Llama",
+                    "reasoning": false,
+                    "input": ["text"],
+                    "cost": {"input":0,"output":0,"cacheRead":0,"cacheWrite":0},
+                    "contextWindow": 4096,
+                    "maxTokens": 32,
+                    "compat": {"supportsTools": false}
+                  }]
+                }
+              }
+            },
+            "agents": {
+              "defaults": {
+                "model": {"primary":"fable-local/fable-llama","fallbacks":[]},
+                "skipBootstrap": true,
+                "bootstrapMaxChars": 1000,
+                "bootstrapTotalMaxChars": 2000
+              },
+              "entries": {
+                "fable-local-pilot": {
+                  "workspace": "WORKSPACE_PLACEHOLDER",
+                  "sandbox": {"mode":"all","backend":"docker","scope":"session","workspaceAccess":"none","docker":{"image":"node@sha256:d3f9b422a9bdb6b3fd243ea1965f668f136163d2df6c37ae2821302825c94e41","containerPrefix":"fable-oc-pilot-","network":"none","readOnlyRoot":true,"capDrop":["ALL"],"user":"1000:1000","memory":"256m","memorySwap":"256m","pidsLimit":64,"cpus":0.5},"browser":{"enabled":false}},
+                  "tools":{"deny":["*"],"elevated":{"enabled":false}}
+                }
+              }
+            },
+            "tools":{"deny":["*"],"elevated":{"enabled":false}}
+          }
+          JSON
+          python3 - "$root" <<'PY'
+          import sys,json,pathlib
+          root=pathlib.Path(sys.argv[1])
+          p=root/'state/openclaw.json'
+          d=json.loads(p.read_text())
+          d['agents']['entries']['fable-local-pilot']['workspace']=str(root/'workspace')
+          p.write_text(json.dumps(d))
+          if any((root/'workspace').iterdir()):
+              raise SystemExit('SYNTHETIC_WORKSPACE_NOT_EMPTY')
+          d['agents']['defaults']['contextInjection']='never'
+          d['agents']['entries']['fable-local-pilot']['skills']=[]
+          (root/'state'/'openclaw-lean.json').write_text(json.dumps(d))
+          PY
+          cat > "$root/session.sh" <<'SH'
+          set -euo pipefail
+          trap 'rc=$?; printf "SESSION_FAIL line=%s command=%s rc=%s\n" "$LINENO" "$BASH_COMMAND" "$rc" >&2; exit "$rc"' ERR
+          cd "$ROOT/workspace"
+          cli="$ROOT/client/node_modules/.bin/openclaw"
+          "$cli" --version
+          echo DOCKER_NAMESPACE_PREFLIGHT
+          daemon=$(docker --host unix:///var/run/docker.sock info --format '{{.ID}}')
+          image=$(docker --host unix:///var/run/docker.sock image inspect "$FABLE_IMAGE" --format '{{.Id}}')
+          [[ "$daemon" == "$FABLE_DOCKER_DAEMON_ID" && "$image" == "$FABLE_DOCKER_IMAGE_ID" ]]
+          printf 'DOCKER_SCOPE_DAEMON=%s IMAGE_ID=%s\n' "$daemon" "$image"
+          metric() {
+            local snapshot
+            snapshot=$(curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:18080/metrics)
+            awk '$1=="llamacpp:tokens_predicted_total" && $2~/^[0-9]+$/ {n++;v=$2} END{if(n!=1)exit 1; print v}' <<< "$snapshot"
+          }
+          mode=${1:?}
+          config="$ROOT/state/openclaw-lean.json"
+          key=agent:fable-local-pilot:cron:fable-offline-pilot
+          seconds=270
+          case "$mode" in
+            real) before=$(metric);;
+            probe) seconds=35;;
+            baseline) seconds=35; key=agent:fable-local-pilot:main; config="$ROOT/state/openclaw.json";;
+            *) exit 2;;
+          esac
+          unset OPENCLAW_CONFIG_PATH
+          export OPENCLAW_CONFIG_PATH="$config"
+          "$cli" config validate --json
+          "$cli" sandbox explain --agent fable-local-pilot --json > "$ROOT/sandbox.json"
+          jq -e '.agentId == "fable-local-pilot" and .sandbox.sessionIsSandboxed and .sandbox.backend == "docker" and (.elevated.enabled | not)' "$ROOT/sandbox.json"
+          if [[ "$mode" == real ]]; then
+            curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:18080/v1/models | jq -e '.data[] | select(.id=="fable-llama")'
+            echo LLAMA_LOOPBACK_SERVER_PASS
+          fi
+          previous_ids=$(docker ps -aq --filter name=fable-oc-pilot-)
+          python3 "$ROOT/prompt-gate.py" "$mode" > "$ROOT/prompt-$mode.jsonl" 2>&1 &
+          prompt_pid=$!
+          trap 'kill "$prompt_pid" 2>/dev/null || true; wait "$prompt_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:18081/health >/dev/null 2>&1; then break; fi
+            kill -0 "$prompt_pid"
+            sleep .1
+          done
+          curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:18081/health >/dev/null
+          # Same pinned real OpenClaw client and Docker policy in both probe and real turn.
+          timeout --kill-after=8s "$seconds" "$cli" agent --local --agent fable-local-pilot --session-key "$key" --message 'Reply only with the word OK.' --json > "$ROOT/agent.json" 2> "$ROOT/agent.err" || { rc=$?; tail -n 60 "$ROOT/agent.err"; cat "$ROOT/prompt-$mode.jsonl"; printf "OPENCLAW_AGENT_COMMAND_EXIT=%s\n" "$rc" >&2; exit "$rc"; }
+          cat "$ROOT/agent.json"
+          echo OPENCLAW_SANDBOX_INSPECTION
+          "$cli" sandbox list --json
+          current_ids=$(docker ps -aq --filter name=fable-oc-pilot-)
+          ids=$(comm -13 <(printf '%s\n' "$previous_ids" | sed '/^$/d' | sort) <(printf '%s\n' "$current_ids" | sed '/^$/d' | sort))
+          test "$(wc -w <<< "$ids")" -eq 1
+          printf 'OPENCLAW_CREATED_CONTAINER=%s\n' "$ids"
+          for id in $ids; do
+            docker inspect "$id" | jq -e --arg expected "$FABLE_DOCKER_IMAGE_ID" '.[0] | .Image == $expected and .HostConfig.NetworkMode == "none" and .HostConfig.ReadonlyRootfs and (.HostConfig.Privileged | not) and (.HostConfig.PidMode != "host") and (.HostConfig.Memory == 268435456) and (.HostConfig.MemorySwap == 268435456) and (.HostConfig.PidsLimit == 64) and (.HostConfig.NanoCpus == 500000000) and (.HostConfig.SecurityOpt | any(. == "no-new-privileges" or . == "no-new-privileges:true")) and (.HostConfig.CapDrop | index("ALL") != null) and (.Config.User == "1000:1000") and (.Mounts | all(.Source | contains("docker.sock") | not))'
+          done
+          # Read effective limits in the actual OpenClaw container without exposing agent tools.
+          for id in $ids; do
+            docker exec --user 1000:1000 "$id" node -e '
+              const fs=require("node:fs"), a=require("node:assert/strict");
+              const read=(f)=>fs.readFileSync(f,"utf8").trim();
+              const limit=(f)=>read("/sys/fs/cgroup/"+f);
+              a.equal(process.getuid(),1000);
+              a.equal(process.getgid(),1000);
+              a.equal(fs.existsSync("/var/run/docker.sock"),false);
+              a.equal(fs.existsSync("/run/docker.sock"),false);
+              a.match(read("/proc/self/status"),/^CapEff:\s+0+$/m);
+              a.match(read("/proc/self/status"),/^NoNewPrivs:\s+1$/m);
+              a.equal(limit("memory.max"),"268435456");
+              a.equal(limit("memory.swap.max"),"0");
+              a.equal(limit("pids.max"),"64");
+              const [quota,period]=limit("cpu.max").split(/\s+/).map(Number);
+              a.ok(period>0 && quota*2===period);
+              console.log("OPENCLAW_CONTAINER_EFFECTIVE_LIMITS_PASS");
+            '
+          done
+          jq -e '[.. | objects | .text? | strings | select(test("^\\s*OK[.!]?\\s*$";"i"))] | length > 0' "$ROOT/agent.json"
+          cat "$ROOT/prompt-$mode.jsonl"
+          if grep -q 'PROMPT_GATE_REJECT=' "$ROOT/prompt-$mode.jsonl"; then exit 1; fi
+          if [[ "$mode" != real ]]; then exit 0; fi
+          # The upstream access logger is disabled in b11600. Prove actual generation
+          # with its native cumulative token counter; this namespace has no other caller.
+          after=$(metric)
+          (( after > before )) || { echo 'LLAMA_GENERATION_COUNTER_DID_NOT_INCREASE' >&2; exit 1; }
+          printf 'LLAMA_PROVIDER_GENERATED_TOKENS=%s\n' "$((after-before))"
+
+          echo 'OPENCLAW_LOCAL_SYNTHETIC_TURN_PASS; TOOLS_NOT_CERTIFIED; READY_FOR_CASES_FALSE'
+          SH
+          cat > "$root/prompt-gate.py" <<'PY_GATE'
+          """Pilot-only loopback gate. Never saves prompt text or accepts tools."""
+          import http.client
+          import json
+          import re
+          import sys
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+
+          MODEL = "fable-llama"
+          PATH = "/v1/chat/completions"
+          MAX_BYTES = 7200
+          MAX_TOKENS = 1500
+          MAX_OUTPUT = 32
+          SECTIONS = {
+              "Care", "Sandbox", "Runtime", "Runtime Context", "Workspace",
+              "Workspace Files (injected)", "Tooling", "Tool Call Style", "Promised Work",
+              "OpenClaw Control", "Execution Bias", "Documentation", "Messaging",
+              "Assistant Output Directives", "Conversation Context", "Subagent Context",
+          }
+
+
+          def message_text(m):
+              c = m.get("content")
+              if isinstance(c, str):
+                  return c
+              if isinstance(c, list) and all(isinstance(p, dict) and p.get("type") == "text"
+                                            and isinstance(p.get("text"), str) for p in c):
+                  return "".join(p["text"] for p in c)
+              raise ValueError("NON_TEXT_PROMPT")
+
+
+          def inspect(body, lean=True):
+              if body.get("model") != MODEL or body.get("tools") or body.get("functions"):
+                  raise ValueError("MODEL_OR_TOOLS")
+              n = body.get("max_tokens", body.get("max_completion_tokens"))
+              if type(n) is not int or not 1 <= n <= MAX_OUTPUT or body.get("n", 1) != 1:
+                  raise ValueError("OUTPUT_LIMIT")
+              messages = body.get("messages")
+              if not isinstance(messages, list) or not messages or len(messages) > 8:
+                  raise ValueError("MESSAGE_COUNT")
+              parts, system, total = [], "", 0
+              for m in messages:
+                  if not isinstance(m, dict) or m.get("role") not in {"system", "developer", "user"} or m.get("tool_calls"):
+                      raise ValueError("ROLE_OR_HISTORY")
+                  role = m["role"]
+                  content = message_text(m)
+                  total += len(content.encode())
+                  if role in {"system", "developer"}:
+                      system += "\n" + content
+                      chunks = re.split(r"(?m)(?=^## )", content)
+                      for chunk in filter(None, chunks):
+                          head = chunk.splitlines()[0].removeprefix("## ")
+                          parts.append((head if head in SECTIONS else "instructions_other", chunk))
+                  else:
+                      parts.append(("user_and_runtime_envelope", content))
+              if not re.search(r"(?m)^## Sandbox$", system) or not re.search(r"(?m)^## Care$", system):
+                  raise ValueError("REQUIRED_SAFETY_PROMPT_MISSING")
+              if lean and (total > MAX_BYTES or re.search(r"(?m)^## (Execution Bias|Messaging|Assistant Output Directives)$", system)):
+                  raise ValueError("PROMPT_REGRESSION")
+              return total, parts
+
+
+          def host_available():
+              with open("/proc/meminfo") as f:
+                  return next(int(line.split()[1]) * 1024 for line in f if line.startswith("MemAvailable:"))
+
+
+          def upstream(path, obj):
+              conn = http.client.HTTPConnection("127.0.0.1", 18080, timeout=8)
+              try:
+                  conn.request("POST", path, json.dumps(obj), {"Content-Type": "application/json"})
+                  r = conn.getresponse()
+                  if r.status != 200:
+                      raise ValueError("TOKENIZATION_REJECTED")
+                  return json.loads(r.read(262144))
+              finally:
+                  conn.close()
+
+
+          def synthetic_stream(body):
+              base = dict(id="chatcmpl-pilot", object="chat.completion.chunk", created=1, model=MODEL)
+              for delta, stop in [({"role": "assistant", "content": "OK"}, None), ({}, "stop")]:
+                  yield ("data: " + json.dumps(dict(base, choices=[dict(index=0, delta=delta, finish_reason=stop)])) + "\n\n").encode()
+              yield b"data: [DONE]\n\n"
+
+
+          class Handler(BaseHTTPRequestHandler):
+              def log_message(self, *args):
+                  pass
+
+              def do_GET(self):
+                  if self.path == "/health":
+                      self.send_response(204)
+                      self.end_headers()
+                  else:
+                      self.send_error(404)
+
+              def do_POST(self):
+                  status = 400
+                  conn = None
+                  try:
+                      if self.path != PATH:
+                          raise ValueError("UNEXPECTED_PATH")
+                      if self.server.attempts:
+                          raise ValueError("MULTIPLE_PROVIDER_REQUESTS")
+                      self.server.attempts += 1
+                      length = int(self.headers.get("Content-Length", "0"))
+                      if not 0 < length <= 32768:
+                          raise ValueError("PAYLOAD_LENGTH")
+                      raw = self.rfile.read(length)
+                      body = json.loads(raw)
+                      total, parts = inspect(body, lean=self.server.mode != "baseline")
+                      exact = None
+                      components = []
+                      if self.server.mode == "real":
+                          available = host_available()
+                          if available < 384 * 1024**2:
+                              raise ValueError(f"HOST_MEMORY_HEADROOM_BYTES_{available}")
+                          exact = upstream(PATH + "/input_tokens", body)["input_tokens"]
+                      for name, part in parts:
+                          row = {"section": name, "bytes": len(part.encode())}
+                          if exact is not None:
+                              row["tokens_standalone"] = len(upstream("/tokenize", {"content": part, "add_special": False})["tokens"])
+                          components.append(row)
+                      print(json.dumps(dict(mode=self.server.mode, prompt_bytes=total, actual_prompt_tokens=exact,
+                                            separate_counts_not_additive=True, sections=components)), flush=True)
+                      if exact is not None:
+                          print(f"HOST_MEM_AVAILABLE_BEFORE_GENERATION_BYTES={available}", flush=True)
+                          if not 0 < exact <= MAX_TOKENS:
+                              raise ValueError(f"TOKEN_BUDGET_ACTUAL_{exact}")
+                      if exact is None:
+                          self.send_response(200)
+                          self.send_header("Content-Type", "text/event-stream")
+                          self.end_headers()
+                          for data in synthetic_stream(body):
+                              self.wfile.write(data)
+                              self.wfile.flush()
+                      else:
+                          conn = http.client.HTTPConnection("127.0.0.1", 18080, timeout=245)
+                          conn.request("POST", PATH, raw, {"Content-Type": "application/json"})
+                          r = conn.getresponse()
+                          self.send_response(r.status)
+                          self.send_header("Content-Type", r.getheader("Content-Type", "application/json"))
+                          self.end_headers()
+                          while data := r.read1(16384):
+                              self.wfile.write(data)
+                              self.wfile.flush()
+                      return
+                  except (ValueError, TypeError, KeyError, OSError, http.client.HTTPException) as exc:
+                      detail = str(exc)
+                      reason = detail if re.fullmatch(r"[A-Z0-9_]{2,100}", detail) else type(exc).__name__
+                      print("PROMPT_GATE_REJECT=" + reason, flush=True)
+                  finally:
+                      if conn is not None:
+                          conn.close()
+                  try:
+                      self.send_error(status, "Pilot prompt gate failed")
+                  except OSError:
+                      pass
+
+
+          if __name__ == "__main__":
+              mode = sys.argv[1]
+              if mode not in {"real", "baseline", "probe"}:
+                  raise SystemExit(2)
+              with HTTPServer(("127.0.0.1", 18081), Handler) as server:
+                  server.mode = mode
+                  server.attempts = 0
+                  server.serve_forever()
+          PY_GATE
+      - name: Verify prompt regression without Drive or GGUF
+        if: '!inputs.custody_only && inputs.bootstrap_only'
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$FABLE_PILOT_ROOT"
+          test ! -e "$root/model.gguf"
+          sudo unshare --net -- bash -euc '
+            ip link set lo up
+            shift_node=$1 root=$2 uid=$3 gid=$4 docker_gid=$5
+            for mode in baseline probe; do
+              setpriv --reuid="$uid" --regid="$gid" --groups="$docker_gid" --no-new-privs                 -- env -i PATH="$shift_node:/usr/bin:/bin" HOME="$root/home" ROOT="$root"                 OPENCLAW_STATE_DIR="$root/state" DOCKER_HOST=unix:///var/run/docker.sock CI=true                 FABLE_IMAGE="$6" FABLE_DOCKER_DAEMON_ID="$7" FABLE_DOCKER_IMAGE_ID="$8"                 bash "$root/session.sh" "$mode"
+            done
+          ' _ "$(dirname "$(command -v node)")" "$root" "$(id -u)" "$(id -g)" "$FABLE_DOCKER_GID"             "$FABLE_IMAGE" "$FABLE_DOCKER_DAEMON_ID" "$FABLE_DOCKER_IMAGE_ID"
+          python3 - "$root" <<'PY'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          def measure(mode):
+              lines=(root/f'prompt-{mode}.jsonl').read_text().splitlines()
+              if len(lines)!=1:
+                  raise SystemExit(f'PROVIDER_REQUEST_COUNT_UNEXPECTED_{mode}')
+              result=json.loads(lines[0])
+              if result['mode']!=mode or result['actual_prompt_tokens'] is not None:
+                  raise SystemExit('INVALID_PROBE_RESULT')
+              return result['prompt_bytes']
+          baseline, lean = measure('baseline'), measure('probe')
+          print(f'BASELINE_PROMPT_BYTES={baseline} LEAN_PROMPT_BYTES={lean}')
+          if lean*100 > baseline*85:
+              raise SystemExit('PROMPT_REDUCTION_BELOW_15_PERCENT')
+          PY
+          test ! -e "$root/model.gguf"
+          echo 'OPENCLAW_PROMPT_REGRESSION_PASS; SYNTHETIC_TRANSPORT_ONLY; NO_DRIVE_NO_GGUF'
       - name: Authenticate via OIDC and verify private model metadata
         if: '!inputs.custody_only && !inputs.bootstrap_only'
         env:
@@ -471,21 +842,6 @@ jobs:
             exit 1
           fi
           echo 'LLAMA_PROCESS_COMPLETED; SYNTHETIC_OUTPUT_REVIEW_REQUIRED'
-      - name: Prepare isolated OpenClaw client
-        if: '!inputs.custody_only && !inputs.bootstrap_only && inputs.openclaw_test'
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '24'
-      - name: Install pinned OpenClaw client
-        if: '!inputs.custody_only && !inputs.bootstrap_only && inputs.openclaw_test'
-        shell: bash
-        run: |
-          set -euo pipefail
-          root="$FABLE_PILOT_ROOT"
-          mkdir -m 700 "$root/home" "$root/state" "$root/workspace" "$root/npm"
-          # No checkout, no credentials, no actual case data. Install before entering offline namespace.
-          env -i PATH="$PATH" HOME="$root/home" npm_config_cache="$root/npm" npm install --prefix "$root/client" --ignore-scripts --no-audit --no-fund openclaw@2026.12.1
-          test -x "$root/client/node_modules/.bin/openclaw"
       - name: Connect OpenClaw to loopback llama-server
         if: '!inputs.custody_only && !inputs.bootstrap_only && inputs.openclaw_test'
         shell: bash
@@ -496,116 +852,6 @@ jobs:
           server="$FABLE_LLAMA_SERVER"
           test -x "$server"
           nodepath=$(dirname "$(command -v node)")
-          cat > "$root/state/openclaw.json" <<'JSON'
-          {
-            "models": {
-              "mode": "replace",
-              "providers": {
-                "fable-local": {
-                  "baseUrl": "http://127.0.0.1:18080/v1",
-                  "apiKey": "local-only",
-                  "api": "openai-completions",
-                  "timeoutSeconds": 240,
-                  "models": [{
-                    "id": "fable-llama",
-                    "name": "FABLE local Llama",
-                    "reasoning": false,
-                    "input": ["text"],
-                    "cost": {"input":0,"output":0,"cacheRead":0,"cacheWrite":0},
-                    "contextWindow": 4096,
-                    "maxTokens": 32,
-                    "compat": {"supportsTools": false}
-                  }]
-                }
-              }
-            },
-            "agents": {
-              "defaults": {
-                "model": {"primary":"fable-local/fable-llama","fallbacks":[]},
-                "skipBootstrap": true,
-                "bootstrapMaxChars": 1000,
-                "bootstrapTotalMaxChars": 2000
-              },
-              "entries": {
-                "fable-local-pilot": {
-                  "workspace": "WORKSPACE_PLACEHOLDER",
-                  "sandbox": {"mode":"all","backend":"docker","scope":"session","workspaceAccess":"none","docker":{"image":"node@sha256:d3f9b422a9bdb6b3fd243ea1965f668f136163d2df6c37ae2821302825c94e41","containerPrefix":"fable-oc-pilot-","network":"none","readOnlyRoot":true,"capDrop":["ALL"],"user":"1000:1000","memory":"256m","memorySwap":"256m","pidsLimit":64,"cpus":0.5},"browser":{"enabled":false}},
-                  "tools":{"deny":["*"],"elevated":{"enabled":false}}
-                }
-              }
-            },
-            "tools":{"deny":["*"],"elevated":{"enabled":false}}
-          }
-          JSON
-          python3 - "$root" <<'PY'
-          import sys,json,pathlib
-          root=pathlib.Path(sys.argv[1])
-          p=root/'state/openclaw.json'
-          d=json.loads(p.read_text())
-          d['agents']['entries']['fable-local-pilot']['workspace']=str(root/'workspace')
-          p.write_text(json.dumps(d))
-          PY
-          cat > "$root/session.sh" <<'SH'
-          set -euo pipefail
-          trap 'rc=$?; printf "SESSION_FAIL line=%s command=%s rc=%s\n" "$LINENO" "$BASH_COMMAND" "$rc" >&2; exit "$rc"' ERR
-          cd "$ROOT/workspace"
-          cli="$ROOT/client/node_modules/.bin/openclaw"
-          "$cli" --version
-          echo DOCKER_NAMESPACE_PREFLIGHT
-          daemon=$(docker --host unix:///var/run/docker.sock info --format '{{.ID}}')
-          image=$(docker --host unix:///var/run/docker.sock image inspect "$FABLE_IMAGE" --format '{{.Id}}')
-          [[ "$daemon" == "$FABLE_DOCKER_DAEMON_ID" && "$image" == "$FABLE_DOCKER_IMAGE_ID" ]]
-          printf 'DOCKER_SCOPE_DAEMON=%s IMAGE_ID=%s\n' "$daemon" "$image"
-          "$cli" config validate --json
-          "$cli" sandbox explain --agent fable-local-pilot --json > "$ROOT/sandbox.json"
-          jq -e '.agentId == "fable-local-pilot" and .sandbox.sessionIsSandboxed and .sandbox.backend == "docker" and (.elevated.enabled | not)' "$ROOT/sandbox.json"
-          curl --noproxy '*' -fsS http://127.0.0.1:18080/v1/models | jq -e '.data[] | select(.id=="fable-llama")'
-          echo 'LLAMA_LOOPBACK_SERVER_PASS'
-          metric() {
-            local snapshot
-            snapshot=$(curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:18080/metrics)
-            awk '$1=="llamacpp:tokens_predicted_total" && $2~/^[0-9]+$/ {n++;v=$2} END{if(n!=1)exit 1; print v}' <<< "$snapshot"
-          }
-          before=$(metric)
-          # No tool invocation is authorized in this pilot; network namespace has loopback only.
-          timeout --kill-after=10s 240 "$cli" agent --local --agent fable-local-pilot --message 'Reply only with the word OK.' --json > "$ROOT/agent.json" 2> "$ROOT/agent.err" || { rc=$?; tail -n 80 "$ROOT/agent.err"; tail -n 80 "$ROOT/agent.json"; printf "OPENCLAW_AGENT_COMMAND_EXIT=%s\n" "$rc" >&2; exit "$rc"; }
-          cat "$ROOT/agent.json"
-          echo OPENCLAW_SANDBOX_INSPECTION
-          "$cli" sandbox list --json
-          ids=$(docker ps -aq --filter name=fable-oc-pilot-)
-          test -n "$ids"
-          for id in $ids; do
-            docker inspect "$id" | jq -e --arg expected "$FABLE_DOCKER_IMAGE_ID" '.[0] | .Image == $expected and .HostConfig.NetworkMode == "none" and .HostConfig.ReadonlyRootfs and (.HostConfig.Privileged | not) and (.HostConfig.PidMode != "host") and (.HostConfig.Memory == 268435456) and (.HostConfig.MemorySwap == 268435456) and (.HostConfig.PidsLimit == 64) and (.HostConfig.NanoCpus == 500000000) and (.HostConfig.SecurityOpt | any(. == "no-new-privileges" or . == "no-new-privileges:true")) and (.HostConfig.CapDrop | index("ALL") != null) and (.Config.User == "1000:1000") and (.Mounts | all(.Source | contains("docker.sock") | not))'
-          done
-          # Read effective limits in the actual OpenClaw container without exposing agent tools.
-          for id in $ids; do
-            docker exec --user 1000:1000 "$id" node -e '
-              const fs=require("node:fs"), a=require("node:assert/strict");
-              const read=(f)=>fs.readFileSync(f,"utf8").trim();
-              const limit=(f)=>read("/sys/fs/cgroup/"+f);
-              a.equal(process.getuid(),1000);
-              a.equal(process.getgid(),1000);
-              a.equal(fs.existsSync("/var/run/docker.sock"),false);
-              a.equal(fs.existsSync("/run/docker.sock"),false);
-              a.match(read("/proc/self/status"),/^CapEff:\s+0+$/m);
-              a.match(read("/proc/self/status"),/^NoNewPrivs:\s+1$/m);
-              a.equal(limit("memory.max"),"268435456");
-              a.equal(limit("memory.swap.max"),"0");
-              a.equal(limit("pids.max"),"64");
-              const [quota,period]=limit("cpu.max").split(/\s+/).map(Number);
-              a.ok(period>0 && quota*2===period);
-              console.log("OPENCLAW_CONTAINER_EFFECTIVE_LIMITS_PASS");
-            '
-          done
-          jq -e '[.. | objects | .text? | strings | select(test("^\\s*OK[.!]?\\s*$";"i"))] | length > 0' "$ROOT/agent.json"
-          # The upstream access logger is disabled in b11600. Prove actual generation
-          # with its native cumulative token counter; this namespace has no other caller.
-          after=$(metric)
-          (( after > before )) || { echo 'LLAMA_GENERATION_COUNTER_DID_NOT_INCREASE' >&2; exit 1; }
-          printf 'LLAMA_PROVIDER_GENERATED_TOKENS=%s\n' "$((after-before))"
-
-          echo 'OPENCLAW_LOCAL_SYNTHETIC_TURN_PASS; TOOLS_NOT_CERTIFIED; READY_FOR_CASES_FALSE'
-          SH
           # Model file is writable by its owner only, readable by the dedicated model group.
           cd /
           sudo chgrp -- "$FABLE_MODEL_GID" "$root/model.gguf"
@@ -636,19 +882,19 @@ jobs:
               peak="/sys/fs/cgroup$cg/memory.peak"
               test -r "$peak"
               step=launch_llama
-              args=(-m "$root/model.gguf" --host 127.0.0.1 --port 18080 --alias fable-llama -c 4096 -t 2 -ngl 0 --batch-size 32 --ubatch-size 16 --parallel 1 --metrics)
+              args=(-m "$root/model.gguf" --host 127.0.0.1 --port 18080 --alias fable-llama -c 4096 -t 2 -ngl 0 --batch-size 128 --ubatch-size 64 --threads-batch 2 --cache-ram 0 --parallel 1 --metrics)
               for flag in --no-warmup --no-webui; do
                 if grep -q -- "$flag" "$root/llama-help.log"; then args+=("$flag"); fi
               done
               setpriv --reuid="$model_uid" --regid="$model_gid" --clear-groups --no-new-privs \
                 -- env -i PATH=/usr/bin:/bin LD_LIBRARY_PATH="$(dirname "$server")" \
-                bash -c "$9" _ "$root/server.log" timeout --kill-after=10s 530 "$server" "${args[@]}" &
+                bash -c "$9" _ "$root/server.log" timeout --kill-after=8s 420 "$server" "${args[@]}" &
               pid=$!
               cleanup() { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
               trap cleanup EXIT
               step=wait_for_llama
               ready=false
-              for i in $(seq 1 90); do
+              for i in $(seq 1 45); do
                 if ! kill -0 "$pid" 2>/dev/null; then
                   rc=0; wait "$pid" || rc=$?
                   printf "LLAMA_EARLY_EXIT=%s\n" "$rc" >&2
@@ -665,11 +911,14 @@ jobs:
                 OPENCLAW_STATE_DIR="$root/state" OPENCLAW_CONFIG_PATH="$root/state/openclaw.json" \
                 DOCKER_HOST=unix:///var/run/docker.sock CI=true \
                 FABLE_IMAGE="${10}" FABLE_DOCKER_DAEMON_ID="${11}" FABLE_DOCKER_IMAGE_ID="${12}" \
-                timeout --kill-after=15s 540 bash "$root/session.sh" || rc=$?
+                timeout --kill-after=10s 315 bash "$root/session.sh" real || rc=$?
               step=record_scope_memory
               read -r peak_bytes < "$peak"
               [[ "$peak_bytes" =~ ^[1-9][0-9]*$ ]]
               printf "CONCURRENT_OPENCLAW_LLAMA_SCOPE_PEAK_BYTES=%s\n" "$peak_bytes"
+              awk '"'"'/^MemAvailable:/{print "HOST_MEM_AVAILABLE_AFTER_KIB=" $2}'"'"' /proc/meminfo
+              cat "/sys/fs/cgroup$cg/memory.events"
+              awk '"'"'$1=="oom" || $1=="oom_kill" {if ($2 != 0) exit 1}'"'"' "/sys/fs/cgroup$cg/memory.events"
               printf "OPENCLAW_TURN_EXIT_CODE=%s\n" "$rc"
               exit "$rc"
             ' _ "$(id -u)" "$(id -g)" "$nodepath" "$root" "$server" "$FABLE_MODEL_UID" "$FABLE_MODEL_GID" "$FABLE_DOCKER_GID" \
