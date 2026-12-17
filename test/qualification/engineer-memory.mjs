@@ -1,0 +1,40 @@
+
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {createHash} from 'node:crypto';
+import {getPlatformProxy} from 'wrangler';
+import {save,load} from '../../.test-build/memory-v2/service.js';
+const raw=Buffer.from(process.env.QUAL_PAYLOAD??'','base64');
+assert.ok(raw.length>0 && raw.length<=1200);
+const digest=createHash('sha256').update(raw).digest('hex');
+assert.equal(digest,process.env.QUAL_DIGEST);
+const report=JSON.parse(raw.toString('utf8'));
+assert.equal(typeof report.explanation,'string');
+const value='synthetic:engineer-report-sha256 '+digest;
+const principal={sub:'TEST-ENGINEER-QUAL-PR39'};
+const other={sub:'TEST-ENGINEER-QUAL-OTHER'};
+const caseId='TEST-ENGINEER-QUAL-CASE', stateId='TEST-ENGINEER-QUAL-STATE';
+const data={case_id:caseId,state_id:stateId,operation_id:'TEST-OP-ENGINEER-QUAL-01',expected_revision:0,value};
+const dir=await mkdtemp(join(tmpdir(),'engineer-qual-d1-'));
+const open=()=>getPlatformProxy({configPath:'tests/fixtures/wrangler.memory-v2.toml',persist:{path:dir},remoteBindings:false});
+const env=p=>({DB:p.env.DB,RECEIPT_SECRET:'LOCAL_TEST_NOT_PRODUCTION_ENGINEER_0123456789',MEMORY_V2_TEST_ONLY:'true'});
+let a,b;
+try {
+  a=await open();
+  const sql=(await readFile('src/memory-v2/schema.sql','utf8')).split('\n').filter(x=>!x.trimStart().startsWith('--')).join('\n');
+  for(const statement of sql.split(/;\s*\n/).map(x=>x.trim()).filter(Boolean)) await a.env.DB.prepare(statement.replace(/;$/,'')).run();
+  await a.env.DB.prepare("INSERT INTO cases(case_id,status) VALUES(?,'synthetic')").bind(caseId).run();
+  await a.env.DB.prepare("INSERT INTO grants(case_id,principal_sub) VALUES(?,?)").bind(caseId,principal.sub).run();
+  const first=await save(env(a),principal,data);
+  await a.dispose();a=null;
+  b=await open();
+  const recovered=await load(env(b),principal,caseId,stateId);
+  assert.equal(recovered.value,value);
+  assert.equal(recovered.receipt.revision,1);
+  assert.deepEqual(recovered.receipt,first.receipt);
+  await assert.rejects(load(env(b),other,caseId,stateId),/ACCESS_DENIED/);
+  assert.equal((await save(env(b),principal,data)).replayed,true);
+  console.log('CANONICAL_MEMORY_OUTPUT_DIGEST_RECOVERED_LOCAL_D1_SHA256='+digest);
+} finally {if(a)await a.dispose();if(b)await b.dispose();await rm(dir,{recursive:true,force:true});}
