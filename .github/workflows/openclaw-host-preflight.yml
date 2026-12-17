@@ -1,6 +1,11 @@
 name: FABLE OpenClaw - anfitrion experimental
 on:
   workflow_dispatch:
+    inputs:
+      inference_test:
+        description: 'Run isolated GGUF download and CPU inference smoke test'
+        type: boolean
+        default: false
 permissions: {}
 concurrency:
   group: fable-openclaw-host
@@ -11,7 +16,7 @@ jobs:
     # Set only after verifying account-level hard spending stop and included quota.
     if: vars.FABLE_ACTIONS_ZERO_COST_APPROVED == 'true' && vars.FABLE_ACTIONS_BUDGET_ATTESTED_UTC != '' && vars.FABLE_DRIVE_WIF_PROVIDER != '' && vars.FABLE_DRIVE_SERVICE_ACCOUNT != '' && github.ref == 'refs/heads/feature/fable-agents-pr39'
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 15
     permissions:
       id-token: write
     steps:
@@ -37,11 +42,12 @@ jobs:
       - name: Authenticate via OIDC and verify private model metadata
         env:
           WIF_PROVIDER: ${{ vars.FABLE_DRIVE_WIF_PROVIDER }}
+          INFERENCE_TEST: ${{ inputs.inference_test }}
           SERVICE_ACCOUNT: ${{ vars.FABLE_DRIVE_SERVICE_ACCOUNT }}
         shell: bash
         run: |
           python3 - <<'PY'
-          import os, json, urllib.request as u, urllib.parse as p, re
+          import os, json, urllib.request as u, urllib.parse as p, re, shutil, hashlib, pathlib
           provider=os.environ['WIF_PROVIDER']
           account=os.environ['SERVICE_ACCOUNT']
           if not re.fullmatch(r'projects/[0-9]+/locations/global/workloadIdentityPools/[a-z0-9-]+/providers/[a-z0-9-]+',provider):
@@ -81,5 +87,63 @@ jobs:
               raise SystemExit('MODEL_METADATA_MISMATCH')
           if meta.get('sha256Checksum')!='7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c':
               raise SystemExit('MODEL_CHECKSUM_METADATA_MISMATCH')
-          print('OIDC_DRIVE_METADATA_PASS; MODEL_PROVIDER_NOT_ACTIVATED; READY_FOR_CASES_FALSE')
+          print('OIDC_DRIVE_METADATA_PASS; READY_FOR_CASES_FALSE')
+          if os.environ['INFERENCE_TEST'] != 'true':
+              print('MODEL_PROVIDER_NOT_ACTIVATED; METADATA_ONLY')
+              raise SystemExit(0)
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'fable-llama-pilot'
+          root.mkdir(mode=0o700,exist_ok=False)
+          mem=int(next(x.split()[1] for x in open('/proc/meminfo') if x.startswith('MemAvailable:')))*1024
+          if mem < 6.5*1024**3 or shutil.disk_usage(root).free < 9*1024**3:
+              raise SystemExit('PILOT_RESOURCE_GATE_NOT_MET')
+          path=root/'model.gguf'
+          digest=hashlib.sha256()
+          size=0
+          req=u.Request('https://www.googleapis.com/drive/v3/files/1M1Ne6qwd2kwH_VcA-CoH9HYfua8hS31w?alt=media',headers={'Authorization':'Bearer '+token})
+          try:
+              with u.urlopen(req,timeout=60) as response, path.open('xb') as out:
+                  while chunk:=response.read(4*1024**2):
+                      size+=len(chunk)
+                      if size>4920739232: raise ValueError('oversize')
+                      digest.update(chunk)
+                      out.write(chunk)
+              if size!=4920739232 or digest.hexdigest()!='7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c':
+                  raise ValueError('integrity')
+          except Exception:
+              path.unlink(missing_ok=True)
+              raise SystemExit('MODEL_DOWNLOAD_OR_INTEGRITY_FAILED')
+          print('MODEL_BYTES_SHA256_PASS')
           PY
+      - name: Isolated CPU inference pilot
+        if: inputs.inference_test
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/fable-llama-pilot"
+          # Resolve one explicit release; require GitHub-published SHA-256 asset digest.
+          tag=b11600
+          asset="llama-${tag}-bin-ubuntu-x64.tar.gz"
+          curl -fsSL --max-time 30 "https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$tag" > "$root/release.json"
+          url=$(jq -er --arg asset "$asset" '.assets[] | select(.name==$asset) | .browser_download_url' "$root/release.json")
+          digest=$(jq -er --arg asset "$asset" '.assets[] | select(.name==$asset) | .digest' "$root/release.json")
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$url" == "https://github.com/ggml-org/llama.cpp/releases/download/$tag/$asset" ]]
+          curl -fsSL --max-time 120 "$url" -o "$root/runtime.tgz"
+          printf '%s  %s\n' "${digest#sha256:}" "$root/runtime.tgz" | sha256sum -c -
+          mkdir "$root/runtime"
+          tar --no-same-owner --no-same-permissions -xzf "$root/runtime.tgz" -C "$root/runtime"
+          bin=$(find "$root/runtime" -type f -name llama-cli -print -quit)
+          test -n "$bin"
+          export LD_LIBRARY_PATH="$(dirname "$bin")"
+          # Only synthetic text, no repository checkout or agent tools.
+          # Run in a separate network namespace with no inherited environment secrets.
+          sudo unshare --net -- env -i PATH=/usr/bin:/bin LD_LIBRARY_PATH="$LD_LIBRARY_PATH" \
+            timeout 180 "$bin" -m "$root/model.gguf" -c 1024 -t 2 -ngl 0 -n 16 \
+            --no-conversation -p 'Complete this sequence of integers: 1, 2, 3,' > "$root/inference.log" 2>&1
+          test -s "$root/inference.log"
+          grep -E 'eval time|eval rate|tokens per second' "$root/inference.log" | tail -5
+          echo 'LLAMA_PROCESS_COMPLETED; SYNTHETIC_OUTPUT_REVIEW_REQUIRED; OPENCLAW_NOT_ACTIVATED'
+      - name: Remove ephemeral model and runtime
+        if: always() && inputs.inference_test
+        shell: bash
+        run: rm -rf -- "$RUNNER_TEMP/fable-llama-pilot"
