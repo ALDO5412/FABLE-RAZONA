@@ -124,7 +124,13 @@ jobs:
             const status=fs.readFileSync("/proc/self/status","utf8");
             assert.match(status,/^CapEff:\s+0+$/m);
             assert.match(status,/^NoNewPrivs:\s+1$/m);
-            console.log("DOCKER_WORKLOAD_SOCKET_ABSENT_AND_NONPRIVILEGED");
+            const limit=(name)=>fs.readFileSync("/sys/fs/cgroup/"+name,"utf8").trim();
+            assert.equal(limit("memory.max"), "268435456");
+            assert.equal(limit("memory.swap.max"), "0");
+            assert.equal(limit("pids.max"), "64");
+            const [quota,period]=limit("cpu.max").split(/\s+/).map(Number);
+            assert.ok(period>0 && quota*2===period);
+            console.log("DOCKER_WORKLOAD_SOCKET_ABSENT_AND_LIMITS_ENFORCED");
             '
           printf 'FABLE_DOCKER_GID=%s\n' "$docker_gid" >> "$GITHUB_ENV"
           echo 'DOCKER_CUSTODY_SMOKE_PASS; OPENCLAW_TURN_NOT_TESTED; READY_FOR_CASES_FALSE'
