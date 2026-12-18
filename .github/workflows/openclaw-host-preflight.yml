@@ -1,44 +1,158 @@
-name: FABLE OpenClaw - anfitrion experimental
+name: FABLE OpenClaw - arranque controlado
 on:
+  schedule:
+    - cron: '17 13 * * *'
   workflow_dispatch:
     inputs:
       quota_verified:
-        description: "Confirmar cuota incluida y bloqueo de gasto adicional"
+        description: 'Confirm included quota and hard spending stop for a manual main dispatch'
         type: boolean
-        required: true
         default: false
-permissions:
-  contents: read
+      inference_test:
+        description: 'Run standalone CPU inference only when integration is disabled'
+        type: boolean
+        default: false
+      openclaw_test:
+        description: 'Run local OpenClaw integration (synthetic, tools disabled)'
+        type: boolean
+        default: true
+      custody_only:
+        description: 'Check Docker custody only; no Drive, Llama or OpenClaw model turn'
+        type: boolean
+        default: true
+      bootstrap_only:
+        description: 'Run custody and prompt regression without Drive or GGUF (disable custody_only)'
+        type: boolean
+        default: false
+      joint_pass_run_id:
+        description: 'Pilot probe ID; qualification:50159064656 for qualification; audit:50159064656 for bounded source audit'
+        type: string
+        required: false
+      audit_path:
+        description: 'Reviewed source path (src/, test/, scripts/, .github/workflows/, or package.json); audit mode only'
+        type: string
+        required: false
+        default: 'package.json'
+      audit_start_line:
+        description: 'First line of reviewed source excerpt; audit mode only'
+        type: number
+        default: 1
+      audit_target:
+        description: 'Immutable source target for audit mode'
+        type: choice
+        default: agent
+        options:
+          - agent
+          - quiebra-specialization
+          - quiebra-fix
+          - quiebra-d06
+          - quiebra-acceptance
+          - quiebra-all
+      custom_instruction:
+        description: 'Reviewed technical instruction; no confidential data; repair mode only'
+        type: string
+        required: false
+      audit_reviewed:
+        description: 'Confirm selected excerpt contains no secrets, personal or real case data'
+        type: boolean
+        default: false
+
+permissions: {}
 concurrency:
-  group: fable-openclaw-host
+  group: fable-open-main-dispatcher
   cancel-in-progress: false
 jobs:
-  preflight:
-    if: inputs.quota_verified == true
+  dispatch:
+    if: >-
+      github.repository == 'ALDO5412/FABLE-RAZONA' &&
+      github.ref == 'refs/heads/main' &&
+      vars.FABLE_ACTIONS_ZERO_COST_APPROVED == 'true' &&
+      vars.FABLE_ACTIONS_BUDGET_ATTESTED_UTC != '' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.quota_verified == true) ||
+      (github.event_name == 'schedule' &&
+      vars.FABLE_OPEN_RECURRENT_ENABLED == 'true' &&
+      vars.FABLE_OPEN_RECURRENT_REVIEWED == 'true' &&
+      vars.FABLE_OPEN_RECURRENT_INSTRUCTION != '' &&
+      vars.FABLE_OPEN_RECURRENT_APPROVED_BLOB != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 3
+    permissions:
+      actions: write
+      contents: read
     steps:
-      - name: Comprobar recursos y acceso privado sin descargar modelo
+      - name: Dispatch reviewed task to existing isolated agent workflow
         env:
-          DRIVE_ACCESS_TOKEN: ${{ secrets.FABLE_LLAMA_DRIVE_READ_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          BUDGET_ATTESTED_UTC: ${{ vars.FABLE_ACTIONS_BUDGET_ATTESTED_UTC }}
+          RECURRENT_INSTRUCTION: ${{ vars.FABLE_OPEN_RECURRENT_INSTRUCTION }}
+          RECURRENT_APPROVED_BLOB: ${{ vars.FABLE_OPEN_RECURRENT_APPROVED_BLOB }}
         shell: bash
         run: |
           python3 - <<'PY'
-          import os, shutil, json, urllib.request
-          mem = int(next(x.split()[1] for x in open('/proc/meminfo') if x.startswith('MemAvailable:'))) * 1024
-          disk = shutil.disk_usage('/tmp').free
-          print(json.dumps({'ram_available_bytes':mem,'disk_free_bytes':disk,'cpu':os.cpu_count(),'ready_for_cases':False}))
-          if mem < 10*1024**3 or disk < 15*1024**3:
-              raise SystemExit('INSUFFICIENT_HOST_RESOURCES')
-          token=os.environ.get('DRIVE_ACCESS_TOKEN','')
-          if not token: raise SystemExit('DRIVE_READ_TOKEN_MISSING')
-          url='https://www.googleapis.com/drive/v3/files/1M1Ne6qwd2kwH_VcA-CoH9HYfua8hS31w?fields=id,name,size'
-          req=urllib.request.Request(url,headers={'Authorization':'Bearer '+token})
-          try:
-              with urllib.request.urlopen(req,timeout=20) as r:
-                  meta=json.load(r)
-          except Exception:
-              raise SystemExit('DRIVE_PRIVATE_ACCESS_FAILED')
-          if meta.get('size')!='4920739232': raise SystemExit('MODEL_SIZE_MISMATCH')
-          print('HOST_PREFLIGHT_PASS; MODEL_PROVIDER_NOT_ACTIVATED')
+          import datetime as d
+          import json, os, re, urllib.parse, urllib.request
+          workflow = "openclaw-host-preflight.yml"
+          branch = "feature/fable-agents-pr39"
+          path = ".github/workflows/" + workflow
+          base = "https://api.github.com/repos/ALDO5412/FABLE-RAZONA"
+          def require(condition, code):
+              if not condition:
+                  raise SystemExit(code)
+          def api(endpoint, payload=None):
+              data = None if payload is None else json.dumps(payload).encode()
+              req = urllib.request.Request(base + endpoint, data=data, headers={
+                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                  "Accept": "application/vnd.github+json",
+                  "Content-Type": "application/json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+              })
+              with urllib.request.urlopen(req, timeout=15) as response:
+                  raw = response.read()
+                  return response.status, json.loads(raw) if raw else {}
+          def fresh():
+              try:
+                  stamp = d.datetime.fromisoformat(os.environ["BUDGET_ATTESTED_UTC"].replace("Z", "+00:00"))
+                  age = (d.datetime.now(d.timezone.utc) - stamp).total_seconds()
+                  return 0 <= age <= 86400
+              except (ValueError, TypeError, KeyError):
+                  return False
+          require(fresh(), "BUDGET_ATTESTATION_INVALID_OR_EXPIRED")
+          require(os.environ["GITHUB_REF"] == "refs/heads/main", "MAIN_ONLY")
+          event = os.environ["GITHUB_EVENT_NAME"]
+          require(event in ("schedule", "workflow_dispatch"), "EVENT_NOT_ALLOWED")
+          if event == "schedule":
+              approved = os.environ["RECURRENT_APPROVED_BLOB"]
+              require(re.fullmatch(r"[0-9a-f]{40}", approved), "RECURRENT_BLOB_INVALID")
+              _, meta = api("/contents/" + path + "?ref=" + urllib.parse.quote(branch, safe=""))
+              require(meta.get("sha") == approved, "RECURRENT_WORKFLOW_REVISION_NOT_APPROVED")
+              instruction = os.environ["RECURRENT_INSTRUCTION"]
+              require(0 < len(instruction.encode()) <= 2000 and "\n" not in instruction and "\r" not in instruction,
+                      "RECURRENT_INSTRUCTION_INVALID")
+              args = {"inference_test": "false", "openclaw_test": "true", "custody_only": "false",
+                      "bootstrap_only": "false", "joint_pass_run_id": "audit:50159064656",
+                      "audit_target": "agent", "audit_path": path, "audit_start_line": "5",
+                      "audit_reviewed": "true", "custom_instruction": instruction}
+          else:
+              with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+                  raw = json.load(f).get("inputs", {})
+              require(str(raw.get("quota_verified", "")).lower() == "true", "MANUAL_QUOTA_NOT_CONFIRMED")
+              allow = {"inference_test", "openclaw_test", "custody_only", "bootstrap_only",
+                       "joint_pass_run_id", "audit_target", "audit_path", "audit_start_line",
+                       "audit_reviewed", "custom_instruction"}
+              require(set(raw) <= allow | {"quota_verified"}, "UNEXPECTED_INPUT")
+              args = {key: value for key, value in raw.items() if key in allow}
+          # Never overlap with a pending or active agent workflow.
+          for status in ("queued", "in_progress", "waiting", "requested", "pending"):
+              query = urllib.parse.urlencode({"branch": branch, "status": status, "per_page": 1})
+              _, result = api("/actions/workflows/" + workflow + "/runs?" + query)
+              if result.get("total_count", 0):
+                  print("FABLE_OPEN_DISPATCH_SKIPPED_ACTIVE_RUN")
+                  raise SystemExit(0)
+          require(fresh(), "BUDGET_ATTESTATION_EXPIRED_BEFORE_DISPATCH")
+          status, result = api("/actions/workflows/" + workflow + "/dispatches",
+                               {"ref": branch, "inputs": args})
+          require(status in (200, 204), "FABLE_OPEN_DISPATCH_NOT_ACCEPTED")
+          print(json.dumps({"status": "FABLE_OPEN_DISPATCH_ACCEPTED", "target": branch,
+                            "event": event, "run_id": result.get("workflow_run_id"),
+                            "ready_for_cases": False, "architecture": "MEMORY_V2_PR39"}))
           PY
