@@ -15,7 +15,7 @@ SOURCE = b"synthetic-source\n"
 
 @unittest.skipUnless(shutil.which("jq") and shutil.which("bash"), "jq and bash required")
 class GateTests(unittest.TestCase):
-    def run_gate(self, receipts, target="quiebra-acceptance"):
+    def run_gate(self, receipts, target="quiebra-acceptance", symlink=False):
         workflow = WORKFLOW.read_text()
         start = workflow.index('          elif [[ "$mode" == audit && -f "$ROOT/quiebra-repair" ]]; then\n')
         end = workflow.index('          elif [[ "$mode" == audit ]]; then\n', start)
@@ -24,7 +24,10 @@ class GateTests(unittest.TestCase):
             root = Path(td)
             candidate = root / "repair-checkout" / PATH
             candidate.parent.mkdir(parents=True)
-            candidate.write_bytes(SOURCE)
+            if symlink:
+                other=root/"outside.py";other.write_bytes(SOURCE);candidate.symlink_to(other)
+            else:
+                candidate.write_bytes(SOURCE)
             (root / "quiebra-repair").touch()
             (root / "audit-meta.json").write_text(json.dumps(dict(commit=BASE,path=PATH,blob=BLOB,start=2,end=8,target=target)))
             for i, (rc, value) in enumerate(receipts, 1):
@@ -87,12 +90,42 @@ run_turn() { attempt=$((attempt+1)); }
         self.assertNotIn("REJECTED_CODE=",p.stderr)
 
     def test_malformed_reason(self):
-        for value in ("SCHE\nMA\n","SCHEMA\n\n","SCHEMA","SECRET_PRIVATE_VALUE\n","SCHEMA"+"A"*130):
+        for value in ("SCHE\nMA\n","SCHEMA\r\n","SCHEMA\n\n","SCHEMA","SECRET_PRIVATE_VALUE\n","SCHEMA"+"A"*130):
             with self.subTest(value=value):
                 p=self.run_gate([(42,value)])
                 self.assertNotEqual(p.returncode,0)
                 self.assertIn("UNCLASSIFIED_REASON",p.stderr)
                 self.assertNotIn("REJECTED_CODE=",p.stderr)
+
+    def test_missing_digest(self):
+        r=self.receipt()
+        del r["source_sha256"]
+        p=self.run_gate([(0,r)])
+        self.assertNotEqual(p.returncode,0)
+        self.assertIn("RECEIPT_INVALID",p.stderr)
+
+    def test_symlink_candidate(self):
+        p=self.run_gate([(0,self.receipt())],symlink=True)
+        self.assertNotEqual(p.returncode,0)
+        self.assertIn("CANDIDATE_MISSING",p.stderr)
+
+    def test_logic_replacement_bounds(self):
+        for replacement in ("é"*501,"a\n"*8+"a","a"*1001):
+            with self.subTest(replacement_length=len(replacement)):
+                p=self.run_gate([(0,self.receipt(replacement=replacement))])
+                self.assertNotEqual(p.returncode,0)
+                self.assertIn("RECEIPT_INVALID",p.stderr)
+
+    def test_catalog_replacement_bounds(self):
+        for replacement in ("é"*301,"one\ntwo"):
+            p=self.run_gate([(0,self.receipt(mode="catalog",function=None,replacement=replacement))],target="quiebra-d06")
+            self.assertNotEqual(p.returncode,0)
+            self.assertIn("RECEIPT_INVALID",p.stderr)
+
+    def test_receipt_with_trailing_text(self):
+        p=self.run_gate([(0,json.dumps(self.receipt())+"\nnot json")])
+        self.assertNotEqual(p.returncode,0)
+        self.assertIn("RECEIPT_INVALID",p.stderr)
 
     def test_multiple_documents_rejected(self):
         raw=json.dumps(self.receipt())+"\n"+json.dumps(self.receipt())

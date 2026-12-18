@@ -122,7 +122,7 @@ jobs:
           if [[ "$FABLE_QUALIFY" == true || "$FABLE_AUDIT" == true ]]; then test "$FLAGS_OK" = true; fi
           if [[ -n "$CUSTOM_INSTRUCTION" ]]; then
             [[ "$FABLE_AUDIT" == true && "$FLAGS_OK" == true && "$AUDIT_REVIEWED" == true ]]
-            [[ "$FABLE_REPAIR" == true || "$AUDIT_TARGET" == agent ]] # agent target produces review-only data; stage enforces reviewed path
+            [[ "$FABLE_REPAIR" == true || "$AUDIT_TARGET" == agent ]] # agent target produces review-only data; stage enforces path allowlist, never publication
           fi
       - name: Require a successful joint probe for this exact revision
         if: '!inputs.custody_only && !inputs.bootstrap_only && inputs.openclaw_test'
@@ -707,11 +707,13 @@ jobs:
                     .start==$meta[0].start and .end==$meta[0].end and
                     ([.start,.end,.line,.last_line]|all(type=="number" and floor==.)) and
                     .start>=1 and .start<=.line and .line<=.last_line and .last_line<=.end and (.end-.start)<12 and
-                    (.replacement|type=="string" and length>0) and
+                    (.replacement|type=="string" and utf8bytelength>0) and
                     (if $meta[0].target=="quiebra-acceptance" then
-                       .mode=="logic" and (.function|IN("evaluate_finances","spec","module_checklist"))
+                       .mode=="logic" and (.function|IN("evaluate_finances","spec","module_checklist")) and
+                       (.last_line-.line)<=5 and (.replacement|utf8bytelength<=1000 and (split("\n")|length)<=8)
                      elif $meta[0].target=="quiebra-d06" then
-                       .mode=="catalog" and .function==null and .line==.last_line
+                       .mode=="catalog" and .function==null and .line==.last_line and
+                       (.replacement|utf8bytelength<=600 and (contains("\n")|not))
                      else false end)
                   )' "$ROOT/repair-result.json" >/dev/null 2>&1; then
                   printf 'QUIEBRA_REPAIR_ROUND=%s RC=0 RECEIPT_VALID\n' "$round" >&2
