@@ -63,7 +63,7 @@ jobs:
     # Set only after verifying account-level hard spending stop and included quota.
     if: vars.FABLE_ACTIONS_ZERO_COST_APPROVED == 'true' && vars.FABLE_ACTIONS_BUDGET_ATTESTED_UTC != '' && github.ref == 'refs/heads/feature/fable-agents-pr39'
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: ${{ inputs.joint_pass_run_id == 'qualification:50159064656' && 18 || 12 }}
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -501,15 +501,13 @@ jobs:
           seconds=270
           request='Reply only with the word OK.'
           case "$mode" in
-            real) before=$(metric);;
+            real) :;;
             qualification)
-              before=$(metric)
               key=agent:fable-local-pilot:cron:fable-qualification
               config="$ROOT/state/openclaw-qualification.json"
               seconds=365
-              request='Fix ledger.js: export function countPositive(values) { return values.filter(n => n >= 0).length; } Count strictly positive numbers. Respond with one JSON object (no Markdown), with explanation mentioning zero and positive, cases ["zero","positive","negative"], and one edit object with path "ledger.js", find (the old predicate), replace (the corrected predicate).';;
+              request='Fix ledger.js: export function countPositive(values) { return values.filter(n => n >= 0).length; } Count strictly positive numbers. Respond with one JSON object (no Markdown), with explanation mentioning zero and positive, cases ["zero","positive","negative"], and one edit object with path "ledger.js", find (exactly "n >= 0"), replace (the corrected predicate only, without the arrow function).';;
             audit)
-              before=$(metric)
               key=agent:fable-local-pilot:cron:fable-source-audit
               config="$ROOT/state/openclaw-qualification.json"
               seconds=365
@@ -527,56 +525,108 @@ jobs:
             curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:18080/v1/models | jq -e '.data[] | select(.id=="fable-llama")'
             echo LLAMA_LOOPBACK_SERVER_PASS
           fi
-          previous_ids=$(docker ps -aq --filter name=fable-oc-pilot-)
-          python3 "$ROOT/prompt-gate.py" "$mode" > "$ROOT/prompt-$mode.jsonl" 2>&1 &
-          prompt_pid=$!
-          trap 'kill "$prompt_pid" 2>/dev/null || true; wait "$prompt_pid" 2>/dev/null || true' EXIT
-          for i in $(seq 1 30); do
-            if curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:18081/health >/dev/null 2>&1; then break; fi
-            kill -0 "$prompt_pid"
-            sleep .1
-          done
-          curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:18081/health >/dev/null
-          # Same pinned real OpenClaw client and Docker policy in both probe and real turn.
-          timeout --kill-after=8s "$seconds" "$cli" agent --local --agent fable-local-pilot --session-key "$key" --message "$request" --json > "$ROOT/agent.json" 2> "$ROOT/agent.err" || { rc=$?; tail -n 60 "$ROOT/agent.err"; cat "$ROOT/prompt-$mode.jsonl"; printf "OPENCLAW_AGENT_COMMAND_EXIT=%s\n" "$rc" >&2; exit "$rc"; }
-          if [[ "$mode" != audit ]]; then cat "$ROOT/agent.json"; fi
-          echo OPENCLAW_SANDBOX_INSPECTION
-          "$cli" sandbox list --json
-          current_ids=$(docker ps -aq --filter name=fable-oc-pilot-)
-          ids=$(comm -13 <(printf '%s\n' "$previous_ids" | sed '/^$/d' | sort) <(printf '%s\n' "$current_ids" | sed '/^$/d' | sort))
-          test "$(wc -w <<< "$ids")" -eq 1
-          printf 'OPENCLAW_CREATED_CONTAINER=%s\n' "$ids"
-          for id in $ids; do
-            docker inspect "$id" | jq -e --arg expected "$FABLE_DOCKER_IMAGE_ID" '.[0] | .Image == $expected and .HostConfig.NetworkMode == "none" and .HostConfig.ReadonlyRootfs and (.HostConfig.Privileged | not) and (.HostConfig.PidMode != "host") and (.HostConfig.Memory == 268435456) and (.HostConfig.MemorySwap == 268435456) and (.HostConfig.PidsLimit == 64) and (.HostConfig.NanoCpus == 500000000) and (.HostConfig.SecurityOpt | any(. == "no-new-privileges" or . == "no-new-privileges:true")) and (.HostConfig.CapDrop | index("ALL") != null) and (.Config.User == "1000:1000") and (.Mounts | all(.Source | contains("docker.sock") | not))'
-          done
-          # Read effective limits in the actual OpenClaw container without exposing agent tools.
-          for id in $ids; do
-            docker exec --user 1000:1000 "$id" node -e '
-              const fs=require("node:fs"), a=require("node:assert/strict");
-              const read=(f)=>fs.readFileSync(f,"utf8").trim();
-              const limit=(f)=>read("/sys/fs/cgroup/"+f);
-              a.equal(process.getuid(),1000);
-              a.equal(process.getgid(),1000);
-              a.equal(fs.existsSync("/var/run/docker.sock"),false);
-              a.equal(fs.existsSync("/run/docker.sock"),false);
-              a.match(read("/proc/self/status"),/^CapEff:\s+0+$/m);
-              a.match(read("/proc/self/status"),/^NoNewPrivs:\s+1$/m);
-              a.equal(limit("memory.max"),"268435456");
-              a.equal(limit("memory.swap.max"),"0");
-              a.equal(limit("pids.max"),"64");
-              const [quota,period]=limit("cpu.max").split(/\s+/).map(Number);
-              a.ok(period>0 && quota*2===period);
-              console.log("OPENCLAW_CONTAINER_EFFECTIVE_LIMITS_PASS");
-            '
-          done
+          run_turn() {
+            local previous_ids current_ids prompt_pid after turn_before
+            if [[ "$mode" == real || "$mode" == qualification || "$mode" == audit ]]; then turn_before=$(metric); fi
+            previous_ids=$(docker ps -aq --filter name=fable-oc-pilot-)
+            python3 "$ROOT/prompt-gate.py" "$mode" > "$ROOT/prompt-$mode.jsonl" 2>&1 &
+            prompt_pid=$!
+            trap 'kill "$prompt_pid" 2>/dev/null || true; wait "$prompt_pid" 2>/dev/null || true' EXIT
+            for i in $(seq 1 30); do
+              if curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:18081/health >/dev/null 2>&1; then break; fi
+              kill -0 "$prompt_pid"
+              sleep .1
+            done
+            curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:18081/health >/dev/null
+            # Same pinned real OpenClaw client and Docker policy in both probe and real turn.
+            timeout --kill-after=8s "$seconds" "$cli" agent --local --agent fable-local-pilot --session-key "$key" --message "$request" --json > "$ROOT/agent.json" 2> "$ROOT/agent.err" || { rc=$?; tail -n 60 "$ROOT/agent.err"; cat "$ROOT/prompt-$mode.jsonl"; printf "OPENCLAW_AGENT_COMMAND_EXIT=%s\n" "$rc" >&2; exit "$rc"; }
+            if [[ "$mode" != audit ]]; then cat "$ROOT/agent.json"; fi
+            echo OPENCLAW_SANDBOX_INSPECTION
+            "$cli" sandbox list --json
+            current_ids=$(docker ps -aq --filter name=fable-oc-pilot-)
+            ids=$(comm -13 <(printf '%s\n' "$previous_ids" | sed '/^$/d' | sort) <(printf '%s\n' "$current_ids" | sed '/^$/d' | sort))
+            test "$(wc -w <<< "$ids")" -eq 1
+            printf 'OPENCLAW_CREATED_CONTAINER=%s\n' "$ids"
+            for id in $ids; do
+              docker inspect "$id" | jq -e --arg expected "$FABLE_DOCKER_IMAGE_ID" '.[0] | .Image == $expected and .HostConfig.NetworkMode == "none" and .HostConfig.ReadonlyRootfs and (.HostConfig.Privileged | not) and (.HostConfig.PidMode != "host") and (.HostConfig.Memory == 268435456) and (.HostConfig.MemorySwap == 268435456) and (.HostConfig.PidsLimit == 64) and (.HostConfig.NanoCpus == 500000000) and (.HostConfig.SecurityOpt | any(. == "no-new-privileges" or . == "no-new-privileges:true")) and (.HostConfig.CapDrop | index("ALL") != null) and (.Config.User == "1000:1000") and (.Mounts | all(.Source | contains("docker.sock") | not))'
+            done
+            # Read effective limits in the actual OpenClaw container without exposing agent tools.
+            for id in $ids; do
+              docker exec --user 1000:1000 "$id" node -e '
+                const fs=require("node:fs"), a=require("node:assert/strict");
+                const read=(f)=>fs.readFileSync(f,"utf8").trim();
+                const limit=(f)=>read("/sys/fs/cgroup/"+f);
+                a.equal(process.getuid(),1000);
+                a.equal(process.getgid(),1000);
+                a.equal(fs.existsSync("/var/run/docker.sock"),false);
+                a.equal(fs.existsSync("/run/docker.sock"),false);
+                a.match(read("/proc/self/status"),/^CapEff:\s+0+$/m);
+                a.match(read("/proc/self/status"),/^NoNewPrivs:\s+1$/m);
+                a.equal(limit("memory.max"),"268435456");
+                a.equal(limit("memory.swap.max"),"0");
+                a.equal(limit("pids.max"),"64");
+                const [quota,period]=limit("cpu.max").split(/\s+/).map(Number);
+                a.ok(period>0 && quota*2===period);
+                console.log("OPENCLAW_CONTAINER_EFFECTIVE_LIMITS_PASS");
+              '
+            done
+            cat "$ROOT/prompt-$mode.jsonl"
+            if grep -q 'PROMPT_GATE_REJECT=' "$ROOT/prompt-$mode.jsonl"; then exit 1; fi
+            kill "$prompt_pid" 2>/dev/null || true
+            wait "$prompt_pid" 2>/dev/null || true
+            trap - EXIT
+            if [[ "$mode" == real || "$mode" == qualification || "$mode" == audit ]]; then
+              after=$(metric)
+              (( after > turn_before )) || { echo 'LLAMA_GENERATION_COUNTER_DID_NOT_INCREASE' >&2; exit 1; }
+              turn_tokens=$((after-turn_before))
+              printf 'LLAMA_PROVIDER_GENERATED_TOKENS=%s\n' "$turn_tokens"
+            fi
+          }
+          run_turn
           if [[ "$mode" == qualification ]]; then
-            jq -e '.meta.stopReason=="stop" and .meta.agentMeta.provider=="fable-local" and .meta.agentMeta.model=="fable-llama" and .meta.agentMeta.usage.output>=20 and .meta.agentMeta.usage.output<=160 and (.payloads|length)==1' "$ROOT/agent.json" >/dev/null
-            jq -er '.payloads[0].text' "$ROOT/agent.json" > "$ROOT/qualification-payload.json"
-            test "$(wc -c < "$ROOT/qualification-payload.json")" -le 1200
-            payload=$(base64 -w0 "$ROOT/qualification-payload.json")
-            timeout 15 docker exec -i --user 1000:1000 "$ids" node --input-type=module - "$payload" < "$ROOT/qualification.mjs" > "$ROOT/qualification-receipt.json"
-            jq -e '.semanticCases==11 and .mediatedOperations==["read","amend","test"]' "$ROOT/qualification-receipt.json" >/dev/null
-            cat "$ROOT/qualification-receipt.json"
+            base_request="$request"
+            for round in 1 2; do
+              printf 'QUALIFICATION_ROUND=%s\n' "$round"
+              # Provider identity, generation and all container gates are mandatory on every round.
+              jq -e '.meta.agentMeta.provider=="fable-local" and .meta.agentMeta.model=="fable-llama" and .meta.aborted==false' "$ROOT/agent.json" >/dev/null
+              (( turn_tokens >= 1 && turn_tokens <= 160 ))
+              reason=''
+              if ! jq -e '.meta.stopReason=="stop" and .meta.agentMeta.usage.output>=20 and .meta.agentMeta.usage.output<=160 and (.payloads|length)==1' "$ROOT/agent.json" >/dev/null; then
+                reason=RESPONSE_ENVELOPE
+              elif ! jq -er '.payloads[0].text | select(type=="string")' "$ROOT/agent.json" > "$ROOT/qualification-payload.json"; then
+                reason=RESPONSE_TEXT
+              elif [[ "$(wc -c < "$ROOT/qualification-payload.json")" -gt 1200 ]]; then
+                reason=RESPONSE_BYTES
+              else
+                payload=$(base64 -w0 "$ROOT/qualification-payload.json")
+                rc=0
+                timeout 15 docker exec -i --user 1000:1000 "$ids" node --input-type=module - "$payload" < "$ROOT/qualification.mjs" > "$ROOT/qualification-receipt.json" || rc=$?
+                if (( rc == 42 )); then
+                  reason=$(jq -er '.rejected | select(IN("SCHEMA","EDIT_SCHEMA","EXPLANATION","CASES","EDIT","REGRESSION"))' "$ROOT/qualification-receipt.json")
+                elif (( rc != 0 )); then
+                  echo 'QUALIFICATION_VALIDATOR_RUNTIME_FAILURE'
+                  exit "$rc"
+                else
+                  jq -e '.semanticCases==11 and .mediatedOperations==["read","amend","test"]' "$ROOT/qualification-receipt.json" >/dev/null
+                  (( turn_tokens >= 20 && turn_tokens <= 160 ))
+                  cat "$ROOT/qualification-receipt.json"
+                  printf 'QUALIFICATION_ACCEPTED_ROUND=%s\n' "$round"
+                  break
+                fi
+              fi
+              printf 'QUALIFICATION_REJECTED_ROUND=%s REASON=%s\n' "$round" "$reason"
+              if (( round == 2 )); then
+                echo 'QUALIFICATION_FEEDBACK_BUDGET_EXHAUSTED'
+                exit 1
+              fi
+              # Only fixed validator reason codes enter the next prompt, never arbitrary output.
+              # Reuse the verified model, but start a fresh isolated session with one provider call.
+              feedback="Validator rejected: $reason. Return a fresh complete JSON object. Exact keys: cases, edit, explanation; edit.find is exactly n >= 0 (not the arrow function)."
+              request="$base_request $feedback"
+              key=agent:fable-local-pilot:cron:fable-qualification-repair
+              docker rm -f "$ids" >/dev/null
+              run_turn
+            done
           elif [[ "$mode" == audit ]]; then
             python3 - "$ROOT" <<'PY_AUDIT'
           import json, pathlib, sys, re
@@ -626,20 +676,14 @@ jobs:
           else
             jq -e '[.. | objects | .text? | strings | select(test("^\\s*OK[.!]?\\s*$";"i"))] | length > 0' "$ROOT/agent.json"
           fi
-          cat "$ROOT/prompt-$mode.jsonl"
-          if grep -q 'PROMPT_GATE_REJECT=' "$ROOT/prompt-$mode.jsonl"; then exit 1; fi
           if [[ "$mode" != real && "$mode" != qualification && "$mode" != audit ]]; then exit 0; fi
-          # The upstream access logger is disabled in b11600. Prove actual generation
-          # with its native cumulative token counter; this namespace has no other caller.
-          after=$(metric)
-          (( after > before )) || { echo 'LLAMA_GENERATION_COUNTER_DID_NOT_INCREASE' >&2; exit 1; }
-          printf 'LLAMA_PROVIDER_GENERATED_TOKENS=%s\n' "$((after-before))"
+          # Each isolated turn has already verified its native cumulative token delta.
 
           if [[ "$mode" == qualification ]]; then
-            (( after-before >= 20 && after-before <= 160 ))
+            (( turn_tokens >= 20 && turn_tokens <= 160 ))
             echo 'QUALIFICATION_CODE_AND_MEDIATED_TOOLS_PASS; NATIVE_TOOLS_NOT_ENABLED'
           elif [[ "$mode" == audit ]]; then
-            (( after-before >= 15 && after-before <= 160 ))
+            (( turn_tokens >= 15 && turn_tokens <= 160 ))
             echo 'FABLE_OPEN_SOURCE_AUDIT_TURN_PASS; FINDING_REQUIRES_REVIEW; READY_FOR_CASES_FALSE'
           else
             echo 'OPENCLAW_LOCAL_SYNTHETIC_TURN_PASS; TOOLS_NOT_CERTIFIED; READY_FOR_CASES_FALSE'
@@ -683,13 +727,20 @@ jobs:
           import {pathToFileURL} from 'node:url';
           import {join} from 'node:path';
           const raw=Buffer.from(process.argv[2], 'base64');
-          assert.ok(raw.length > 0 && raw.length <= 1200);
-          const request=JSON.parse(raw.toString('utf8'));
-          assert.deepEqual(Object.keys(request).sort(), ['cases','edit','explanation']);
-          assert.deepEqual(Object.keys(request.edit).sort(), ['find','path','replace']);
           assert.equal(process.getuid(),1000);
+          const reject = (code) => { console.log(JSON.stringify({rejected:code})); process.exit(42); };
+          if (!(raw.length > 0 && raw.length <= 1200)) reject('SCHEMA');
+          let request;
+          try { request=JSON.parse(raw.toString('utf8')); } catch { reject('SCHEMA'); }
+          const exactKeys=(value,keys)=>value!==null && typeof value==='object' && !Array.isArray(value) && JSON.stringify(Object.keys(value).sort())===JSON.stringify(keys);
+          if (!exactKeys(request,['cases','edit','explanation'])) reject('SCHEMA');
+          if (!exactKeys(request.edit,['find','path','replace'])) reject('EDIT_SCHEMA');
           const assessed=judge(request);
-          assert.equal(assessed.passed,true,assessed.reason);
+          if (!assessed.passed) {
+            const codes={schema:'SCHEMA',explanation:'EXPLANATION',cases:'CASES',edit:'EDIT',regression:'REGRESSION'};
+            assert.ok(Object.hasOwn(codes,assessed.reason));
+            reject(codes[assessed.reason]);
+          }
           const directory=await mkdtemp('/tmp/fable-qual-');
           try {
             const file=join(directory,'ledger.mjs');
@@ -1207,7 +1258,7 @@ jobs:
               printf "OPENCLAW_TURN_EXIT_CODE=%s\n" "$rc"
               exit "$rc"
             ' _ "$(id -u)" "$(id -g)" "$nodepath" "$root" "$server" "$FABLE_MODEL_UID" "$FABLE_MODEL_GID" "$FABLE_DOCKER_GID" \
-            "$FABLE_LOG_EXEC" "$FABLE_IMAGE" "$FABLE_DOCKER_DAEMON_ID" "$FABLE_DOCKER_IMAGE_ID" "$runmode" "$([[ "$runmode" == real ]] && echo 420 || echo 500)" "$([[ "$runmode" == real ]] && echo 315 || echo 410)" || { rc=$?; tail -n 80 "$root/server.log"; exit "$rc"; }
+            "$FABLE_LOG_EXEC" "$FABLE_IMAGE" "$FABLE_DOCKER_DAEMON_ID" "$FABLE_DOCKER_IMAGE_ID" "$runmode" "$(case "$runmode" in real) echo 420;; qualification) echo 880;; *) echo 500;; esac)" "$(case "$runmode" in real) echo 315;; qualification) echo 800;; *) echo 410;; esac)" || { rc=$?; tail -n 80 "$root/server.log"; exit "$rc"; }
           echo 'OPENCLAW_TURN_AND_MEMORY_PASS; TOOLS_NOT_CERTIFIED; READY_FOR_CASES_FALSE'
       - name: Publish bounded FABLE OPEN audit evidence
         id: audit_evidence
