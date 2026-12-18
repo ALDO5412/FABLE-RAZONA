@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 from mediator import digest, require, Rejected, repair_loop
+from quiebra_logic import construct_logic
 
 BASE = "cab930f5b5a5be0cd82ee9a054621f3305337c4b"
 PATH = "plugin-candidate/runtime/fable_runtime/quiebra.py"
@@ -73,15 +74,23 @@ def qualify(root, meta, raw, sandbox_test):
     require(git_blob(source)==BLOB,"BASE_BLOB_MISMATCH")
     try: plan=json.loads(raw)
     except (ValueError,TypeError): raise Rejected("INVALID_JSON") from None
-    require(type(plan) is dict and set(plan)=={"line","replacement"},"SCHEMA")
-    old,proposed=construct(source,plan["line"],plan["replacement"],meta["start"],meta["end"])
-    result=repair_loop(root,{PATH:digest(source)},"Reviewed catalog edit.",lambda _:json.dumps({"edits":[{"path":PATH,"before":old,"after":plan["replacement"]}]}),sandbox_test,rounds=1)
+    mode="logic" if meta.get("target")=="quiebra-acceptance" else "catalog"
+    if mode=="logic":
+        require(type(plan) is dict and set(plan)=={"first","last","replacement"},"SCHEMA")
+        first,last=plan["first"],plan["last"]
+        old,proposed,name=construct_logic(source,first,last,plan["replacement"],meta["start"],meta["end"])
+    else:
+        require(type(plan) is dict and set(plan)=={"line","replacement"},"SCHEMA")
+        first=last=plan["line"]
+        old,proposed=construct(source,first,plan["replacement"],meta["start"],meta["end"])
+        name=None
+    result=repair_loop(root,{PATH:digest(source)},"Reviewed source edit.",lambda _:json.dumps({"edits":[{"path":PATH,"before":old,"after":plan["replacement"]}]}),sandbox_test,rounds=1)
     if result["status"]!="TEST_PASS_CANDIDATE":
         raise Rejected(result["history"][-1]["result"])
     require((root/PATH).read_bytes()==proposed,"CANDIDATE_READBACK")
     return dict(status="QUIEBRA_REAL_SOURCE_TEST_PASS",base=BASE,path=PATH,blob=BLOB,
-                start=meta["start"],end=meta["end"],line=plan["line"],replacement=plan["replacement"],
-                source_sha256=digest(proposed),ready_for_cases=False)
+                start=meta["start"],end=meta["end"],line=first,last_line=last,mode=mode,function=name,
+                replacement=plan["replacement"],source_sha256=digest(proposed),ready_for_cases=False)
 
 def sandbox(root):
     runtime=(root/"plugin-candidate/runtime").resolve()
