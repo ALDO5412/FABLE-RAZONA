@@ -122,6 +122,17 @@ jobs:
               key = os.environ.pop("FABLE_OPEN_PRIVATE_KEY", "")
               require(re.fullmatch(r"[0-9]+", app) and re.fullmatch(r"[0-9]+", installation) and key,
                       "FABLE_OPEN_APP_CONFIGURATION_MISSING")
+              # GitHub secrets may contain raw PEM, escaped newlines, or base64 PEM.
+              key = key.strip().replace("\\r\\n", "\n").replace("\\n", "\n").replace("\r\n", "\n")
+              key = key.strip()
+              if not key.startswith("-----BEGIN "):
+                  try:
+                      key = base64.b64decode("".join(key.split()), validate=True).decode("ascii").strip()
+                  except (ValueError, UnicodeError):
+                      raise SystemExit("FABLE_OPEN_PRIVATE_KEY_FORMAT_INVALID") from None
+              require(re.fullmatch(r"-----BEGIN (RSA PRIVATE KEY|PRIVATE KEY)-----\s+[A-Za-z0-9+/=\s]+-----END \1-----", key),
+                      "FABLE_OPEN_PRIVATE_KEY_PEM_INVALID")
+              key += "\n"
               now = int(time.time())
               claims = {"iat": now - 60, "exp": now + 480, "iss": app}
               unsigned = b64(b'{"alg":"RS256","typ":"JWT"}') + b"." + b64(json.dumps(claims).encode())
