@@ -1299,6 +1299,94 @@ jobs:
           trap 'rm -rf -- "$config"' EXIT
           XDG_CONFIG_HOME="$config" node test/qualification/engineer-memory.mjs
 
+
+  qualification-commit:
+    # Only the deterministic mediator has a short-lived repository write token.
+    # Never pass it to OpenClaw, Llama, generated code, or a checkout.
+    if: ${{ inputs.joint_pass_run_id == 'qualification:50159064656' && github.ref == 'refs/heads/feature/fable-agents-pr39' && vars.FABLE_ACTIONS_ZERO_COST_APPROVED == 'true' }}
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: write
+    env:
+      QUAL_PAYLOAD: ${{ needs.preflight.outputs.qualification_payload }}
+      QUAL_DIGEST: ${{ needs.preflight.outputs.qualification_digest }}
+      BUDGET_ATTESTED_UTC: ${{ vars.FABLE_ACTIONS_BUDGET_ATTESTED_UTC }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Commit qualified model edit to one isolated synthetic branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_COMMIT'
+          import base64, datetime as dt, hashlib, json, os, re, urllib.error, urllib.request
+          # This is a closed capability, not an interpreter for model-supplied code.
+          def require(condition, reason):
+              if not condition:
+                  raise SystemExit(reason)
+          def candidate(payload, digest):
+              raw = base64.b64decode(payload, validate=True)
+              require(0 < len(raw) <= 1200 and hashlib.sha256(raw).hexdigest() == digest, "PAYLOAD_INTEGRITY")
+              data = json.loads(raw)
+              require(type(data) is dict and set(data) == {"cases", "edit", "explanation"}, "PAYLOAD_SCHEMA")
+              e = data["edit"]
+              require(type(e) is dict and set(e) == {"path", "find", "replace"}, "EDIT_SCHEMA")
+              require(e["path"] == "ledger.js" and e["find"] == "n >= 0" and e["replace"] in ("n > 0", "0 < n"), "EDIT_OUT_OF_SCOPE")
+              require(isinstance(data["cases"], list) and all(x in data["cases"] for x in ("zero", "positive", "negative")), "CASES_MISSING")
+              require(isinstance(data["explanation"], str) and 0 < len(data["explanation"]) <= 500 and re.search(r"zero|cero", data["explanation"], re.I) and re.search(r"positive|positiv", data["explanation"], re.I), "EXPLANATION_INVALID")
+              before = "export function countPositive(values) {\n  return values.filter(n => n >= 0).length;\n}\n"
+              require(before.count(e["find"]) == 1, "NON_UNIQUE_EDIT")
+              after = before.replace(e["find"], e["replace"], 1)
+              require(after != before, "NO_CHANGE")
+              return after.encode()
+          def main():
+              require(os.environ["GITHUB_REPOSITORY"] == "ALDO5412/FABLE-RAZONA" and os.environ["GITHUB_REF"] == "refs/heads/feature/fable-agents-pr39", "UNAUTHORIZED_SCOPE")
+              t = dt.datetime.fromisoformat(os.environ["BUDGET_ATTESTED_UTC"].replace("Z", "+00:00"))
+              require(0 <= (dt.datetime.now(dt.timezone.utc)-t).total_seconds() <= 86400, "BUDGET_ATTESTATION_EXPIRED")
+              run_id, parent = os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_SHA"]
+              require(re.fullmatch(r"[0-9]{5,20}", run_id) and re.fullmatch(r"[0-9a-f]{40}", parent), "RUN_IDENTITY")
+              digest = os.environ["QUAL_DIGEST"]
+              source = candidate(os.environ["QUAL_PAYLOAD"], digest)
+              source_sha = hashlib.sha256(source).hexdigest()
+              path = "test/qualification/generated/fable-open-ledger.mjs"
+              branch = "fable-open/qualification-" + run_id
+              root = "https://api.github.com/repos/ALDO5412/FABLE-RAZONA"
+              def api(method, endpoint, data=None, missing=False):
+                  req = urllib.request.Request(root+endpoint, data=None if data is None else json.dumps(data).encode(), method=method, headers={"Authorization":"Bearer "+os.environ["GH_TOKEN"], "Accept":"application/vnd.github+json", "Content-Type":"application/json"})
+                  try:
+                      with urllib.request.urlopen(req, timeout=12) as response:
+                          return json.load(response)
+                  except urllib.error.HTTPError as exc:
+                      if missing and exc.code == 404:
+                          return None
+                      raise
+              def verify(commit):
+                  c = api("GET", "/git/commits/"+commit)
+                  require([p["sha"] for p in c["parents"]] == [parent], "PARENT_MISMATCH")
+                  changed = api("GET", "/commits/"+commit)["files"]
+                  require(len(changed) == 1 and changed[0]["filename"] == path and changed[0]["status"] == "added", "COMMIT_SCOPE_MISMATCH")
+                  item = api("GET", "/contents/"+path+"?ref="+commit)
+                  require(base64.b64decode(item["content"]) == source, "READBACK_FAILURE")
+                  ref = api("GET", "/git/ref/heads/"+branch)
+                  require(ref["object"]["sha"] == commit, "REF_MISMATCH")
+              # Retry is idempotent: never force-update or delete a ref.
+              existing = api("GET", "/git/ref/heads/"+branch, missing=True)
+              if existing:
+                  commit = existing["object"]["sha"]
+              else:
+                  require(api("GET", "/contents/"+path+"?ref="+parent, missing=True) is None, "FIXTURE_PATH_ALREADY_EXISTS")
+                  parent_tree = api("GET", "/git/commits/"+parent)["tree"]["sha"]
+                  blob = api("POST", "/git/blobs", {"content":base64.b64encode(source).decode(), "encoding":"base64"})["sha"]
+                  tree = api("POST", "/git/trees", {"base_tree":parent_tree,"tree":[{"path":path,"mode":"100644","type":"blob","sha":blob}]})["sha"]
+                  commit = api("POST", "/git/commits", {"message":"FABLE OPEN: qualified synthetic edit, run "+run_id, "tree":tree, "parents":[parent]})["sha"]
+                  api("POST", "/git/refs", {"ref":"refs/heads/"+branch,"sha":commit})
+              verify(commit)
+              print(json.dumps({"status":"SYNTHETIC_MODEL_EDIT_COMMIT_READBACK_PASS","branch":branch,"commit":commit,"parent":parent,"path":path,"payload_sha256":digest,"source_sha256":source_sha,"ready_for_cases":False,"scope":"SYNTHETIC_ONLY"}))
+          if __name__ == "__main__":
+              main()
+          PY_COMMIT
+
   audit-batch-summary:
     if: ${{ always() && inputs.joint_pass_run_id == 'audit:50159064656' && inputs.audit_target == 'quiebra-all' && vars.FABLE_ACTIONS_ZERO_COST_APPROVED == 'true' && vars.FABLE_OPEN_BATCH_49_MINUTES_APPROVED == 'true' && github.ref == 'refs/heads/feature/fable-agents-pr39' }}
     needs: preflight
