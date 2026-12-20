@@ -8,7 +8,7 @@ import re
 import subprocess
 import sys
 
-from mediator import digest, require, Rejected, repair_loop
+from mediator import digest, require, Rejected, repair_loop, safe_text, strict_json
 from quiebra_logic import construct_logic
 
 BASE = "cab930f5b5a5be0cd82ee9a054621f3305337c4b"
@@ -41,8 +41,7 @@ def catalog(tree, name):
 
 def construct(raw, line, replacement, start, end):
     require(type(line) is int and type(start) is int and type(end) is int and 1<=start<=line<=end,"LINE_SCOPE")
-    require(type(replacement) is str and 0<len(replacement.encode())<=600 and
-            all(ord(c)>=32 for c in replacement),"REPLACEMENT_FORMAT")
+    require(safe_text(replacement,600),"REPLACEMENT_FORMAT")
     lines=raw.decode().splitlines(keepends=True)
     require(line<=len(lines),"LINE_SCOPE")
     old=lines[line-1].rstrip("\r\n")
@@ -72,8 +71,7 @@ def qualify(root, meta, raw, sandbox_test):
     require(meta["commit"]==BASE and meta["path"]==PATH and meta["blob"]==BLOB,"BASE_IDENTITY")
     source=(root/PATH).read_bytes()
     require(git_blob(source)==BLOB,"BASE_BLOB_MISMATCH")
-    try: plan=json.loads(raw)
-    except (ValueError,TypeError): raise Rejected("INVALID_JSON") from None
+    plan=strict_json(raw)
     mode="logic" if meta.get("target")=="quiebra-acceptance" else "catalog"
     if mode=="logic":
         require(type(plan) is dict and set(plan)=={"first","last","replacement"},"SCHEMA")
@@ -108,9 +106,9 @@ def sandbox(root):
 
 def main():
     root=pathlib.Path(sys.argv[1]).resolve()
-    meta=json.loads(pathlib.Path(sys.argv[2]).read_text())
-    response=json.loads(pathlib.Path(sys.argv[3]).read_text())
     try:
+        meta=strict_json(pathlib.Path(sys.argv[2]).read_text())
+        response=strict_json(pathlib.Path(sys.argv[3]).read_text())
         m=response["meta"]; a=m["agentMeta"]
         require(m.get("stopReason")=="stop" and not m.get("aborted") and a["provider"]=="fable-local" and a["model"]=="fable-llama" and 1<=a["usage"]["output"]<=160 and len(response["payloads"])==1,"MODEL_ENVELOPE")
         raw=response["payloads"][0]["text"]

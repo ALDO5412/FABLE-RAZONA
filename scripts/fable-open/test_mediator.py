@@ -77,6 +77,35 @@ class Mediation(unittest.TestCase):
         link.symlink_to(self.p)
         with self.assertRaisesRegex(m.Rejected,"SYMLINK_DENIED"):
             m.snapshot(self.root,{"src/link.py":m.digest(self.p.read_bytes())})
+    def test_strict_json_rejects_duplicate_and_escaped_keys_at_any_depth(self):
+        for raw in (
+            '{"line":1,"line":2}',
+            r'{"line":1,"\u006cine":2}',
+            '{"outer":{"line":1,"line":2}}',
+        ):
+            with self.subTest(raw=raw), self.assertRaisesRegex(m.Rejected,"INVALID_JSON"):
+                m.strict_json(raw)
+    def test_strict_json_rejects_malformed_and_nonstandard_constants(self):
+        for raw in ('{"line":1} trailing', '{"line":NaN}', '{"line":Infinity}', '{"line":-Infinity}'):
+            with self.subTest(raw=raw), self.assertRaisesRegex(m.Rejected,"INVALID_JSON"):
+                m.strict_json(raw)
+    def test_strict_json_rejects_deep_and_surrogate_payloads(self):
+        with self.assertRaisesRegex(m.Rejected,"INVALID_JSON"):
+            m.strict_json("["*10000+"0"+"]"*10000)
+        with self.assertRaisesRegex(m.Rejected,"INVALID_JSON"):
+            m.strict_json(r'{"line":"\ud800"}')
+    def test_modern_github_tokens_are_sensitive(self):
+        token="github_pat_"+"A"*30
+        self.assertIsNotNone(m.SECRET_VALUE.search(token))
+    def test_repair_loop_rejects_duplicate_and_unsafe_unicode(self):
+        duplicate=m.repair_loop(self.root,self.approved,"fix",
+                                lambda _:'{"edits":[{"path":"src/main.py","path":"src/main.py","before":"return 0","after":"return 1"}]}',
+                                lambda:True)
+        self.assertEqual(duplicate["history"][0]["result"],"INVALID_JSON")
+        result=m.repair_loop(self.root,self.approved,"fix",
+                             lambda _:'{"edits":[{"path":"src/main.py","before":"return 0","after":"return 1\\u202e"}]}',
+                             lambda:True)
+        self.assertEqual(result["history"][0]["result"],"EDIT_DENIED")
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,7 +5,7 @@ segments, never their input guards or module-level configuration.
 """
 import ast
 import re
-from mediator import Rejected, require, SECRET_VALUE
+from mediator import Rejected, require, safe_text
 
 # Name: number of immutable leading body statements. These are reviewed on the
 # exact base revision. All other functions, imports and module statements remain identical.
@@ -38,8 +38,7 @@ def last_return(fn):
 
 def construct_logic(raw,first,last,replacement,start,end):
     require(all(type(x) is int for x in (first,last,start,end)) and 1<=start<=first<=last<=end and last-first<=5,"LINE_SCOPE")
-    require(type(replacement) is str and 0<len(replacement.encode())<=1000 and
-            not SECRET_VALUE.search(replacement) and all(c=="\n" or ord(c)>=32 for c in replacement),"REPLACEMENT_FORMAT")
+    require(safe_text(replacement,1000,multiline=True) and "\r" not in replacement,"REPLACEMENT_FORMAT")
     require(len(replacement.splitlines())<=8,"REPLACEMENT_LINES")
     lines=raw.decode().splitlines(keepends=True)
     require(last<=len(lines),"LINE_SCOPE")
