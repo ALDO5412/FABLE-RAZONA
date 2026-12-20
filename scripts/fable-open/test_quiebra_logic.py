@@ -29,4 +29,6 @@ class Logic(unittest.TestCase):
         with self.assertRaises(Rejected):construct_logic(SRC,7,7,'    return {"moneda":"CLP"}',1,7)
     def test_outside(self):
         with self.assertRaises(Rejected):construct_logic(SRC,6,6,"    net = 0\nREADY = True",1,7)
+    def test_unicode_control(self):
+        with self.assertRaises(Rejected):construct_logic(SRC,6,6,"    net = max(0, data['a'])\u202e",1,7)
 if __name__=="__main__":unittest.main()

@@ -7,7 +7,7 @@ import re
 import urllib.error
 import urllib.request
 from quiebra_repair import BASE, PATH, BLOB, construct, git_blob
-from mediator import digest, require
+from mediator import digest, require, strict_json
 from quiebra_logic import construct_logic
 
 API="https://api.github.com/repos/ALDO5412/FABLE-RAZONA"
@@ -29,7 +29,7 @@ def main():
     require(re.fullmatch(r"[0-9]{5,20}",rid),"RUN_ID")
     raw=base64.b64decode(os.environ["REPAIR_RECEIPT"],validate=True)
     require(0<len(raw)<=3000,"RECEIPT_SIZE")
-    record=json.loads(raw)
+    record=strict_json(raw)
     require(set(record)=={"status","base","path","blob","start","end","line","last_line","mode","function","replacement","source_sha256","ready_for_cases"} and
             record["status"]=="QUIEBRA_REAL_SOURCE_TEST_PASS" and record["base"]==BASE and record["path"]==PATH and record["blob"]==BLOB and record["ready_for_cases"] is False,"RECEIPT")
     require(record["end"]-record["start"]<12,"EXCERPT_SCOPE")

@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from mediator import digest, repair_loop, require
+from mediator import digest, repair_loop, require, strict_json
 
 PATH = "src/ledger.mjs"
 BEFORE = b"export function countPositive(values) {\n  return values.filter(n => n >= 0).length;\n}\n"
@@ -30,7 +30,7 @@ console.log('FABLE_OPEN_MEDIATOR_SANDBOX_TEST_PASS');
 
 def qualify(raw, sandbox_test):
     require(0 < len(raw) <= 1200, "PAYLOAD_SIZE")
-    data = json.loads(raw)
+    data = strict_json(raw)
     require(type(data) is dict and set(data) == {"cases","edit","explanation"}, "PAYLOAD_SCHEMA")
     e = data["edit"]
     require(type(e) is dict and set(e) == {"path","find","replace"}, "EDIT_SCHEMA")

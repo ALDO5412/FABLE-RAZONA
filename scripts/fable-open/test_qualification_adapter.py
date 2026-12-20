@@ -21,6 +21,10 @@ class AdapterTest(unittest.TestCase):
     def test_bad_candidate(self):
         with self.assertRaises(Rejected):
             qualify(payload("process.exit(0)"),node_test)
+    def test_duplicate_keys_are_rejected(self):
+        raw=b'{"cases":["zero","positive","negative"],"cases":["zero","positive","negative"],"edit":{"path":"ledger.js","find":"n >= 0","replace":"n > 0"},"explanation":"Exclude zero, count positive numbers."}'
+        with self.assertRaisesRegex(Rejected,"INVALID_JSON"):
+            qualify(raw,node_test)
     def test_test_failure(self):
         with self.assertRaisesRegex(Rejected,"MEDIATOR_TEST_REJECTED"):
             qualify(payload(),lambda _:False)

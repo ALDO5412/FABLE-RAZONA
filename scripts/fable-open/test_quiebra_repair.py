@@ -1,5 +1,5 @@
 import unittest
-from quiebra_repair import construct
+from quiebra_repair import construct, qualify
 from mediator import Rejected
 SOURCE=b'''from types import MappingProxyType
 OFFICIAL_SOURCES = MappingProxyType({
@@ -24,4 +24,8 @@ class RealScope(unittest.TestCase):
         with self.assertRaises(Rejected): construct(SOURCE,3,'    "CIVIL": "new",',4,7)
     def test_two_changes_denied(self):
         with self.assertRaises(Rejected): construct(SOURCE,3,'    "CIVIL": "new", "NEW": "x",',1,7)
+    def test_unicode_controls_denied(self):
+        with self.assertRaises(Rejected): construct(SOURCE,3,'    "CIVIL": "new\u202e",',1,7)
+    def test_modern_github_token_denied(self):
+        with self.assertRaises(Rejected): construct(SOURCE,3,'    "CIVIL": "github_pat_'+'A'*30+'",',1,7)
 if __name__=="__main__": unittest.main()

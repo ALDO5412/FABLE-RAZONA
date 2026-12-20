@@ -426,12 +426,12 @@ jobs:
           import base64, hashlib, json, os, pathlib, urllib.request
           root=pathlib.Path(os.environ['FABLE_PILOT_ROOT'])
           paths={
-              'mediator.py':'caf0f9df9cb6836a8ecb7bd031ec1473ab347cc6e3b9a1e83041503f09ac2179',
-              'qualification_adapter.py':'d6780bf35e095473ad3f96aa873ef0ce8182b8a39e840c088d1d2a37a5845e10',
+              'mediator.py':'cff22d4aa423a9af0e93d68e0ece0a27b9dfbe23ad405329b1b6f7a512beefd3',
+              'qualification_adapter.py':'87d847b89b95c8ab43754d3d0b7de624705da2e3f63233ab208b586a0e432144',
           }
           if os.environ['FABLE_REPAIR']=='true':
-              paths['quiebra_repair.py']='39957d049ae2def6226e2fc4ccd986ae3b7a39addaf3ba4854622bf34482d12b'
-              paths['quiebra_logic.py']='c71a4169e518a24824fc3fa403781dde599b08c5f66690b91011faf7b8dcf170'
+              paths['quiebra_repair.py']='58ae4043dc302949afa2360834bfce2cd6500fddded310fcfe4d11919c14472c'
+              paths['quiebra_logic.py']='24e0148fd935144616d5c3cecc1460150433742c29e791d272735762d5fdac21'
           sha=os.environ['GITHUB_SHA']
           for name, expected in paths.items():
               url='https://api.github.com/repos/ALDO5412/FABLE-RAZONA/contents/scripts/fable-open/'+name+'?ref='+sha
@@ -579,10 +579,21 @@ jobs:
             echo LLAMA_LOOPBACK_SERVER_PASS
           fi
           run_turn() {
-            local previous_ids current_ids prompt_pid after turn_before
+            local previous_ids current_ids prompt_pid after turn_before gate_mode audit_target
             if [[ "$mode" == real || "$mode" == qualification || "$mode" == audit ]]; then turn_before=$(metric); fi
             previous_ids=$(docker ps -aq --filter name=fable-oc-pilot-)
-            python3 "$ROOT/prompt-gate.py" "$mode" > "$ROOT/prompt-$mode.jsonl" 2>&1 &
+            gate_mode="$mode"
+            if [[ "$mode" == audit && -f "$ROOT/quiebra-repair" ]]; then
+              audit_target=$(jq -er '.target' "$ROOT/audit-meta.json")
+              case "$audit_target" in
+                quiebra-acceptance) gate_mode=audit_quiebra_logic;;
+                quiebra-d06) gate_mode=audit_quiebra_catalog;;
+                *) echo AUDIT_REPAIR_TARGET_NOT_ALLOWED >&2; exit 1;;
+              esac
+            elif [[ "$mode" == audit && -f "$ROOT/repair-mode" ]]; then
+              gate_mode=audit_repair
+            fi
+            python3 "$ROOT/prompt-gate.py" "$gate_mode" > "$ROOT/prompt-$mode.jsonl" 2>&1 &
             prompt_pid=$!
             trap 'kill "$prompt_pid" 2>/dev/null || true; wait "$prompt_pid" 2>/dev/null || true' EXIT
             for i in $(seq 1 30); do
@@ -650,6 +661,8 @@ jobs:
                 reason=RESPONSE_TEXT
               elif [[ "$(wc -c < "$ROOT/qualification-payload.json")" -gt 1200 ]]; then
                 reason=RESPONSE_BYTES
+              elif ! PYTHONPATH="$ROOT" python3 -c 'import pathlib,sys; from mediator import strict_json; strict_json(pathlib.Path(sys.argv[1]).read_bytes())' "$ROOT/qualification-payload.json" 2>/dev/null; then
+                reason=SCHEMA
               else
                 payload=$(base64 -w0 "$ROOT/qualification-payload.json")
                 rc=0
@@ -744,57 +757,118 @@ jobs:
               run_turn
             done
           elif [[ "$mode" == audit ]]; then
-            python3 - "$ROOT" <<'PY_AUDIT'
-          import json, pathlib, sys, re
+            base_request="$request"
+            if [[ -f "$ROOT/quiebra-repair" ]]; then
+              audit_schema='{"line":integer,"replacement":string} or {"first":integer,"last":integer,"replacement":string} for quiebra-acceptance'
+            elif [[ -f "$ROOT/repair-mode" ]]; then
+              audit_schema='{"first":integer,"last":integer,"replacement":string}'
+            else
+              audit_schema='{"line":integer,"finding":string,"fix":string}'
+            fi
+            for round in 1 2; do
+              rc=0
+              python3 - "$ROOT" 2>"$ROOT/audit-rejection.txt" <<'PY_AUDIT' || rc=$?
+          import difflib, hashlib, json, pathlib, re, sys, unicodedata
           root=pathlib.Path(sys.argv[1])
-          result=json.loads((root/'agent.json').read_text())
-          meta=json.loads((root/'audit-meta.json').read_text())
-          agent=result['meta']['agentMeta']
-          if result['meta'].get('stopReason')!='stop' or agent.get('provider')!='fable-local' or agent.get('model')!='fable-llama' or not 15<=agent['usage']['output']<=160 or len(result['payloads'])!=1:
-              raise SystemExit('AUDIT_MODEL_RESPONSE_NOT_QUALIFIED')
-          try: finding=json.loads(result['payloads'][0]['text'])
-          except (ValueError,TypeError): raise SystemExit('AUDIT_INVALID_JSON') from None
-          repair=(root/'repair-mode').is_file()
-          sensitive=r'(?i)(-----BEGIN |gh[pousr]_|AKIA[A-Z0-9]{16}|[A-Za-z0-9+/=_-]{48,}|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,})'
-          if not isinstance(finding,dict):
-              raise SystemExit('AUDIT_INVALID_JSON')
-          if repair:
-              import hashlib, difflib
-              # A general reviewed-excerpt proposal is data, never execution or publication.
-              if set(finding)!={'first','last','replacement'} or type(finding['first']) is not int or type(finding['last']) is not int or not meta['start']<=finding['first']<=finding['last']<=meta['end']:
-                  raise SystemExit('REPAIR_INVALID_CITATION')
-              source=(root/'repair-source.txt').read_bytes()
-              if hashlib.sha1(b'blob '+str(len(source)).encode()+b'\0'+source).hexdigest()!=meta['blob']:
-                  raise SystemExit('REPAIR_SOURCE_CHANGED')
-              old=source.decode('utf-8').splitlines(keepends=True)
-              first,last=finding['first']-1,finding['last']
-              replacement=finding['replacement']
-              if not isinstance(replacement,str) or not 1<=len(replacement.encode())<=600 or any(ord(c)<32 and c!='\n' for c in replacement) or re.search(sensitive,replacement):
-                  raise SystemExit('REPAIR_REPLACEMENT_REJECTED')
-              lines=replacement.split('\n')
-              if len(lines)>12 or len(old[first])-len(old[first].lstrip(' '))!=len(lines[0])-len(lines[0].lstrip(' ')):
-                  raise SystemExit('REPAIR_NO_CHANGE_OR_INDENTATION')
-              ending='\r\n' if old[last-1].endswith('\r\n') else '\n' if old[last-1].endswith('\n') else ''
-              middle='\r\n' if any(x.endswith('\r\n') for x in old[first:last]) else '\n'
-              new=old[:first]+[middle.join(lines)+ending]+old[last:]
-              candidate=''.join(new).encode()
-              if candidate==source or len(candidate)>200000:
-                  raise SystemExit('REPAIR_SCOPE_MISMATCH')
-              patch=''.join(difflib.unified_diff(old,candidate.decode().splitlines(keepends=True),fromfile='a/'+meta['path'],tofile='b/'+meta['path'],n=0))
-              (root/'repair-candidate.txt').write_bytes(candidate)
-              if (root/'repair-candidate.txt').read_bytes()!=candidate:
-                  raise SystemExit('REPAIR_READBACK_FAILED')
-              record=dict(source=meta,model='fable-llama',status='MODEL_EDIT_CANDIDATE_REQUIRES_INDEPENDENT_REVIEW',candidate_sha256=hashlib.sha256(candidate).hexdigest(),patch_sha256=hashlib.sha256(patch.encode()).hexdigest(),patch=patch,mediated_operations=['read','amend','readback'],execution_authorized=False,ready_for_cases=False,usage=agent['usage'])
-          else:
-              if set(finding)!={'line','finding','fix'} or type(finding['line']) is not int or not meta['start']<=finding['line']<=meta['end']:
-                  raise SystemExit('AUDIT_INVALID_CITATION')
-              for k in ('finding','fix'):
-                  v=finding[k]
-                  if not isinstance(v,str) or not 1<=len(v)<=600 or any(ord(c)<32 for c in v) or re.search(sensitive,v):
-                      raise SystemExit('AUDIT_UNSAFE_OUTPUT')
-              record=dict(source=meta,model='fable-llama',status='MODEL_FINDING_UNVERIFIED',finding=finding,usage=agent['usage'],ready_for_cases=False)
+          class Rejected(Exception): pass
+          def reject(code): raise Rejected(code)
+          def pairs(items):
+              obj={}
+              for key,value in items:
+                  if key in obj: reject('AUDIT_INVALID_JSON')
+                  obj[key]=value
+              return obj
+          def invalid_constant(_): reject('AUDIT_INVALID_JSON')
+          def strict_json(text):
+              try: return json.loads(text,object_pairs_hook=pairs,parse_constant=invalid_constant)
+              except (ValueError,TypeError,UnicodeError,RecursionError): reject('AUDIT_INVALID_JSON')
+          def emit_rejection(code):
+              print(code,file=sys.stderr)
+              raise SystemExit(42)
+          try:
+              result=strict_json((root/'agent.json').read_text(encoding='utf-8'))
+              meta=json.loads((root/'audit-meta.json').read_text(encoding='utf-8'))
+              agent=result['meta']['agentMeta']
+              if (result['meta'].get('stopReason')!='stop' or result['meta'].get('aborted') is not False
+                      or agent.get('provider')!='fable-local' or agent.get('model')!='fable-llama'
+                      or type(agent['usage']['output']) is not int or not 15<=agent['usage']['output']<=160
+                      or type(result['payloads']) is not list or len(result['payloads'])!=1
+                      or type(result['payloads'][0].get('text')) is not str):
+                  raise SystemExit('AUDIT_MODEL_RESPONSE_NOT_QUALIFIED')
+              finding=strict_json(result['payloads'][0]['text'])
+              repair=(root/'repair-mode').is_file()
+              sensitive=re.compile(r'(?i)(-----BEGIN |gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{20,}\.|[A-Za-z0-9+/=_-]{48,}|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|(?:password|secret|token|api[_-]?key)\s*[:=])')
+              bidi={chr(c) for c in (0x061c,0x200e,0x200f,*range(0x202a,0x202f),*range(0x2066,0x206a))}
+              def safe_text(value,limit,multiline=False):
+                  if type(value) is not str: return False
+                  try: size=len(value.encode('utf-8'))
+                  except UnicodeEncodeError: return False
+                  return (0<size<=limit and not sensitive.search(value)
+                          and not any((unicodedata.category(c) in ('Cc','Cs','Cf') and not (multiline and c=='\n')) or c in bidi or c in '\u2028\u2029' for c in value))
+              if type(finding) is not dict:
+                  reject('AUDIT_INVALID_JSON')
+              if repair:
+                  if (set(finding)!={'first','last','replacement'} or type(finding['first']) is not int
+                          or type(finding['last']) is not int or not meta['start']<=finding['first']<=finding['last']<=meta['end']):
+                      reject('REPAIR_INVALID_CITATION')
+                  source=(root/'repair-source.txt').read_bytes()
+                  if hashlib.sha1(b'blob '+str(len(source)).encode()+b'\0'+source).hexdigest()!=meta['blob']:
+                      raise SystemExit('REPAIR_SOURCE_CHANGED')
+                  old=source.decode('utf-8').splitlines(keepends=True)
+                  first,last=finding['first']-1,finding['last']
+                  replacement=finding['replacement']
+                  if not safe_text(replacement,600,multiline=True):
+                      reject('REPAIR_REPLACEMENT_REJECTED')
+                  lines=replacement.split('\n')
+                  if len(lines)>12 or len(old[first])-len(old[first].lstrip(' '))!=len(lines[0])-len(lines[0].lstrip(' ')):
+                      reject('REPAIR_NO_CHANGE_OR_INDENTATION')
+                  ending='\r\n' if old[last-1].endswith('\r\n') else '\n' if old[last-1].endswith('\n') else ''
+                  middle='\r\n' if any(x.endswith('\r\n') for x in old[first:last]) else '\n'
+                  candidate=''.join(old[:first]+[middle.join(lines)+ending]+old[last:]).encode('utf-8')
+                  if candidate==source or len(candidate)>200000:
+                      reject('REPAIR_SCOPE_MISMATCH')
+                  patch=''.join(difflib.unified_diff(old,candidate.decode('utf-8').splitlines(keepends=True),fromfile='a/'+meta['path'],tofile='b/'+meta['path'],n=0))
+                  (root/'repair-candidate.txt').write_bytes(candidate)
+                  if (root/'repair-candidate.txt').read_bytes()!=candidate:
+                      raise SystemExit('REPAIR_READBACK_FAILED')
+                  record=dict(source=meta,model='fable-llama',status='MODEL_EDIT_CANDIDATE_REQUIRES_INDEPENDENT_REVIEW',candidate_sha256=hashlib.sha256(candidate).hexdigest(),patch_sha256=hashlib.sha256(patch.encode()).hexdigest(),patch=patch,mediated_operations=['read','amend','readback'],execution_authorized=False,ready_for_cases=False,usage=agent['usage'])
+              else:
+                  if set(finding)!={'line','finding','fix'} or type(finding['line']) is not int or not meta['start']<=finding['line']<=meta['end']:
+                      reject('AUDIT_INVALID_CITATION')
+                  if not safe_text(finding['finding'],600) or not safe_text(finding['fix'],600):
+                      reject('AUDIT_UNSAFE_OUTPUT')
+                  record=dict(source=meta,model='fable-llama',status='MODEL_FINDING_UNVERIFIED',finding=finding,usage=agent['usage'],ready_for_cases=False)
+          except Rejected as exc:
+              emit_rejection(str(exc))
           (root/'audit-result.json').write_text(json.dumps(record,ensure_ascii=True))
           PY_AUDIT
+              if (( rc == 0 )); then
+                (( turn_tokens >= 15 && turn_tokens <= 160 ))
+                printf 'FABLE_OPEN_AUDIT_VALIDATED_ROUND=%s\n' "$round"
+                break
+              fi
+              if (( rc != 42 )); then
+                printf 'AUDIT_VALIDATOR_INTERNAL_FAILURE RC=%s\n' "$rc" >&2
+                exit 1
+              fi
+              reason=$(cat "$ROOT/audit-rejection.txt")
+              case "$reason" in AUDIT_INVALID_JSON|AUDIT_INVALID_CITATION|AUDIT_UNSAFE_OUTPUT|REPAIR_INVALID_CITATION|REPAIR_REPLACEMENT_REJECTED|REPAIR_NO_CHANGE_OR_INDENTATION|REPAIR_SCOPE_MISMATCH) ;;
+                *) echo AUDIT_UNCLASSIFIED_REJECTION >&2; exit 1;;
+              esac
+              if ! printf '%s\n' "$reason" | cmp -s - "$ROOT/audit-rejection.txt"; then
+                echo AUDIT_UNCLASSIFIED_REJECTION >&2
+                exit 1
+              fi
+              printf 'AUDIT_REJECTED_ROUND=%s CODE=%s\n' "$round" "$reason" >&2
+              if (( round == 2 )); then
+                echo AUDIT_FEEDBACK_BUDGET_EXHAUSTED >&2
+                exit 1
+              fi
+              request="${base_request}"$'\n'"Validator rejected: $reason. Return one complete JSON object matching exactly $audit_schema, use only the same reviewed fragment above, and do not use tools."
+              key=agent:fable-local-pilot:cron:fable-source-audit-retry
+              docker rm -f "$ids" >/dev/null
+              run_turn
+            done
           else
             jq -e '[.. | objects | .text? | strings | select(test("^\\s*OK[.!]?\\s*$";"i"))] | length > 0' "$ROOT/agent.json"
           fi
@@ -892,12 +966,48 @@ jobs:
           MAX_BYTES = 7200
           MAX_TOKENS = 1500
           MAX_OUTPUT = 32
+          OUTPUT_SCHEMAS = {
+              "qualification": {
+                  "type": "object",
+                  "properties": {
+                      "cases": {"type": "array", "items": {"type": "string"}},
+                      "edit": {"type": "object", "properties": {
+                          "path": {"type": "string", "enum": ["ledger.js"]},
+                          "find": {"type": "string", "enum": ["n >= 0"]},
+                          "replace": {"type": "string", "enum": ["n > 0", "0 < n"]},
+                      }, "required": ["path", "find", "replace"], "additionalProperties": False},
+                      "explanation": {"type": "string"},
+                  },
+                  "required": ["cases", "edit", "explanation"],
+                  "additionalProperties": False,
+              },
+              "audit": {"type": "object", "properties": {
+                  "line": {"type": "integer"}, "finding": {"type": "string"}, "fix": {"type": "string"},
+              }, "required": ["line", "finding", "fix"], "additionalProperties": False},
+              "audit_repair": {"type": "object", "properties": {
+                  "first": {"type": "integer"}, "last": {"type": "integer"}, "replacement": {"type": "string"},
+              }, "required": ["first", "last", "replacement"], "additionalProperties": False},
+              "audit_quiebra_logic": {"type": "object", "properties": {
+                  "first": {"type": "integer"}, "last": {"type": "integer"}, "replacement": {"type": "string"},
+              }, "required": ["first", "last", "replacement"], "additionalProperties": False},
+              "audit_quiebra_catalog": {"type": "object", "properties": {
+                  "line": {"type": "integer"}, "replacement": {"type": "string"},
+              }, "required": ["line", "replacement"], "additionalProperties": False},
+          }
           SECTIONS = {
               "Care", "Sandbox", "Runtime", "Runtime Context", "Workspace",
               "Workspace Files (injected)", "Tooling", "Tool Call Style", "Promised Work",
               "OpenClaw Control", "Execution Bias", "Documentation", "Messaging",
               "Assistant Output Directives", "Conversation Context", "Subagent Context",
           }
+
+          def constrain_output(body, mode):
+              schema = OUTPUT_SCHEMAS.get(mode)
+              if schema is None:
+                  return body
+              body["response_format"] = {"type": "json_schema", "json_schema": {
+                  "name": "fable_open_" + mode, "strict": True, "schema": schema}}
+              return body
 
 
           def message_text(m):
@@ -911,7 +1021,7 @@ jobs:
 
 
           def inspect(body, lean=True, max_output=MAX_OUTPUT):
-              if body.get("model") != MODEL or body.get("tools") or body.get("functions"):
+              if body.get("model") != MODEL or body.get("tools") or body.get("functions") or "response_format" in body:
                   raise ValueError("MODEL_OR_TOOLS")
               n = body.get("max_tokens", body.get("max_completion_tokens"))
               if type(n) is not int or not 1 <= n <= max_output or body.get("n", 1) != 1:
@@ -990,10 +1100,12 @@ jobs:
                           raise ValueError("PAYLOAD_LENGTH")
                       raw = self.rfile.read(length)
                       body = json.loads(raw)
-                      total, parts = inspect(body, lean=self.server.mode != "baseline", max_output=160 if self.server.mode in {"qualification","audit"} else MAX_OUTPUT)
+                      total, parts = inspect(body, lean=self.server.mode not in {"baseline"}, max_output=160 if self.server.mode in {"qualification","audit","audit_repair","audit_quiebra_logic","audit_quiebra_catalog"} else MAX_OUTPUT)
+                      constrain_output(body,self.server.mode)
+                      wire = json.dumps(body)
                       exact = None
                       components = []
-                      if self.server.mode in {"real","qualification","audit"}:
+                      if self.server.mode in {"real","qualification","audit","audit_repair","audit_quiebra_logic","audit_quiebra_catalog"}:
                           available = host_available()
                           if available < 384 * 1024**2:
                               raise ValueError(f"HOST_MEMORY_HEADROOM_BYTES_{available}")
@@ -1007,7 +1119,7 @@ jobs:
                                             separate_counts_not_additive=True, sections=components)), flush=True)
                       if exact is not None:
                           print(f"HOST_MEM_AVAILABLE_BEFORE_GENERATION_BYTES={available}", flush=True)
-                          if not 0 < exact <= (1650 if self.server.mode in {"qualification","audit"} else MAX_TOKENS):
+                          if not 0 < exact <= (1650 if self.server.mode in {"qualification","audit","audit_repair","audit_quiebra_logic","audit_quiebra_catalog"} else MAX_TOKENS):
                               raise ValueError(f"TOKEN_BUDGET_ACTUAL_{exact}")
                       if exact is None:
                           self.send_response(200)
@@ -1017,8 +1129,8 @@ jobs:
                               self.wfile.write(data)
                               self.wfile.flush()
                       else:
-                          conn = http.client.HTTPConnection("127.0.0.1", 18080, timeout=350 if self.server.mode in {"qualification","audit"} else 245)
-                          conn.request("POST", PATH, raw, {"Content-Type": "application/json"})
+                          conn = http.client.HTTPConnection("127.0.0.1", 18080, timeout=350 if self.server.mode in {"qualification","audit","audit_repair","audit_quiebra_logic","audit_quiebra_catalog"} else 245)
+                          conn.request("POST", PATH, wire, {"Content-Type": "application/json"})
                           r = conn.getresponse()
                           self.send_response(r.status)
                           self.send_header("Content-Type", r.getheader("Content-Type", "application/json"))
@@ -1042,7 +1154,7 @@ jobs:
 
           if __name__ == "__main__":
               mode = sys.argv[1]
-              if mode not in {"real", "baseline", "probe", "qualification", "audit"}:
+              if mode not in {"real", "baseline", "probe", "qualification", "audit", "audit_repair", "audit_quiebra_logic", "audit_quiebra_catalog"}:
                   raise SystemExit(2)
               with HTTPServer(("127.0.0.1", 18081), Handler) as server:
                   server.mode = mode

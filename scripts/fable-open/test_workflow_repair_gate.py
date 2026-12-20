@@ -1,11 +1,13 @@
 """Exercise the actual workflow gate offline, without network, Docker, model or credentials."""
 import hashlib
+import io
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/openclaw-host-preflight.yml"
 BASE = "cab930f5b5a5be0cd82ee9a054621f3305337c4b"
@@ -135,9 +137,9 @@ run_turn() { attempt=$((attempt+1)); }
 
 
 class ReviewedProposalTests(unittest.TestCase):
-    def propose(self, proposal, blob=None, repair=True):
+    def propose(self, proposal=None, blob=None, repair=True, raw_text=None):
         workflow=WORKFLOW.read_text()
-        start=workflow.index('          import json, pathlib, sys, re\n',workflow.index("<<'PY_AUDIT'"))
+        start=workflow.index('          import difflib, hashlib, json, pathlib, re, sys, unicodedata\n',workflow.index("<<'PY_AUDIT'"))
         end=workflow.index('          PY_AUDIT\n',start)
         code="\n".join(l[10:] for l in workflow[start:end].splitlines())
         raw=b"alpha = 1\nbeta = 2\ngamma = 3\n"
@@ -147,7 +149,8 @@ class ReviewedProposalTests(unittest.TestCase):
             (root/"repair-source.txt").write_bytes(raw)
             git_blob=hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()
             (root/"audit-meta.json").write_text(json.dumps(dict(start=1,end=2,path="scripts/fable-open/mediator.py",blob=blob or git_blob,target="agent")))
-            (root/"agent.json").write_text(json.dumps(dict(meta=dict(stopReason="stop",aborted=False,agentMeta=dict(provider="fable-local",model="fable-llama",usage=dict(output=40))),payloads=[dict(text=json.dumps(proposal))])))
+            text=raw_text if raw_text is not None else json.dumps(proposal)
+            (root/"agent.json").write_text(json.dumps(dict(meta=dict(stopReason="stop",aborted=False,agentMeta=dict(provider="fable-local",model="fable-llama",usage=dict(output=40))),payloads=[dict(text=text)])))
             p=subprocess.run(["python3","-c",code,td],capture_output=True,text=True,timeout=10)
             record=json.loads((root/"audit-result.json").read_text()) if (root/"audit-result.json").exists() else None
             candidate=(root/"repair-candidate.txt").read_bytes() if (root/"repair-candidate.txt").exists() else None
@@ -182,6 +185,188 @@ class ReviewedProposalTests(unittest.TestCase):
         self.assertEqual(p.returncode,0,p.stderr)
         self.assertEqual(r["status"],"MODEL_FINDING_UNVERIFIED")
         self.assertIsNone(c)
+
+    def test_json_duplicate_keys_literal_escaped_and_nested_are_rejected(self):
+        for raw in (
+            '{"first":1,"last":1,"replacement":"alpha = 2","first":1}',
+            r'{"first":1,"last":1,"replacement":"alpha = 2","\u0066irst":1}',
+            '{"first":1,"last":1,"replacement":"alpha = 2","nested":{"x":1,"x":2}}',
+        ):
+            with self.subTest(raw=raw):
+                p,record,c=self.propose(raw_text=raw)
+                self.assertEqual(p.returncode,42)
+                self.assertIn("AUDIT_INVALID_JSON",p.stderr)
+                self.assertIsNone(record)
+                self.assertIsNone(c)
+
+    def test_invalid_json_and_nonstandard_numbers_are_rejected(self):
+        for raw in ('{"first":1,}', '{"first":1} trailing', '{"first":NaN}', '['*10000+'0'+']'*10000):
+            with self.subTest(raw=raw):
+                p,record,_=self.propose(raw_text=raw)
+                self.assertEqual(p.returncode,42)
+                self.assertIn("AUDIT_INVALID_JSON",p.stderr)
+                self.assertIsNone(record)
+
+    def test_unsafe_audit_text_is_rejected(self):
+        for finding in ("synthetic@example.test","ghp_"+"A"*30,"untrusted\u202eoutput","bad\x00text"):
+            with self.subTest(finding=finding):
+                p,record,_=self.propose(dict(line=1,finding=finding,fix="Reviewed change"),repair=False)
+                self.assertEqual(p.returncode,42)
+                self.assertIn("AUDIT_UNSAFE_OUTPUT",p.stderr)
+                self.assertIsNone(record)
+
+class AuditRetryTests(unittest.TestCase):
+    def run_audit(self, initial, retry=None):
+        workflow=WORKFLOW.read_text()
+        start=workflow.index('          elif [[ "$mode" == audit ]]; then\n')
+        start=workflow.index('\n',start)+1
+        end=workflow.index('          else\n            jq -e ',start)
+        block="\n".join(line[10:] for line in workflow[start:end].splitlines())
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            (root/"agent.json").write_text(json.dumps(dict(
+                meta=dict(stopReason="stop",aborted=False,agentMeta=dict(provider="fable-local",model="fable-llama",usage=dict(output=40))),
+                payloads=[dict(text=initial)])))
+            if retry is not None:
+                (root/"valid-agent.json").write_text(json.dumps(dict(
+                    meta=dict(stopReason="stop",aborted=False,agentMeta=dict(provider="fable-local",model="fable-llama",usage=dict(output=42))),
+                    payloads=[dict(text=retry)])))
+            (root/"audit-meta.json").write_text(json.dumps(dict(start=1,end=2,path="src/synthetic.py",blob="0"*40,target="agent")))
+            harness="""
+set -euo pipefail
+ROOT=$1
+mode=audit
+turn_tokens=20
+request='Reviewed synthetic fragment: line 1.'
+ids=synthetic-container
+key=agent:fable-local-pilot:cron:fable-source-audit
+retries=0
+docker() { test "$1" = rm && test "$2" = -f && test "$3" = "$ids"; }
+run_turn() {
+  retries=$((retries+1))
+  test "$key" = agent:fable-local-pilot:cron:fable-source-audit-retry
+  [[ "$request" == *"Reviewed synthetic fragment: line 1."* && "$request" == *"AUDIT_INVALID_JSON"* && "$request" == *'{"line":integer,"finding":string,"fix":string}'* ]]
+  cp "$ROOT/valid-agent.json" "$ROOT/agent.json"
+  turn_tokens=21
+}
+"""
+            env={"PATH":"/usr/bin:/bin"}
+            p=subprocess.run(["bash","-c",harness+block,"_",td],capture_output=True,text=True,timeout=10,env=env)
+            result=json.loads((root/"audit-result.json").read_text()) if (root/"audit-result.json").exists() else None
+            rejection=(root/"audit-rejection.txt").read_text() if (root/"audit-rejection.txt").exists() else None
+            return p,result,rejection
+
+    def test_one_isolated_retry_revalidates_exact_audit_schema(self):
+        p,result,rejection=self.run_audit('{"line":1,"line":1,"finding":"x","fix":"y"}',
+                                          '{"line":1,"finding":"Synthetic defect","fix":"Reviewed correction"}')
+        self.assertEqual(p.returncode,0,p.stderr)
+        self.assertIn("FABLE_OPEN_AUDIT_VALIDATED_ROUND=2",p.stdout)
+        self.assertIn("AUDIT_INVALID_JSON",p.stderr)
+        self.assertEqual(result["finding"]["finding"],"Synthetic defect")
+        self.assertEqual(rejection,"")
+
+    def test_retry_budget_is_one(self):
+        p,result,rejection=self.run_audit('invalid',retry='still invalid')
+        self.assertNotEqual(p.returncode,0)
+        self.assertIn("AUDIT_FEEDBACK_BUDGET_EXHAUSTED",p.stderr)
+        self.assertIsNone(result)
+        self.assertEqual(rejection,"AUDIT_INVALID_JSON\n")
+
+class StructuredOutputTests(unittest.TestCase):
+    def gate_namespace(self):
+        workflow=WORKFLOW.read_text()
+        start=workflow.index('          """Pilot-only loopback gate.')
+        end=workflow.index('          PY_GATE\n',start)
+        code="\n".join(line[10:] for line in workflow[start:end].splitlines())
+        namespace={"__name__":"test_prompt_gate"}
+        exec(compile(code,"prompt-gate.py","exec"),namespace)
+        return namespace
+
+    def test_provider_schemas_are_closed_and_exact(self):
+        namespace=self.gate_namespace()
+        schemas=namespace["OUTPUT_SCHEMAS"]
+        expected={
+            "qualification":{"cases","edit","explanation"},
+            "audit":{"line","finding","fix"},
+            "audit_repair":{"first","last","replacement"},
+            "audit_quiebra_logic":{"first","last","replacement"},
+            "audit_quiebra_catalog":{"line","replacement"},
+        }
+        for mode,keys in expected.items():
+            with self.subTest(mode=mode):
+                schema=schemas[mode]
+                self.assertEqual(set(schema["properties"]),keys)
+                self.assertEqual(set(schema["required"]),keys)
+                self.assertIs(schema["additionalProperties"],False)
+        body={"model":"fable-llama","messages":[]}
+        constrained=namespace["constrain_output"](body,"audit")
+        self.assertEqual(constrained["response_format"]["type"],"json_schema")
+        self.assertIs(constrained["response_format"]["json_schema"]["strict"],True)
+        self.assertEqual(constrained["response_format"]["json_schema"]["schema"],schemas["audit"])
+        self.assertNotIn("response_format",namespace["constrain_output"]({"model":"fable-llama"},"real"))
+
+    def test_client_cannot_override_constrained_output_or_add_tools(self):
+        inspect=self.gate_namespace()["inspect"]
+        base={"model":"fable-llama","max_tokens":160,"messages":[{"role":"user","content":"synthetic"}]}
+        for extra in ({"response_format":{"type":"json_object"}},{"tools":[{}]},{"functions":[{}]}):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                inspect(dict(base,**extra),max_output=160)
+        workflow=WORKFLOW.read_text()
+        self.assertIn('"tools":{"deny":["*"],"elevated":{"enabled":false}}',workflow)
+        self.assertIn('docker rm -f "$ids" >/dev/null',workflow)
+
+    def test_all_structured_modes_reach_the_llama_upstream(self):
+        namespace=self.gate_namespace()
+        class Response:
+            status=200
+            def __init__(self,body,content_type="application/json"):
+                self.body=body
+                self.content_type=content_type
+            def read(self,_size=-1):
+                body,self.body=self.body,b""
+                return body
+            def read1(self,_size=-1):
+                return self.read(_size)
+            def getheader(self,name,default=None):
+                return self.content_type if name=="Content-Type" else default
+        class Connection:
+            generated=[]
+            def __init__(self,_host,_port,timeout=None):
+                self.path=None
+            def request(self,_method,path,body,_headers):
+                self.path=path
+                if path=="/v1/chat/completions":
+                    self.generated.append(json.loads(body))
+                    self.response=Response(b'{"choices":[{"message":{"content":"{}"}}]}')
+                elif path.endswith("/input_tokens"):
+                    self.response=Response(b'{"input_tokens":10}')
+                else:
+                    self.response=Response(b'{"tokens":[1]}')
+            def getresponse(self):
+                return self.response
+            def close(self):
+                pass
+        message={"model":"fable-llama","max_tokens":160,"messages":[
+            {"role":"system","content":"## Care\nSynthetic only.\n## Sandbox\nNo tools."},
+            {"role":"user","content":"Review synthetic fragment."}]}
+        modes=("qualification","audit","audit_repair","audit_quiebra_logic","audit_quiebra_catalog")
+        for mode in modes:
+            with self.subTest(mode=mode), mock.patch.object(namespace["http"].client,"HTTPConnection",Connection):
+                Connection.generated=[]
+                handler=object.__new__(namespace["Handler"])
+                handler.server=type("Gate",(),{"mode":mode,"attempts":0})()
+                handler.path="/v1/chat/completions"
+                handler.headers={"Content-Length":str(len(json.dumps(message).encode()))}
+                handler.rfile=io.BytesIO(json.dumps(message).encode())
+                handler.wfile=io.BytesIO()
+                handler.send_response=lambda _status: None
+                handler.send_header=lambda _name,_value: None
+                handler.end_headers=lambda: None
+                namespace["host_available"]=lambda: 1024**3
+                handler.do_POST()
+                self.assertEqual(len(Connection.generated),1)
+                self.assertEqual(Connection.generated[0]["response_format"]["type"],"json_schema")
+                self.assertEqual(Connection.generated[0]["response_format"]["json_schema"]["schema"],namespace["OUTPUT_SCHEMAS"][mode])
 
 if __name__=="__main__":
     unittest.main()
