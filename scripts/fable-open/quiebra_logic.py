@@ -38,7 +38,7 @@ def last_return(fn):
 
 def construct_logic(raw,first,last,replacement,start,end):
     require(all(type(x) is int for x in (first,last,start,end)) and 1<=start<=first<=last<=end and last-first<=5,"LINE_SCOPE")
-    require(safe_text(replacement,1000,multiline=True),"REPLACEMENT_FORMAT")
+    require(safe_text(replacement,1000,multiline=True) and "\r" not in replacement,"REPLACEMENT_FORMAT")
     require(len(replacement.splitlines())<=8,"REPLACEMENT_LINES")
     lines=raw.decode().splitlines(keepends=True)
     require(last<=len(lines),"LINE_SCOPE")

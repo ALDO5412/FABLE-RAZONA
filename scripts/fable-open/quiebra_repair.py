@@ -41,7 +41,7 @@ def catalog(tree, name):
 
 def construct(raw, line, replacement, start, end):
     require(type(line) is int and type(start) is int and type(end) is int and 1<=start<=line<=end,"LINE_SCOPE")
-    require(safe_text(replacement,600,multiline=True),"REPLACEMENT_FORMAT")
+    require(safe_text(replacement,600),"REPLACEMENT_FORMAT")
     lines=raw.decode().splitlines(keepends=True)
     require(line<=len(lines),"LINE_SCOPE")
     old=lines[line-1].rstrip("\r\n")

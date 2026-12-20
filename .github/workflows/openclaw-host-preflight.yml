@@ -430,8 +430,8 @@ jobs:
               'qualification_adapter.py':'87d847b89b95c8ab43754d3d0b7de624705da2e3f63233ab208b586a0e432144',
           }
           if os.environ['FABLE_REPAIR']=='true':
-              paths['quiebra_repair.py']='58ae4043dc302949afa2360834bfce2cd6500fddded310fcfe4d11919c14472c'
-              paths['quiebra_logic.py']='24e0148fd935144616d5c3cecc1460150433742c29e791d272735762d5fdac21'
+              paths['quiebra_repair.py']='aa3e5af1df9dc1c6e49c6041011d9b3726d972eb2a5d5641c2affdd0171da94c'
+              paths['quiebra_logic.py']='74c817397dd8fab360cea531e3957716c960ed6e67f63fb9399c8441e9c00c97'
           sha=os.environ['GITHUB_SHA']
           for name, expected in paths.items():
               url='https://api.github.com/repos/ALDO5412/FABLE-RAZONA/contents/scripts/fable-open/'+name+'?ref='+sha
@@ -723,10 +723,10 @@ jobs:
                     (.replacement|type=="string" and utf8bytelength>0) and
                     (if $meta[0].target=="quiebra-acceptance" then
                        .mode=="logic" and (.function|IN("evaluate_finances","spec","module_checklist")) and
-                       (.last_line-.line)<=5 and (.replacement|utf8bytelength<=1000 and (split("\n")|length)<=8)
+                       (.last_line-.line)<=5 and (.replacement|utf8bytelength<=1000 and (split("\n")|length)<=8 and (explode|all(. == 10 or (. >= 32 and (. < 127 or . >= 160) and . != 8232 and . != 8233))))
                      elif $meta[0].target=="quiebra-d06" then
                        .mode=="catalog" and .function==null and .line==.last_line and
-                       (.replacement|utf8bytelength<=600 and (contains("\n")|not))
+                       (.replacement|utf8bytelength<=600 and (explode|all(. >= 32 and (. < 127 or . >= 160) and . != 8232 and . != 8233)))
                      else false end)
                   )' "$ROOT/repair-result.json" >/dev/null 2>&1; then
                   printf 'QUIEBRA_REPAIR_ROUND=%s RC=0 RECEIPT_VALID\n' "$round" >&2

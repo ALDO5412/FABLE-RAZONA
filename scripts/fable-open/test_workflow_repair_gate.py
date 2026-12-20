@@ -112,17 +112,22 @@ run_turn() { attempt=$((attempt+1)); }
         self.assertIn("CANDIDATE_MISSING",p.stderr)
 
     def test_logic_replacement_bounds(self):
-        for replacement in ("é"*501,"a\n"*8+"a","a"*1001):
+        for replacement in ("é"*501,"a\n"*8+"a","a"*1001,"one\rtwo","one\r\ntwo","one\ttwo","one\x7ftwo","one\x85two","one\u2028two","one\u2029two"):
             with self.subTest(replacement_length=len(replacement)):
                 p=self.run_gate([(0,self.receipt(replacement=replacement))])
                 self.assertNotEqual(p.returncode,0)
                 self.assertIn("RECEIPT_INVALID",p.stderr)
 
     def test_catalog_replacement_bounds(self):
-        for replacement in ("é"*301,"one\ntwo"):
+        for replacement in ("é"*301,"one\ntwo","one\rtwo","one\r\ntwo","one\ttwo","one\x7ftwo","one\x85two","one\u2028two","one\u2029two"):
             p=self.run_gate([(0,self.receipt(mode="catalog",function=None,replacement=replacement))],target="quiebra-d06")
             self.assertNotEqual(p.returncode,0)
             self.assertIn("RECEIPT_INVALID",p.stderr)
+
+    def test_logic_lf_multiline_valid(self):
+        p=self.run_gate([(0,self.receipt(replacement="one\ntwo"))])
+        self.assertEqual(p.returncode,0,p.stderr)
+        self.assertIn("RECEIPT_VALID",p.stderr)
 
     def test_receipt_with_trailing_text(self):
         p=self.run_gate([(0,json.dumps(self.receipt())+"\nnot json")])
