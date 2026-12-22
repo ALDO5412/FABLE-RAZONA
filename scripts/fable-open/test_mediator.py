@@ -77,6 +77,16 @@ class Mediation(unittest.TestCase):
         link.symlink_to(self.p)
         with self.assertRaisesRegex(m.Rejected,"SYMLINK_DENIED"):
             m.snapshot(self.root,{"src/link.py":m.digest(self.p.read_bytes())})
+    def test_duplicate_keys_rejected(self):
+        result=m.repair_loop(self.root,self.approved,"fix",
+                             lambda _: '{"edits":[],"edits":[]}',
+                             lambda:True)
+        self.assertEqual(result["history"][0]["result"],"INVALID_JSON")
+    def test_nan_rejected(self):
+        result=m.repair_loop(self.root,self.approved,"fix",
+                             lambda _:'{"edits":[{"path":"src/main.py","before":"return 0","after":NaN}]}',
+                             lambda:True)
+        self.assertEqual(result["history"][0]["result"],"INVALID_JSON")
 
 if __name__ == "__main__":
     unittest.main()

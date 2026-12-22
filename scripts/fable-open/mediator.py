@@ -8,6 +8,8 @@ import json
 import re
 from pathlib import Path
 
+from strict_json import StrictJSONError, strict_loads
+
 MAX_ROUNDS = 3
 MAX_FILES = 8
 MAX_EDITS = 16
@@ -84,8 +86,8 @@ def repair_loop(root, approved, instruction, generate, sandbox_test, rounds=MAX_
                                 "schema": {"edits": [{"path": "approved path", "before": "exact text", "after": "replacement"}]}})
             require(type(payload) is str and len(payload.encode()) <= 32_768, "RESPONSE_LIMIT")
             try:
-                plan = json.loads(payload)
-            except (ValueError, TypeError):
+                plan = strict_loads(payload)
+            except (StrictJSONError, ValueError, TypeError):
                 raise Rejected("INVALID_JSON") from None
             out = candidate(files, plan)
             for p, (file, data) in files.items():
