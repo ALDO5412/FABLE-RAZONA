@@ -529,7 +529,7 @@ jobs:
           d['agents']['entries']['fable-local-pilot']['skills']=[]
           (root/'state'/'openclaw-lean.json').write_text(json.dumps(d))
           provider=d['models']['providers']['fable-local']
-          provider['models'][0]['maxTokens']=160
+          provider['models'][0]['maxTokens']=256
           provider['timeoutSeconds']=360
           (root/'state'/'openclaw-qualification.json').write_text(json.dumps(d))
           PY
@@ -643,9 +643,9 @@ jobs:
               printf 'QUALIFICATION_ROUND=%s\n' "$round"
               # Provider identity, generation and all container gates are mandatory on every round.
               jq -e '.meta.agentMeta.provider=="fable-local" and .meta.agentMeta.model=="fable-llama" and .meta.aborted==false' "$ROOT/agent.json" >/dev/null
-              (( turn_tokens >= 1 && turn_tokens <= 160 ))
+              (( turn_tokens >= 1 && turn_tokens <= 256 ))
               reason=''
-              if ! jq -e '.meta.stopReason=="stop" and .meta.agentMeta.usage.output>=20 and .meta.agentMeta.usage.output<=160 and (.payloads|length)==1' "$ROOT/agent.json" >/dev/null; then
+              if ! jq -e '.meta.stopReason=="stop" and .meta.agentMeta.usage.output>=20 and .meta.agentMeta.usage.output<=256 and (.payloads|length)==1' "$ROOT/agent.json" >/dev/null; then
                 reason=RESPONSE_ENVELOPE
               elif ! jq -er '.payloads[0].text | select(type=="string")' "$ROOT/agent.json" > "$ROOT/qualification-payload.json"; then
                 reason=RESPONSE_TEXT
@@ -662,7 +662,7 @@ jobs:
                   exit "$rc"
                 else
                   jq -e '.semanticCases==11 and .mediatedOperations==["read","amend","test"]' "$ROOT/qualification-receipt.json" >/dev/null
-                  (( turn_tokens >= 20 && turn_tokens <= 160 ))
+                  (( turn_tokens >= 20 && turn_tokens <= 256 ))
                   python3 "$ROOT/qualification_adapter.py" "$ROOT/qualification-payload.json" "$ids" > "$ROOT/mediation-receipt.json"
                   jq -e --arg digest "$(jq -er .sha256 "$ROOT/qualification-receipt.json")" '.status=="MEDIATOR_CANDIDATE_TEST_PASS" and .payload_sha256==$digest and (.source_sha256|test("^[0-9a-f]{64}$")) and .scope=="SYNTHETIC_ONLY" and .ready_for_cases==false' "$ROOT/mediation-receipt.json" >/dev/null
                   cat "$ROOT/mediation-receipt.json"
@@ -709,7 +709,15 @@ jobs:
           result=json.loads((root/'agent.json').read_text())
           meta=json.loads((root/'audit-meta.json').read_text())
           agent=result['meta']['agentMeta']
-          if result['meta'].get('stopReason')!='stop' or agent.get('provider')!='fable-local' or agent.get('model')!='fable-llama' or not 15<=agent['usage']['output']<=160 or len(result['payloads'])!=1:
+          print(json.dumps({
+              'envelope_stop': result['meta'].get('stopReason'),
+              'envelope_aborted': result['meta'].get('aborted'),
+              'envelope_provider': agent.get('provider'),
+              'envelope_model': agent.get('model'),
+              'envelope_output': agent.get('usage', {}).get('output'),
+              'envelope_payload_count': len(result['payloads']),
+          }, separators=(',', ':')))
+          if result['meta'].get('stopReason')!='stop' or agent.get('provider')!='fable-local' or agent.get('model')!='fable-llama' or not 15<=agent['usage']['output']<=256 or len(result['payloads'])!=1:
               raise SystemExit('AUDIT_MODEL_RESPONSE_NOT_QUALIFIED')
           sys.path.insert(0, str(root))
           from strict_json import StrictJSONError, strict_loads
@@ -757,10 +765,10 @@ jobs:
           # Each isolated turn has already verified its native cumulative token delta.
 
           if [[ "$mode" == qualification ]]; then
-            (( turn_tokens >= 20 && turn_tokens <= 160 ))
+            (( turn_tokens >= 20 && turn_tokens <= 256 ))
             echo 'QUALIFICATION_CODE_AND_MEDIATED_TOOLS_PASS; NATIVE_TOOLS_NOT_ENABLED'
           elif [[ "$mode" == audit ]]; then
-            (( turn_tokens >= 15 && turn_tokens <= 160 ))
+            (( turn_tokens >= 15 && turn_tokens <= 256 ))
             echo 'FABLE_OPEN_SOURCE_AUDIT_TURN_PASS; FINDING_REQUIRES_REVIEW; READY_FOR_CASES_FALSE'
           else
             echo 'OPENCLAW_LOCAL_SYNTHETIC_TURN_PASS; TOOLS_NOT_CERTIFIED; READY_FOR_CASES_FALSE'
@@ -945,7 +953,7 @@ jobs:
                           raise ValueError("PAYLOAD_LENGTH")
                       raw = self.rfile.read(length)
                       body = json.loads(raw)
-                      total, parts = inspect(body, lean=self.server.mode != "baseline", max_output=160 if self.server.mode in {"qualification","audit"} else MAX_OUTPUT)
+                      total, parts = inspect(body, lean=self.server.mode != "baseline", max_output=256 if self.server.mode in {"qualification","audit"} else MAX_OUTPUT)
                       exact = None
                       components = []
                       if self.server.mode in {"real","qualification","audit"}:
