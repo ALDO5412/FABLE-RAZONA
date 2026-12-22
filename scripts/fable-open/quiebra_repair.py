@@ -8,6 +8,8 @@ import re
 import subprocess
 import sys
 
+from strict_json import StrictJSONError, strict_loads
+
 from mediator import digest, require, Rejected, repair_loop
 from quiebra_logic import construct_logic
 
@@ -72,8 +74,8 @@ def qualify(root, meta, raw, sandbox_test):
     require(meta["commit"]==BASE and meta["path"]==PATH and meta["blob"]==BLOB,"BASE_IDENTITY")
     source=(root/PATH).read_bytes()
     require(git_blob(source)==BLOB,"BASE_BLOB_MISMATCH")
-    try: plan=json.loads(raw)
-    except (ValueError,TypeError): raise Rejected("INVALID_JSON") from None
+    try: plan=strict_loads(raw)
+    except (StrictJSONError,ValueError,TypeError): raise Rejected("INVALID_JSON") from None
     mode="logic" if meta.get("target")=="quiebra-acceptance" else "catalog"
     if mode=="logic":
         require(type(plan) is dict and set(plan)=={"first","last","replacement"},"SCHEMA")
@@ -109,7 +111,7 @@ def sandbox(root):
 def main():
     root=pathlib.Path(sys.argv[1]).resolve()
     meta=json.loads(pathlib.Path(sys.argv[2]).read_text())
-    response=json.loads(pathlib.Path(sys.argv[3]).read_text())
+    response=strict_loads(pathlib.Path(sys.argv[3]).read_text())
     try:
         m=response["meta"]; a=m["agentMeta"]
         require(m.get("stopReason")=="stop" and not m.get("aborted") and a["provider"]=="fable-local" and a["model"]=="fable-llama" and 1<=a["usage"]["output"]<=160 and len(response["payloads"])==1,"MODEL_ENVELOPE")

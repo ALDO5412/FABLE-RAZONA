@@ -1,0 +1,55 @@
+name: FABLE OPEN command
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: fable-open-command
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    if: >-
+      github.event.comment.author_association == 'OWNER' &&
+      startsWith(github.event.comment.body, '/fable run') &&
+      !contains(github.event.comment.body, '\n')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    env:
+      GH_TOKEN: ${{ github.token }}
+      COMMENT_ID: ${{ github.event.comment.id }}
+      COMMENT_BODY: ${{ github.event.comment.body }}
+      ISSUE_URL: ${{ github.event.issue.html_url }}
+    steps:
+      - name: Dispatch one reviewed FABLE OPEN task
+        shell: bash
+        run: |
+          set -euo pipefail
+          body="$COMMENT_BODY"
+          [[ "$body" == "/fable run" ]] || {
+            echo "FABLE_OPEN_COMMAND_REJECTED"
+            exit 0
+          }
+          gh api \
+            --method POST \
+            repos/ALDO5412/FABLE-RAZONA/actions/workflows/openclaw-host-preflight.yml/dispatches \
+            -f ref=feature/fable-agents-pr39 \
+            -f 'inputs[inference_test]=false' \
+            -f 'inputs[openclaw_test]=true' \
+            -f 'inputs[custody_only]=false' \
+            -f 'inputs[bootstrap_only]=false' \
+            -f 'inputs[joint_pass_run_id]=audit:50159064656' \
+            -f 'inputs[audit_target]=agent' \
+            -f 'inputs[audit_path]=.github/workflows/openclaw-host-preflight.yml' \
+            -f 'inputs[audit_start_line]=5' \
+            -f 'inputs[audit_reviewed]=true' \
+            -f 'inputs[custom_instruction]=Audit the agent workflow and identify the minimal autonomous-coding blocker.'
+          gh api \
+            --method POST \
+            "repos/ALDO5412/FABLE-RAZONA/issues/comments/$COMMENT_ID/reactions" \
+            -f content='+1'
