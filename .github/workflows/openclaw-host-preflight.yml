@@ -529,7 +529,7 @@ jobs:
           d['agents']['entries']['fable-local-pilot']['skills']=[]
           (root/'state'/'openclaw-lean.json').write_text(json.dumps(d))
           provider=d['models']['providers']['fable-local']
-          provider['models'][0]['maxTokens']=160
+          provider['models'][0]['maxTokens']=128
           provider['timeoutSeconds']=360
           (root/'state'/'openclaw-qualification.json').write_text(json.dumps(d))
           PY
@@ -709,6 +709,14 @@ jobs:
           result=json.loads((root/'agent.json').read_text())
           meta=json.loads((root/'audit-meta.json').read_text())
           agent=result['meta']['agentMeta']
+          print(json.dumps({
+              'envelope_stop': result['meta'].get('stopReason'),
+              'envelope_aborted': result['meta'].get('aborted'),
+              'envelope_provider': agent.get('provider'),
+              'envelope_model': agent.get('model'),
+              'envelope_output': agent.get('usage', {}).get('output'),
+              'envelope_payload_count': len(result['payloads']),
+          }, separators=(',', ':')))
           if result['meta'].get('stopReason')!='stop' or agent.get('provider')!='fable-local' or agent.get('model')!='fable-llama' or not 15<=agent['usage']['output']<=160 or len(result['payloads'])!=1:
               raise SystemExit('AUDIT_MODEL_RESPONSE_NOT_QUALIFIED')
           sys.path.insert(0, str(root))
