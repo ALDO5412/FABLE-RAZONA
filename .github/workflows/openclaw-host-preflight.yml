@@ -416,7 +416,7 @@ jobs:
           env -i PATH="$PATH" HOME="$root/home" npm_config_cache="$root/npm" npm install --prefix "$root/client" --ignore-scripts --no-audit --no-fund openclaw@2026.12.1
           test -x "$root/client/node_modules/.bin/openclaw"
       - name: Stage pinned trusted mediator for qualification and repair
-        if: env.FABLE_QUALIFY == 'true' || env.FABLE_REPAIR == 'true'
+        if: env.FABLE_QUALIFY == 'true' || env.FABLE_REPAIR == 'true' || env.FABLE_AUDIT == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
