@@ -985,8 +985,8 @@ jobs:
                               self.wfile.write(data)
                               self.wfile.flush()
                       else:
-                          if self.server.mode == "audit" and not (pathlib.Path(os.environ["ROOT"]) / "repair-mode").is_file():
-                              span = json.loads((pathlib.Path(os.environ["ROOT"]) / "audit-meta.json").read_text())
+                          span = json.loads((pathlib.Path(os.environ["ROOT"]) / "audit-meta.json").read_text()) if self.server.mode == "audit" else {"target": "quiebra"}
+                          if self.server.mode == "audit" and not (pathlib.Path(os.environ["ROOT"]) / "repair-mode").is_file() and not span["target"].startswith("quiebra"):
                               text = {"type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[A-Za-z0-9 .,;:()_/=+'-]+$"}
                               schema = {"type": "object", "additionalProperties": False, "required": ["line", "finding", "fix"],
                                         "properties": {"line": {"type": "integer", "minimum": span["start"], "maximum": span["end"]},
