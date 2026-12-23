@@ -48,8 +48,7 @@ jobs:
             -f 'inputs[audit_target]=agent' \
             -f 'inputs[audit_path]=.github/workflows/openclaw-host-preflight.yml' \
             -f 'inputs[audit_start_line]=5' \
-            -f 'inputs[audit_reviewed]=true' \
-            -f 'inputs[custom_instruction]=Audit the agent workflow and identify the minimal autonomous-coding blocker.'
+            -f 'inputs[audit_reviewed]=true'
           gh api \
             --method POST \
             "repos/ALDO5412/FABLE-RAZONA/issues/comments/$COMMENT_ID/reactions" \
