@@ -986,7 +986,12 @@ jobs:
                               self.wfile.flush()
                       else:
                           if self.server.mode == "audit" and not (pathlib.Path(os.environ["ROOT"]) / "repair-mode").is_file():
-                              body["stop"] = ["\n"]
+                              span = json.loads((pathlib.Path(os.environ["ROOT"]) / "audit-meta.json").read_text())
+                              text = {"type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[A-Za-z0-9 .,;:()_/=+'-]+$"}
+                              schema = {"type": "object", "additionalProperties": False, "required": ["line", "finding", "fix"],
+                                        "properties": {"line": {"type": "integer", "minimum": span["start"], "maximum": span["end"]},
+                                                       "finding": text, "fix": text}}
+                              body["response_format"] = {"type": "json_schema", "json_schema": {"name": "audit_finding", "strict": True, "schema": schema}}
                               raw = json.dumps(body).encode()
                           conn = http.client.HTTPConnection("127.0.0.1", 18080, timeout=350 if self.server.mode in {"qualification","audit"} else 245)
                           conn.request("POST", PATH, raw, {"Content-Type": "application/json"})
