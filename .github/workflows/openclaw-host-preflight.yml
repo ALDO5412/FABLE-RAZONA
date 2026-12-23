@@ -432,7 +432,7 @@ jobs:
           root=pathlib.Path(os.environ['FABLE_PILOT_ROOT'])
           paths={
               'strict_json.py':'62e48becec18257a78eede46ff59db74c3954d851fafb3f919ec8fad76df0b5e',
-              'mediator.py':'d68e4c502f69fb8bd097ec6f12885ff29c17e373ca1ec49666a96707f905322c',
+              'mediator.py':'c21aa1e37cd89b43eec1a5a7fdada1ad400dc5766676a2a8061bb4675fcf2d84',
               'qualification_adapter.py':'d6780bf35e095473ad3f96aa873ef0ce8182b8a39e840c088d1d2a37a5845e10',
           }
           if os.environ['FABLE_SUITE']=='true':
