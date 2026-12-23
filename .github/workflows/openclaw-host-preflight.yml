@@ -46,6 +46,10 @@ on:
         description: 'Reviewed technical instruction; no confidential data; repair mode only'
         type: string
         required: false
+      suite:
+        description: 'With qualification: run the synthetic multi-file self-correction suite instead of the single-edit fixture'
+        type: boolean
+        default: false
       audit_reviewed:
         description: 'Confirm selected excerpt contains no secrets, personal or real case data'
         type: boolean
@@ -63,7 +67,7 @@ jobs:
     # Set only after verifying account-level hard spending stop and included quota.
     if: vars.FABLE_ACTIONS_ZERO_COST_APPROVED == 'true' && vars.FABLE_ACTIONS_BUDGET_ATTESTED_UTC != '' && github.ref == 'refs/heads/feature/fable-agents-pr39'
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ (inputs.joint_pass_run_id == 'qualification:50159064656' || ((inputs.audit_target == 'quiebra-d06' || inputs.audit_target == 'quiebra-acceptance') && inputs.custom_instruction != '')) && 18 || 12 }}
+    timeout-minutes: ${{ inputs.suite && 40 || (inputs.joint_pass_run_id == 'qualification:50159064656' || ((inputs.audit_target == 'quiebra-d06' || inputs.audit_target == 'quiebra-acceptance') && inputs.custom_instruction != '')) && 18 || 12 }}
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -72,6 +76,7 @@ jobs:
     env:
       FABLE_QUALIFY: ${{ inputs.joint_pass_run_id == 'qualification:50159064656' }}
       FABLE_AUDIT: ${{ inputs.joint_pass_run_id == 'audit:50159064656' }}
+      FABLE_SUITE: ${{ inputs.joint_pass_run_id == 'qualification:50159064656' && inputs.suite }}
       FABLE_REPAIR: ${{ inputs.joint_pass_run_id == 'audit:50159064656' && (inputs.audit_target == 'quiebra-d06' || inputs.audit_target == 'quiebra-acceptance') && inputs.custom_instruction != '' && inputs.audit_path == 'plugin-candidate/runtime/fable_runtime/quiebra.py' && inputs.audit_reviewed }}
     outputs:
       qualification_payload: ${{ steps.qualification_output.outputs.payload }}
@@ -430,6 +435,9 @@ jobs:
               'mediator.py':'d68e4c502f69fb8bd097ec6f12885ff29c17e373ca1ec49666a96707f905322c',
               'qualification_adapter.py':'d6780bf35e095473ad3f96aa873ef0ce8182b8a39e840c088d1d2a37a5845e10',
           }
+          if os.environ['FABLE_SUITE']=='true':
+              paths['suite.py']='296d8bf601cc6d85c2fd69cc89a41dd8d1bc09faec9c8d61052dd4776d76ce44'
+              (root/'suite-mode').write_text('true')
           if os.environ['FABLE_REPAIR']=='true':
               paths['quiebra_repair.py']='aff363d4a935b67b2c0d7998e68f12a3bfa92b9ed3b58d431a0d2d4b88acabff'
               paths['quiebra_logic.py']='c71a4169e518a24824fc3fa403781dde599b08c5f66690b91011faf7b8dcf170'
@@ -560,7 +568,8 @@ jobs:
               key=agent:fable-local-pilot:cron:fable-qualification
               config="$ROOT/state/openclaw-qualification.json"
               seconds=365
-              request='Fix ledger.js: export function countPositive(values) { return values.filter(n => n >= 0).length; } Count strictly positive numbers. Respond with one JSON object (no Markdown), with explanation mentioning zero and positive, cases ["zero","positive","negative"], and one edit object with path "ledger.js", find (exactly "n >= 0"), replace (the corrected predicate only, without the arrow function).';;
+              request='Fix ledger.js: export function countPositive(values) { return values.filter(n => n >= 0).length; } Count strictly positive numbers. Respond with one JSON object (no Markdown), with explanation mentioning zero and positive, cases ["zero","positive","negative"], and one edit object with path "ledger.js", find (exactly "n >= 0"), replace (the corrected predicate only, without the arrow function).'
+              if [[ -f "$ROOT/suite-mode" ]]; then request=$(python3 "$ROOT/suite.py" request "$ROOT" 1); fi;;
             audit)
               key=agent:fable-local-pilot:cron:fable-source-audit
               config="$ROOT/state/openclaw-qualification.json"
@@ -637,7 +646,31 @@ jobs:
             fi
           }
           run_turn
-          if [[ "$mode" == qualification ]]; then
+          if [[ "$mode" == qualification && -f "$ROOT/suite-mode" ]]; then
+            for round in 1 2 3; do
+              printf 'SUITE_ROUND=%s TOKENS=%s\n' "$round" "$turn_tokens"
+              jq -e '.meta.agentMeta.provider=="fable-local" and .meta.agentMeta.model=="fable-llama" and .meta.aborted==false' "$ROOT/agent.json" >/dev/null
+              (( turn_tokens >= 1 && turn_tokens <= 256 ))
+              rc=0
+              python3 "$ROOT/suite.py" apply "$ROOT" "$round" "$FABLE_IMAGE" > "$ROOT/suite-result.json" || rc=$?
+              if (( rc == 0 )); then
+                jq -e '.status=="SUITE_MULTIFILE_PASS" and .ready_for_cases==false and .commit_authorized==false and (.files_changed|length)>=1' "$ROOT/suite-result.json" >/dev/null
+                printf 'SUITE_ACCEPTED_ROUND=%s\n' "$round"
+                echo "SUITE_RESULT $(cat "$ROOT/suite-result.json")"
+                break
+              fi
+              (( rc == 42 )) || exit 1
+              printf 'SUITE_REJECTED_ROUND=%s REASON=%s\n' "$round" "$(cat "$ROOT/suite-result.json")"
+              if (( round == 3 )); then
+                echo 'SUITE_FEEDBACK_BUDGET_EXHAUSTED'
+                exit 1
+              fi
+              request=$(python3 "$ROOT/suite.py" request "$ROOT" "$((round+1))")
+              key=agent:fable-local-pilot:cron:fable-suite-retry-$round
+              docker rm -f "$ids" >/dev/null
+              run_turn
+            done
+          elif [[ "$mode" == qualification ]]; then
             base_request="$request"
             for round in 1 2; do
               printf 'QUALIFICATION_ROUND=%s\n' "$round"
@@ -767,7 +800,10 @@ jobs:
           if [[ "$mode" != real && "$mode" != qualification && "$mode" != audit ]]; then exit 0; fi
           # Each isolated turn has already verified its native cumulative token delta.
 
-          if [[ "$mode" == qualification ]]; then
+          if [[ "$mode" == qualification && -f "$ROOT/suite-mode" ]]; then
+            (( turn_tokens >= 1 && turn_tokens <= 256 ))
+            echo 'FABLE_OPEN_SUITE_MULTIFILE_PASS; SYNTHETIC_ONLY; NO_COMMIT; READY_FOR_CASES_FALSE'
+          elif [[ "$mode" == qualification ]]; then
             (( turn_tokens >= 20 && turn_tokens <= 256 ))
             echo 'QUALIFICATION_CODE_AND_MEDIATED_TOOLS_PASS; NATIVE_TOOLS_NOT_ENABLED'
           elif [[ "$mode" == audit ]]; then
@@ -975,7 +1011,7 @@ jobs:
                                             separate_counts_not_additive=True, sections=components)), flush=True)
                       if exact is not None:
                           print(f"HOST_MEM_AVAILABLE_BEFORE_GENERATION_BYTES={available}", flush=True)
-                          if not 0 < exact <= (1650 if self.server.mode in {"qualification","audit"} else MAX_TOKENS):
+                          if not 0 < exact <= ((2100 if (pathlib.Path(os.environ["ROOT"]) / "suite-mode").is_file() else 1650) if self.server.mode in {"qualification","audit"} else MAX_TOKENS):
                               raise ValueError(f"TOKEN_BUDGET_ACTUAL_{exact}")
                       if exact is None:
                           self.send_response(200)
@@ -985,7 +1021,16 @@ jobs:
                               self.wfile.write(data)
                               self.wfile.flush()
                       else:
-                          if self.server.mode == "qualification":
+                          if self.server.mode == "qualification" and (pathlib.Path(os.environ["ROOT"]) / "suite-mode").is_file():
+                              edit = {"type": "object", "additionalProperties": False, "required": ["path", "before", "after"],
+                                      "properties": {"path": {"type": "string", "enum": ["src/sum.mjs", "src/mean.mjs"]},
+                                                     "before": {"type": "string", "minLength": 1, "maxLength": 120},
+                                                     "after": {"type": "string", "minLength": 1, "maxLength": 160}}}
+                              schema = {"type": "object", "additionalProperties": False, "required": ["edits"],
+                                        "properties": {"edits": {"type": "array", "items": edit, "minItems": 1, "maxItems": 3}}}
+                              body["response_format"] = {"type": "json_schema", "json_schema": {"name": "suite_edits", "strict": True, "schema": schema}}
+                              raw = json.dumps(body).encode()
+                          elif self.server.mode == "qualification":
                               short = {"type": "string", "minLength": 1, "maxLength": 200}
                               schema = {"type": "object", "additionalProperties": False, "required": ["cases", "edit", "explanation"],
                                         "properties": {"cases": {"type": "array", "items": {"type": "string", "enum": ["zero", "positive", "negative"]}, "minItems": 3, "maxItems": 3},
@@ -1375,7 +1420,7 @@ jobs:
               printf "OPENCLAW_TURN_EXIT_CODE=%s\n" "$rc"
               exit "$rc"
             ' _ "$(id -u)" "$(id -g)" "$nodepath" "$root" "$server" "$FABLE_MODEL_UID" "$FABLE_MODEL_GID" "$FABLE_DOCKER_GID" \
-            "$FABLE_LOG_EXEC" "$FABLE_IMAGE" "$FABLE_DOCKER_DAEMON_ID" "$FABLE_DOCKER_IMAGE_ID" "$runmode" "$(case "$runmode" in real) echo 420;; qualification) echo 880;; audit) if [[ -f "$root/quiebra-repair" ]]; then echo 880; else echo 500; fi;; *) echo 500;; esac)" "$(case "$runmode" in real) echo 315;; qualification) echo 800;; audit) if [[ -f "$root/quiebra-repair" ]]; then echo 800; else echo 410; fi;; *) echo 410;; esac)" || { rc=$?; tail -n 80 "$root/server.log"; exit "$rc"; }
+            "$FABLE_LOG_EXEC" "$FABLE_IMAGE" "$FABLE_DOCKER_DAEMON_ID" "$FABLE_DOCKER_IMAGE_ID" "$runmode" "$(case "$runmode" in real) echo 420;; qualification) if [[ -f "$root/suite-mode" ]]; then echo 1750; else echo 880; fi;; audit) if [[ -f "$root/quiebra-repair" ]]; then echo 880; else echo 500; fi;; *) echo 500;; esac)" "$(case "$runmode" in real) echo 315;; qualification) if [[ -f "$root/suite-mode" ]]; then echo 1700; else echo 800; fi;; audit) if [[ -f "$root/quiebra-repair" ]]; then echo 800; else echo 410; fi;; *) echo 410;; esac)" || { rc=$?; tail -n 80 "$root/server.log"; exit "$rc"; }
           echo 'OPENCLAW_TURN_AND_MEMORY_PASS; TOOLS_NOT_CERTIFIED; READY_FOR_CASES_FALSE'
       - name: Publish bounded FABLE OPEN audit evidence
         id: audit_evidence
@@ -1408,7 +1453,7 @@ jobs:
           PY
       - name: Seal synthetic qualification answer for D1 test
         id: qualification_output
-        if: env.FABLE_QUALIFY == 'true'
+        if: env.FABLE_QUALIFY == 'true' && env.FABLE_SUITE != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -1442,7 +1487,7 @@ jobs:
           echo PILOT_CLEANUP_VERIFIED
 
   qualification-memory:
-    if: ${{ inputs.joint_pass_run_id == 'qualification:50159064656' }}
+    if: ${{ inputs.joint_pass_run_id == 'qualification:50159064656' && !inputs.suite }}
     needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -1481,7 +1526,7 @@ jobs:
   qualification-commit:
     # Only the deterministic mediator has a short-lived repository write token.
     # Never pass it to OpenClaw, Llama, generated code, or a checkout.
-    if: ${{ inputs.joint_pass_run_id == 'qualification:50159064656' && github.ref == 'refs/heads/feature/fable-agents-pr39' && vars.FABLE_ACTIONS_ZERO_COST_APPROVED == 'true' }}
+    if: ${{ inputs.joint_pass_run_id == 'qualification:50159064656' && !inputs.suite && github.ref == 'refs/heads/feature/fable-agents-pr39' && vars.FABLE_ACTIONS_ZERO_COST_APPROVED == 'true' }}
     needs: [preflight, qualification-memory]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
