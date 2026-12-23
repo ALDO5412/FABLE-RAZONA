@@ -99,6 +99,11 @@ class Mediation(unittest.TestCase):
         path.write_text("x=1")
         with self.assertRaisesRegex(m.Rejected,"PATH_DENIED"):
             m.snapshot(self.root,{"src/auth.py":m.digest(path.read_bytes())})
+    def test_provider_token_and_unicode_controls_are_rejected(self):
+        fake_pat = "github_" + "pat_" + "A" * 25
+        for after in (fake_pat, "return 1\u202e", "return 1\x00"):
+            result=m.repair_loop(self.root,self.approved,"fix",lambda _:self.plan(after),lambda:True)
+            self.assertEqual(result["history"][0]["result"],"EDIT_DENIED")
     def test_symlink(self):
         link=self.root/"src/link.py"
         link.symlink_to(self.p)

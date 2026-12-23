@@ -6,6 +6,7 @@ paths, model adapter and fixed sandbox test callback. Model output is data, neve
 import hashlib
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 from strict_json import StrictJSONError, strict_loads
@@ -17,7 +18,7 @@ MAX_FILE_BYTES = 200_000
 MAX_TEXT_BYTES = 16_384
 PATH = re.compile(r"^(?:src/|plugin-candidate/runtime/fable_runtime/)[A-Za-z0-9_./-]+\.(?:py|ts|js|mjs)$")
 SENSITIVE = re.compile(r"(?:^|/)(?:\.|.*(?:secret|credential|token|password|keyfile|auth|guard|policy|security|mediation))", re.I)
-SECRET_VALUE = re.compile(r"-----BEGIN |gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{20,}\.", re.I)
+SECRET_VALUE = re.compile(r"-----BEGIN |gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{20,}\.", re.I)
 
 class Rejected(Exception):
     pass
@@ -29,6 +30,24 @@ def require(ok, reason):
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
+def safe_text(value, limit, multiline=False, allow_empty=False):
+    if type(value) is not str:
+        return False
+    try:
+        size = len(value.encode("utf-8", "strict"))
+    except UnicodeEncodeError:
+        return False
+    if size > limit or (size == 0 and not allow_empty) or SECRET_VALUE.search(value):
+        return False
+    for char in value:
+        if unicodedata.category(char) in ("Cc", "Cs", "Cf") and char not in ("\n", "\r", "\t"):
+            return False
+        if not multiline and char in ("\n", "\r", "\t"):
+            return False
+        if char in ("\u2028", "\u2029"):
+            return False
+    return True
+
 def read_source(root, path):
     require(isinstance(path, str) and PATH.fullmatch(path) and not SENSITIVE.search(path), "PATH_DENIED")
     parts = Path(path).parts
@@ -38,7 +57,11 @@ def read_source(root, path):
     require(file.is_file() and file.resolve().is_relative_to(root), "SOURCE_DENIED")
     require(file.stat().st_size <= MAX_FILE_BYTES, "FILE_SIZE")
     data = file.read_bytes()
-    require(not SECRET_VALUE.search(data.decode("utf-8")), "SENSITIVE_SOURCE")
+    try:
+        text = data.decode("utf-8", "strict")
+    except UnicodeDecodeError:
+        raise Rejected("SOURCE_ENCODING") from None
+    require(safe_text(text, MAX_FILE_BYTES, multiline=True), "SENSITIVE_SOURCE")
     return file, data
 
 def snapshot(root, approved):
@@ -61,8 +84,8 @@ def candidate(files, plan):
         path, before, after = (edit[k] for k in ("path", "before", "after"))
         require(type(path) is str and path in files, "SCOPE")
         require(type(before) is str and type(after) is str, "EDIT_TYPE")
-        require(0 < len(before.encode()) <= MAX_TEXT_BYTES and len(after.encode()) <= MAX_TEXT_BYTES, "EDIT_SIZE")
-        require(not SECRET_VALUE.search(after), "EDIT_DENIED")
+        require(safe_text(before, MAX_TEXT_BYTES, multiline=True)
+                and safe_text(after, MAX_TEXT_BYTES, multiline=True, allow_empty=True), "EDIT_DENIED")
         b, a = before.encode(), after.encode()
         original = files[path][1]
         require(original.count(b) == 1, "MATCH_NOT_UNIQUE")
@@ -86,7 +109,7 @@ def repair_loop(root, approved, instruction, generate, sandbox_test, rounds=MAX_
     No model-controlled command, path outside scope, network, or commit operation.
     """
     require(type(rounds) is int and 1 <= rounds <= MAX_ROUNDS, "ROUND_LIMIT")
-    require(type(instruction) is str and 0 < len(instruction.encode()) <= 2000 and not SECRET_VALUE.search(instruction), "INSTRUCTION")
+    require(safe_text(instruction, 2000, multiline=True), "INSTRUCTION")
     files = snapshot(root, approved)
     history = []
     feedback = "INITIAL"

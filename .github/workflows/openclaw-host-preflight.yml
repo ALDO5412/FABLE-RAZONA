@@ -431,8 +431,8 @@ jobs:
           import base64, hashlib, json, os, pathlib, urllib.request
           root=pathlib.Path(os.environ['FABLE_PILOT_ROOT'])
           paths={
-              'strict_json.py':'62e48becec18257a78eede46ff59db74c3954d851fafb3f919ec8fad76df0b5e',
-              'mediator.py':'c21aa1e37cd89b43eec1a5a7fdada1ad400dc5766676a2a8061bb4675fcf2d84',
+              'strict_json.py':'75f7b89037f5fb2798c44806b3bec5b9ad3d6e4e9c08a1ec07c69e62dd9bf124',
+              'mediator.py':'5a39430d26f70512373d5b19b270875ab23662b5f6f95d6febe9295eea9e59db',
               'qualification_adapter.py':'d6780bf35e095473ad3f96aa873ef0ce8182b8a39e840c088d1d2a37a5845e10',
           }
           if os.environ['FABLE_SUITE']=='true':

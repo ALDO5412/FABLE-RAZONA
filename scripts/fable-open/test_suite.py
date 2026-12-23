@@ -37,6 +37,20 @@ class Suite(unittest.TestCase):
         self.assertIn("mean([2,4])", suite.request(self.root, 2))
         envelope(self.root, edits(SUM, MEAN))
         self.assertEqual(suite.apply(self.root, 2, "x", self.runner), 0)
+    def test_multi_edit_plan_survives_inserted_anchor_and_noop(self):
+        envelope(self.root, edits(
+            ("src/sum.mjs", "let total = 0;", "let total = values[0];"),
+            ("src/sum.mjs", "for (let i = 1; i < values.length; i++) total += values[i];",
+             "for (let i = 1; i < values.length; i++) total += values[i];\n  return total;"),
+            ("src/sum.mjs", "return total;", "return total;"),
+        ))
+        self.assertEqual(suite.apply(self.root, 1, "x", self.runner), 42)
+        state = json.loads((self.root / "suite-state.json").read_text())
+        self.assertEqual(state["feedback"], "TEST_FAILED sum([]) expected 0 got ERROR")
+        self.assertIn(suite.FILES["src/sum.mjs"], (self.root / "suite-work/src/sum.mjs").read_text())
+        self.assertIn("src/mean.mjs:", suite.request(self.root, 2))
+        envelope(self.root, edits(SUM, MEAN))
+        self.assertEqual(suite.apply(self.root, 2, "x", self.runner), 0)
     def test_forbidden_token_and_bad_envelope(self):
         envelope(self.root, edits(("src/sum.mjs", "return total;", "process.exit(0); return total;")))
         self.assertEqual(suite.apply(self.root, 1, "x", self.runner), 42)
