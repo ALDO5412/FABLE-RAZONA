@@ -59,7 +59,34 @@ class Mediation(unittest.TestCase):
             m.snapshot(self.root,{"src/main.py":"0"*64})
     def test_no_change(self):
         result=m.repair_loop(self.root,self.approved,"fix",lambda _:self.plan("return 0"),lambda:True)
-        self.assertEqual(result["history"][0]["result"],"EDIT_DENIED")
+        self.assertEqual(result["history"][0]["result"],"NO_CHANGE")
+    def test_multiple_edits_resolve_against_original_snapshot(self):
+        original=self.p.read_text()
+        plan={"edits":[
+            {"path":"src/main.py","before":"def f():\n","after":"def f():\n    # return 0\n"},
+            {"path":"src/main.py","before":"    return 0\n","after":"    return 2\n"},
+        ]}
+        result=m.repair_loop(self.root,self.approved,"fix",lambda _:json.dumps(plan),
+                             lambda:"return 2" in self.p.read_text())
+        self.assertEqual(result["status"],"TEST_PASS_CANDIDATE")
+        self.assertEqual(self.p.read_text(),"def f():\n    # return 0\n    return 2\n")
+        self.assertEqual(original,"def f():\n    return 0\n")
+    def test_noop_edit_is_ignored_when_plan_has_real_change(self):
+        plan={"edits":[
+            {"path":"src/main.py","before":"return 0","after":"return 0"},
+            {"path":"src/main.py","before":"return 0","after":"return 1"},
+        ]}
+        result=m.repair_loop(self.root,self.approved,"fix",lambda _:json.dumps(plan),
+                             lambda:"return 1" in self.p.read_text())
+        self.assertEqual(result["status"],"TEST_PASS_CANDIDATE")
+    def test_overlapping_edits_are_rejected(self):
+        plan={"edits":[
+            {"path":"src/main.py","before":"return 0","after":"return 1"},
+            {"path":"src/main.py","before":"0","after":"2"},
+        ]}
+        result=m.repair_loop(self.root,self.approved,"fix",lambda _:json.dumps(plan),lambda:True)
+        self.assertEqual(result["history"][0]["result"],"EDIT_OVERLAP")
+        self.assertIn("return 0",self.p.read_text())
     def test_mutating_tests_denied(self):
         def bad():
             self.p.write_text("unexpected")
