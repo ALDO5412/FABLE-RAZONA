@@ -718,6 +718,7 @@ jobs:
               'envelope_payload_count': len(result['payloads']),
           }, separators=(',', ':')))
           if result['meta'].get('stopReason')!='stop' or agent.get('provider')!='fable-local' or agent.get('model')!='fable-llama' or not 15<=agent['usage']['output']<=256 or len(result['payloads'])!=1:
+              print('AUDIT_PAYLOAD_PREVIEW '+json.dumps([str(x.get('text',''))[:160] for x in result['payloads']]))
               raise SystemExit('AUDIT_MODEL_RESPONSE_NOT_QUALIFIED')
           sys.path.insert(0, str(root))
           from strict_json import StrictJSONError, strict_loads
@@ -846,6 +847,8 @@ jobs:
           """Pilot-only loopback gate. Never saves prompt text or accepts tools."""
           import http.client
           import json
+          import os
+          import pathlib
           import re
           import sys
           from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -980,6 +983,9 @@ jobs:
                               self.wfile.write(data)
                               self.wfile.flush()
                       else:
+                          if self.server.mode == "audit" and not (pathlib.Path(os.environ["ROOT"]) / "repair-mode").is_file():
+                              body["stop"] = ["\n"]
+                              raw = json.dumps(body).encode()
                           conn = http.client.HTTPConnection("127.0.0.1", 18080, timeout=350 if self.server.mode in {"qualification","audit"} else 245)
                           conn.request("POST", PATH, raw, {"Content-Type": "application/json"})
                           r = conn.getresponse()
