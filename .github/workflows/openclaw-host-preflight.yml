@@ -723,7 +723,9 @@ jobs:
           sys.path.insert(0, str(root))
           from strict_json import StrictJSONError, strict_loads
           try: finding=strict_loads(result['payloads'][0]['text'])
-          except (StrictJSONError, ValueError, TypeError): raise SystemExit('AUDIT_INVALID_JSON') from None
+          except (StrictJSONError, ValueError, TypeError) as exc:
+              print('AUDIT_PAYLOAD_PREVIEW '+json.dumps([type(exc).__name__, str(exc)[:120], result['payloads'][0]['text'][:400], len(result['payloads'][0]['text'])]))
+              raise SystemExit('AUDIT_INVALID_JSON') from None
           repair=(root/'repair-mode').is_file()
           expected={'line','finding','fix','replacement'} if repair else {'line','finding','fix'}
           if not isinstance(finding,dict) or set(finding)!=expected or type(finding['line']) is not int or not meta['start']<=finding['line']<=meta['end']:
