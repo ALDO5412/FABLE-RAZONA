@@ -55,17 +55,28 @@ def candidate(files, plan):
     require(type(plan) is dict and set(plan) == {"edits"}, "SCHEMA")
     edits = plan["edits"]
     require(type(edits) is list and 1 <= len(edits) <= MAX_EDITS, "EDIT_COUNT")
-    out = {name: data for name, (_, data) in files.items()}
+    changes = {name: [] for name in files}
     for edit in edits:
         require(type(edit) is dict and set(edit) == {"path", "before", "after"}, "EDIT_SCHEMA")
         path, before, after = (edit[k] for k in ("path", "before", "after"))
         require(type(path) is str and path in files, "SCOPE")
         require(type(before) is str and type(after) is str, "EDIT_TYPE")
         require(0 < len(before.encode()) <= MAX_TEXT_BYTES and len(after.encode()) <= MAX_TEXT_BYTES, "EDIT_SIZE")
-        require(before != after and not SECRET_VALUE.search(after), "EDIT_DENIED")
+        require(not SECRET_VALUE.search(after), "EDIT_DENIED")
         b, a = before.encode(), after.encode()
-        require(out[path].count(b) == 1, "MATCH_NOT_UNIQUE")
-        out[path] = out[path].replace(b, a, 1)
+        original = files[path][1]
+        require(original.count(b) == 1, "MATCH_NOT_UNIQUE")
+        start = original.find(b)
+        if before == after:
+            continue
+        changes[path].append((start, start + len(b), a))
+
+    out = {name: data for name, (_, data) in files.items()}
+    for path, spans in changes.items():
+        spans.sort()
+        require(all(left[1] <= right[0] for left, right in zip(spans, spans[1:])), "EDIT_OVERLAP")
+        for start, end, replacement in reversed(spans):
+            out[path] = out[path][:start] + replacement + out[path][end:]
         require(len(out[path]) <= MAX_FILE_BYTES, "FILE_SIZE")
     require(any(out[p] != files[p][1] for p in out), "NO_CHANGE")
     return out
