@@ -7,7 +7,7 @@ on:
 permissions:
   actions: write
   contents: read
-  reactions: write
+  issues: write
 
 concurrency:
   group: fable-open-command
