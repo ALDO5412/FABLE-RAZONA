@@ -730,6 +730,22 @@ jobs:
               (( rc == 42 && round == 1 )) || exit 1
               reason=$(cat "$ROOT/repair-result.json")
               [[ "$reason" =~ ^[A-Z_]{1,60}$ ]] || exit 1
+              printf 'QUIEBRA_REAL_REPAIR_REJECTED_ROUND=%s REASON=%s\n' "$round" "$reason"
+              python3 - "$ROOT/agent.json" <<'PY_REPAIR_PREVIEW'
+          import json, pathlib, sys
+          payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          text = payload.get('payloads', [{}])[0].get('text', '')
+          agent = payload.get('meta', {}).get('agentMeta', {})
+          print('QUIEBRA_REAL_REPAIR_PAYLOAD_PREVIEW ' + json.dumps({
+              'stop': payload.get('meta', {}).get('stopReason'),
+              'aborted': payload.get('meta', {}).get('aborted'),
+              'provider': agent.get('provider'),
+              'model': agent.get('model'),
+              'output_tokens': agent.get('usage', {}).get('output'),
+              'text_len': len(text),
+              'text_preview': text[:300],
+          }, ensure_ascii=True))
+          PY_REPAIR_PREVIEW
               request="$base_request Validator rejected: $reason. Return corrected JSON."
               key=agent:fable-local-pilot:cron:fable-quiebra-repair-retry
               docker rm -f "$ids" >/dev/null
@@ -1041,7 +1057,20 @@ jobs:
                               body["response_format"] = {"type": "json_schema", "json_schema": {"name": "qualification_fix", "strict": True, "schema": schema}}
                               raw = json.dumps(body).encode()
                           span = json.loads((pathlib.Path(os.environ["ROOT"]) / "audit-meta.json").read_text()) if self.server.mode == "audit" else {"target": "quiebra"}
-                          if self.server.mode == "audit" and not (pathlib.Path(os.environ["ROOT"]) / "repair-mode").is_file() and not span["target"].startswith("quiebra"):
+                          if self.server.mode == "audit" and (pathlib.Path(os.environ["ROOT"]) / "repair-mode").is_file():
+                              if span["target"] == "quiebra-acceptance":
+                                  schema = {"type": "object", "additionalProperties": False, "required": ["first", "last", "replacement"],
+                                            "properties": {"first": {"type": "integer", "minimum": span["start"], "maximum": span["end"]},
+                                                           "last": {"type": "integer", "minimum": span["start"], "maximum": span["end"]},
+                                                           "replacement": {"type": "string", "minLength": 1, "maxLength": 600}}}
+                                  body["response_format"] = {"type": "json_schema", "json_schema": {"name": "quiebra_logic_repair", "strict": True, "schema": schema}}
+                              else:
+                                  schema = {"type": "object", "additionalProperties": False, "required": ["line", "replacement"],
+                                            "properties": {"line": {"type": "integer", "minimum": span["start"], "maximum": span["end"]},
+                                                           "replacement": {"type": "string", "minLength": 1, "maxLength": 600}}}
+                                  body["response_format"] = {"type": "json_schema", "json_schema": {"name": "quiebra_catalog_repair", "strict": True, "schema": schema}}
+                              raw = json.dumps(body).encode()
+                          elif self.server.mode == "audit" and not span["target"].startswith("quiebra"):
                               text = {"type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[A-Za-z0-9 .,;:()_/=+'-]+$"}
                               schema = {"type": "object", "additionalProperties": False, "required": ["line", "finding", "fix"],
                                         "properties": {"line": {"type": "integer", "minimum": span["start"], "maximum": span["end"]},
