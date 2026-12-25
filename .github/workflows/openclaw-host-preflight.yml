@@ -436,7 +436,7 @@ jobs:
               'qualification_adapter.py':'d6780bf35e095473ad3f96aa873ef0ce8182b8a39e840c088d1d2a37a5845e10',
           }
           if os.environ['FABLE_SUITE']=='true':
-              paths['suite.py']='296d8bf601cc6d85c2fd69cc89a41dd8d1bc09faec9c8d61052dd4776d76ce44'
+              paths['suite.py']='2d0b91a8cb4aa7aebeafa3c768f9f35dcec38d993e2be4134757858aeb7ce02f'
               (root/'suite-mode').write_text('true')
           if os.environ['FABLE_REPAIR']=='true':
               paths['quiebra_repair.py']='aff363d4a935b67b2c0d7998e68f12a3bfa92b9ed3b58d431a0d2d4b88acabff'
