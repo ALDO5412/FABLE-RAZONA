@@ -439,7 +439,7 @@ jobs:
               paths['suite.py']='2d0b91a8cb4aa7aebeafa3c768f9f35dcec38d993e2be4134757858aeb7ce02f'
               (root/'suite-mode').write_text('true')
           if os.environ['FABLE_REPAIR']=='true':
-              paths['quiebra_repair.py']='aff363d4a935b67b2c0d7998e68f12a3bfa92b9ed3b58d431a0d2d4b88acabff'
+              paths['quiebra_repair.py']='ad9b451f6d94d837d06df511054f8f57f65adbd22ea5af18700159139ae7e57d'
               paths['quiebra_logic.py']='c71a4169e518a24824fc3fa403781dde599b08c5f66690b91011faf7b8dcf170'
           sha=os.environ['GITHUB_SHA']
           for name, expected in paths.items():
