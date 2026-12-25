@@ -1420,7 +1420,7 @@ jobs:
               printf "OPENCLAW_TURN_EXIT_CODE=%s\n" "$rc"
               exit "$rc"
             ' _ "$(id -u)" "$(id -g)" "$nodepath" "$root" "$server" "$FABLE_MODEL_UID" "$FABLE_MODEL_GID" "$FABLE_DOCKER_GID" \
-            "$FABLE_LOG_EXEC"             "$FABLE_IMAGE" "$FABLE_DOCKER_DAEMON_ID" "$FABLE_DOCKER_IMAGE_ID" "$runmode" "$(case "$runmode" in real) echo 420;; qualification) if [[ -f "$root/suite-mode" ]]; then echo 1750; else echo 880; fi;; audit) if [[ -f "$root/quiebra-repair" ]]; then echo 1300; else echo 500; fi;; *) echo 500;; esac)" "$(case "$runmode" in real) echo 315;; qualification) if [[ -f "$root/suite-mode" ]]; then echo 1700; else echo 800; fi;; audit) if [[ -f "$root/quiebra-repair" ]]; then echo 1220; else echo 410; fi;; *) echo 410;; esac)" || { rc=$?; tail -n 80 "$root/server.log"; exit "$rc"; }
+            "$FABLE_LOG_EXEC"                         "$FABLE_IMAGE" "$FABLE_DOCKER_DAEMON_ID" "$FABLE_DOCKER_IMAGE_ID" "$runmode" "$(case "$runmode" in real) echo 420;; qualification) if [[ -f "$root/suite-mode" ]]; then echo 1750; else echo 880; fi;; audit) if [[ -f "$root/repair-mode" || -f "$root/quiebra-repair" ]]; then echo 1300; else echo 500; fi;; *) echo 500;; esac)" "$(case "$runmode" in real) echo 315;; qualification) if [[ -f "$root/suite-mode" ]]; then echo 1700; else echo 800; fi;; audit) if [[ -f "$root/repair-mode" || -f "$root/quiebra-repair" ]]; then echo 1220; else echo 410; fi;; *) echo 410;; esac)" || { rc=$?; tail -n 80 "$root/server.log"; exit "$rc"; }
           echo 'OPENCLAW_TURN_AND_MEMORY_PASS; TOOLS_NOT_CERTIFIED; READY_FOR_CASES_FALSE'
       - name: Publish bounded FABLE OPEN audit evidence
         id: audit_evidence
