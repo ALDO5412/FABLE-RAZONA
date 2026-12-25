@@ -102,7 +102,8 @@ def request(root, number):
         raise SystemExit("FEEDBACK_REJECTED")
     return ("Your edits were reverted. " + feedback + ". Fix every defect in both files and resend all edits as one JSON object, "
             'no Markdown: {"edits":[{"path":"src/sum.mjs","before":"exact text","after":"replacement"}]}. '
-            "Each before text must appear exactly once in its file.\n"
+            "Each before text must appear exactly once in its file. "
+            "Hint: sum must include the first element (index 0), and mean must divide by values.length.\n"
             "src/sum.mjs:\n" + FILES["src/sum.mjs"] + "src/mean.mjs:\n" + FILES["src/mean.mjs"])
 
 
