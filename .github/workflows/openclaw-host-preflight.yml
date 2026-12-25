@@ -1027,7 +1027,16 @@ jobs:
                                             separate_counts_not_additive=True, sections=components)), flush=True)
                       if exact is not None:
                           print(f"HOST_MEM_AVAILABLE_BEFORE_GENERATION_BYTES={available}", flush=True)
-                          if not 0 < exact <= ((2100 if (pathlib.Path(os.environ["ROOT"]) / "suite-mode").is_file() else 1650) if self.server.mode in {"qualification","audit"} else MAX_TOKENS):
+                          token_budget = MAX_TOKENS
+                          if self.server.mode in {"qualification", "audit"}:
+                              root_path = pathlib.Path(os.environ["ROOT"])
+                              if (root_path / "suite-mode").is_file():
+                                  token_budget = 2100
+                              elif self.server.mode == "audit" and (root_path / "repair-mode").is_file():
+                                  token_budget = 1750
+                              else:
+                                  token_budget = 1650
+                          if not 0 < exact <= token_budget:
                               raise ValueError(f"TOKEN_BUDGET_ACTUAL_{exact}")
                       if exact is None:
                           self.send_response(200)
