@@ -21,7 +21,7 @@ IMAGE = "python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c
 ALLOWED = {"LEGAL_TAXONOMY", "OFFICIAL_SOURCES"}
 
 def git_blob(raw):
-    return hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+    return hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw, usedforsecurity=False).hexdigest()
 
 def catalog(tree, name):
     nodes = [n for n in tree.body if isinstance(n, ast.Assign)
