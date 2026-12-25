@@ -114,7 +114,8 @@ def main():
     response=strict_loads(pathlib.Path(sys.argv[3]).read_text())
     try:
         m=response["meta"]; a=m["agentMeta"]
-        require(m.get("stopReason")=="stop" and not m.get("aborted") and a["provider"]=="fable-local" and a["model"]=="fable-llama" and 1<=a["usage"]["output"]<=160 and len(response["payloads"])==1,"MODEL_ENVELOPE")
+        # Audit-repair responses can be larger than qualification edits due to quoted source lines.
+        require(m.get("stopReason")=="stop" and not m.get("aborted") and a["provider"]=="fable-local" and a["model"]=="fable-llama" and 1<=a["usage"]["output"]<=256 and len(response["payloads"])==1,"MODEL_ENVELOPE")
         raw=response["payloads"][0]["text"]
         require(type(raw) is str and len(raw.encode())<=1200,"MODEL_RESPONSE_SIZE")
         record=qualify(root,meta,raw,lambda:sandbox(root))
