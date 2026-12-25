@@ -37,7 +37,7 @@ OFFICIAL_SOURCES = MappingProxyType({
 LEGAL_TAXONOMY = MappingProxyType({
     "FQ-01": ("Concursal", ("20.720", "21.563")),
     "FQ-02": ("Obligaciones y contratos", ("Código Civil",)),
-    "FQ-03": ("Mandatos", ("Código Civil", "19.496")),
+    "FQ-03": ("Mandatos y representación", ("Código Civil", "19.496")),
     "FQ-04": ("Consumidor financiero", ("19.496", "20.555", "21.398", "18.010")),
     "FQ-05": ("Datos personales", ("19.628", "21.719", "20.575", "21.680", "Constitución", "Código del Trabajo")),
     "FQ-06": ("Cobranza", ("CPC", "21.320", "18.092", "DFL 707")),
