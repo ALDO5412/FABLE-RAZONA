@@ -1,0 +1,2 @@
+# Accreditation evidence
+Run 508: 60 passed, 0 failed. Individual cases 33, 40–46, 48–51, 54, 56–57 cover differential persistence, integrity, ACL, D06 fixtures, concurrency, audit rollback and project configuration. Run 509 failed TS2339; run 510 pending at inspection. New compatibility test covers historical ID grammar and immutable canonical audit. Historical audit trigger parity and complete inventory remain open. No removal authorized. VALIDATION_PENDING; READY_FOR_CASES=false.

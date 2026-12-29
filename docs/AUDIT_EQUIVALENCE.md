@@ -1,0 +1,2 @@
+# Audit equivalence checkpoint
+Canonical audit permits nullable case_id for system-level events, matching historical schema. Differential test compares scoped and global events and metadata against actual initial historical schema. Existing application writes remain case-scoped. No production migration. Historical trigger behavior remains to be located and independently tested. CI pending. VALIDATION_PENDING; READY_FOR_CASES=false.

@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mediate,requestDigest} from '../.test-build/memory-v2/mediation.js';
+import worker from '../.test-build/memory-v2/worker.js';
+const token='LOCAL_ONLY_TRANSPORT_TOKEN_0123456789';
+const url='https://test.invalid/v2/memory?case_id=TEST-CASE-0001';
+const req=()=>new Request(url,{headers:{'x-fable-verification':'fixture'}});
+const fixture=(change=x=>x)=>({D06_BRIDGE_TOKEN:token,D06_VERIFIER:{fetch:async r=>{
+ assert.equal(r.headers.get('authorization'),'Bearer '+token);
+ const {token:ignored,...x}=await r.json();const now=Date.now()/1000;
+ return Response.json(change({status:'PASS',...x,memory_authorization:{case_id:'TEST-CASE-0001',permissions:['MEMORY_READ'],issued_at:now-1,expires_at:now+30}}));
+}}});
+const deny=async(e,r=req(),sub='local-sub')=>assert.equal((await mediate(r,e,sub))?.status,403);
+test('ACL-01 local: absent identity',async()=>assert.equal((await worker.fetch(req(),{})).status,401));
+test('ACL-02 local: invalid identity',async()=>assert.equal((await worker.fetch(new Request(url,{headers:{'cf-access-jwt-assertion':'invalid'}}),{MEMORY_V2_TEST_ONLY:'true',ACCESS_TEAM_DOMAIN:'example.cloudflareaccess.com',ACCESS_AUD:'test',ACCESS_ALLOWED_EMAIL:'fixture@example.invalid'})).status,401));
+test('ACL-03 local: wrong case',async()=>deny(fixture(x=>({...x,memory_authorization:{...x.memory_authorization,case_id:'TEST-CASE-0002'}}))));
+test('ACL-04 local: binary PASS lacks explicit permission',async()=>deny(fixture(x=>{delete x.memory_authorization;return x})));
+test('ACL-05 local: read cannot authorize write',async()=>deny(fixture(),new Request('https://test.invalid/v2/memory',{method:'POST',headers:{'content-type':'application/json','x-fable-verification':'fixture'},body:JSON.stringify({case_id:'TEST-CASE-0001',value:'synthetic:test'})})));
+test('ACL-06 local: mismatched request digest',async()=>deny(fixture(x=>({...x,request_sha256:'0'.repeat(64)}))));
+test('ACL-07 local: expired or unavailable verifier',async()=>{await deny({});await deny(fixture(x=>({...x,memory_authorization:{...x.memory_authorization,expires_at:0}})))});
+test('ACL-08 local: principal or nonce mismatch',async()=>{await deny(fixture(x=>({...x,principal_sub:'other'})));await deny(fixture(x=>({...x,nonce:'other'})))});
+test('ACL-09 local: explicit scoped decision passes consumer contract only',async()=>{assert.equal(await mediate(req(),fixture(),'local-sub'),null);assert.equal(await requestDigest(req()),await requestDigest(new Request(url,{headers:{'cf-ray':'transport','x-fable-verification':'different'}})))});

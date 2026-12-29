@@ -1,0 +1,73 @@
+# FABLE checks run without network access after dependencies are prepared.
+name: OpenClaw technical profile smoke test
+
+on:
+  pull_request:
+    types: [synchronize]
+    paths: [.github/workflows/openclaw-smoke.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openclaw-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    if: github.repository == 'ALDO5412/FABLE-RAZONA' && github.event.pull_request.number == 39 && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Validate OpenClaw profile
+        shell: bash
+        run: |
+          git rev-parse HEAD
+          mkdir -p "$RUNNER_TEMP/fable-openclaw" "$RUNNER_TEMP/openclaw-state"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/fable-openclaw"
+          npm install --prefix "$RUNNER_TEMP/openclaw-cli" --no-audit --no-fund openclaw@2026.12.1
+          export OPENCLAW_STATE_DIR="$RUNNER_TEMP/openclaw-state"
+          export OPENCLAW_CONFIG_PATH="$OPENCLAW_STATE_DIR/openclaw.json"
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const source = readFileSync('docs/OPENCLAW_TECHNICAL_ASSISTANT.md', 'utf8');
+          const config = JSON.parse(source.match(/\x60{3}json\n([\s\S]*?)\n\x60{3}/)[1]);
+          const profile = config.agents.entries['fable-tecnico'];
+          if (profile.sandbox.mode !== 'all' || profile.sandbox.backend !== 'docker' ||
+              profile.sandbox.docker.network !== 'none' || profile.tools.elevated.enabled !== false ||
+              config.tools.elevated.enabled !== false) {
+            throw new Error('Unexpected OpenClaw sandbox configuration');
+          }
+          profile.workspace = process.env.RUNNER_TEMP + '/fable-openclaw';
+          writeFileSync(process.env.OPENCLAW_CONFIG_PATH, JSON.stringify(config));
+          JS
+          openclaw_cli="$RUNNER_TEMP/openclaw-cli/node_modules/.bin/openclaw"
+          "$openclaw_cli" --version
+          "$openclaw_cli" config validate --json
+          "$openclaw_cli" sandbox explain --agent fable-tecnico --json > "$RUNNER_TEMP/openclaw-sandbox.json"
+          jq -e '.agentId == "fable-tecnico" and .sandbox.sessionIsSandboxed and .sandbox.backend == "docker" and (.elevated.enabled | not)' "$RUNNER_TEMP/openclaw-sandbox.json"
+      - name: Run FABLE checks in a separate offline container
+        shell: bash
+        run: |
+          workspace="$RUNNER_TEMP/fable-openclaw"
+          docker pull node:22-bookworm
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            --mount "type=bind,src=$workspace,dst=/workspace" -w /workspace \
+            node:22-bookworm npm ci --no-audit --no-fund
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+            --tmpfs /tmp:rw,exec -e HOME=/tmp -e XDG_CONFIG_HOME=/tmp -e WRANGLER_SEND_METRICS=false \
+            --mount "type=bind,src=$workspace,dst=/workspace" -w /workspace \
+            node:22-bookworm sh -ec '
+              npm run check
+              npm test
+              ./node_modules/.bin/wrangler deploy --dry-run
+              ./node_modules/.bin/wrangler deploy --dry-run --config tests/fixtures/wrangler.memory-v2.toml
+            '

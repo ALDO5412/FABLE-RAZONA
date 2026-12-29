@@ -1,0 +1,4 @@
+# Historical parity — phase 1
+Status: VALIDATION_PENDING. No deletion authorized.
+Inspected source at 7e6661fcd5aa494d95689d20e6a47dfc01df421d: index.ts, synthetic-memory.ts, project-memory.ts, d1-diagnostics.ts. Historical handler accepts underscores and longer IDs than V2; compatibility unresolved. Project rules and diagnostics require separate parity tests. Historical authorization is in index.ts, not the handler; the differential test does not establish JWT parity. Historical fixture is minimal and does not reproduce audit triggers. Existing historical revision retrieval is absent; V2 adds it. Full branch inventory, migration, audit and remote Access remain unverified.
+New differential test invokes actual historical handler and canonical service with separate local synthetic databases, compares values, revisions, stale writes and restart. Tests also check V2 historical retrieval and ACL. CI required. No real data, deployment, migration or deletion.

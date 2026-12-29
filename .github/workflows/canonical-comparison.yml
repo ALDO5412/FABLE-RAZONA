@@ -1,0 +1,106 @@
+name: Comparación canónica FABLE
+on:
+  pull_request:
+    branches: [architecture/fable-adaptive-intelligence-v1]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.repository == 'ALDO5412/FABLE-RAZONA' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate
+          persist-credentials: false
+      - name: Prepare both locked dependency sets
+        id: prep
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull node:22-bookworm
+          image="$(docker image inspect --format='{{.Id}}' node:22-bookworm)"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          for label in base candidate; do
+            if [[ "$label" == base ]]; then expected="$BASE_SHA"; else expected="$HEAD_SHA"; fi
+            test "$(git -C "$label" rev-parse HEAD)" = "$expected"
+            mkdir "$RUNNER_TEMP/fable-$label"
+            git -C "$label" archive "$expected" | tar -x -C "$RUNNER_TEMP/fable-$label"
+            docker run --rm --user "$(id -u):$(id -g)" \
+              --mount "type=bind,src=$RUNNER_TEMP/fable-$label,dst=/src" \
+              -e HOME=/tmp -w /src "$image" npm ci --ignore-scripts --no-audit --no-fund
+          done
+      - name: Run canonical tests and reject lost coverage
+        shell: bash
+        env:
+          TEST_IMAGE: ${{ steps.prep.outputs.image }}
+        run: |
+          set -euo pipefail
+          results="$(mktemp -d "$RUNNER_TEMP/fable-results.XXXXXX")"
+          failed=0
+          for label in base candidate; do
+            if docker run --rm --network none --read-only --cap-drop ALL \
+              --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+              --tmpfs /tmp:rw,exec -e HOME=/tmp -e CI=true -e NO_COLOR=1 \
+              --mount "type=bind,src=$RUNNER_TEMP/fable-$label,dst=/src" \
+              -w /src "$TEST_IMAGE" sh -ec 'npm run check; npm test' > "$results/$label.tap" 2>&1; then
+              echo "$label: comprobaciones locales ejecutadas correctamente"
+            else
+              echo "::error::$label: comprobación local no aprobada"
+              failed=1
+            fi
+          done
+          {
+            echo "### Comparación canónica (solo pruebas locales)"
+            printf 'Base: %s\n\nCandidato: %s\n\nImagen común: %s\n\n' "$BASE_SHA" "$HEAD_SHA" "$TEST_IMAGE"
+            echo "Cloudflare, Render/D06 remoto y expedientes: NO EJECUTADOS."
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$failed" -eq 0
+          python3 - "$results" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import collections, pathlib, re, sys
+
+          def read_tap(path):
+              rows = collections.Counter()
+              omitted = 0
+              output = path.read_text(encoding="utf-8").splitlines()
+              cases = 0
+              for line in output:
+                  row = re.fullmatch(r"(ok|not ok) ([1-9][0-9]*) - (.+)", line)
+                  if not row:
+                      continue
+                  status, _, name = row.groups()
+                  cases += 1
+                  if re.search(r"\s+#\s*(?:SKIP|TODO)\b", name, re.IGNORECASE):
+                      omitted += 1
+                      continue
+                  if status != "ok":
+                      raise ValueError(f"{path.stem}: prueba fallida")
+                  rows[name] += 1
+              plan = [int(m[1]) for line in output if (m := re.fullmatch(r"1\.\.([1-9][0-9]*)", line))]
+              if not rows or plan != [cases]:
+                  raise ValueError(f"{path.stem}: salida incompleta o sin pruebas aprobadas")
+              return rows, omitted
+
+          root = pathlib.Path(sys.argv[1])
+          baseline, base_omitted = read_tap(root / "base.tap")
+          candidate, candidate_omitted = read_tap(root / "candidate.tap")
+          missing = sum((baseline - candidate).values())
+          print(f"Base: {sum(baseline.values())} aprobadas, {base_omitted} omitidas o TODO.")
+          print(f"Candidato: {sum(candidate.values())} aprobadas, {candidate_omitted} omitidas o TODO.")
+          print(f"Pruebas de la base aprobadas que faltan como aprobadas en el candidato: {missing}.")
+          if missing or candidate_omitted > base_omitted:
+              raise SystemExit("Regresión: pérdida de pruebas aprobadas o aumento de omisiones.")
+          PY
