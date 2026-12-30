@@ -1,4 +1,5 @@
-# FABLE POLICÍA
+# FABLE JP
+Juzgados de Policía Local. Technical identifier: FABLE_POLICIA (retained for compatibility).
 Architecture: MEMORY_V2_PR39. Synthetic-only preflight scaffold.
 No independent storage or release path. The domain catalog is not verified legal evidence.
 Run from plugin-candidate/runtime: python -m unittest test_policia -v
