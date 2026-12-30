@@ -1,5 +1,6 @@
 {
   "domain": "FABLE_POLICIA",
+  "display_name": "FABLE JP",
   "architecture": "MEMORY_V2_PR39",
   "fail_closed": true,
   "synthetic_only": true,
