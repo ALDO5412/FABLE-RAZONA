@@ -1,0 +1,24 @@
+// Contrato sin I/O: cada bit representa un control declarado por el llamador.
+// 1 hechos, 2 derecho, 4 fuente primaria, 8 competencia, 16 plazo, 32 revision humana.
+@export("fable_constitucional_evaluar")
+pub fn evaluar(marcas: u32) -> u32 {
+    evaluar_controles(marcas)
+}
+
+fn evaluar_controles(marcas: u32) -> u32 {
+    if marcas & 1 == 0 { return 1 }
+    if marcas & 2 == 0 { return 2 }
+    if marcas & 4 == 0 { return 3 }
+    if marcas & 8 == 0 { return 4 }
+    if marcas & 16 == 0 { return 5 }
+    if marcas & 32 == 0 { return 6 }
+    0
+}
+
+test "sin fuente comprobada" {
+    assert evaluar(1 | 2 | 8 | 16 | 32) == 3
+}
+
+test "revision humana pendiente" {
+    assert evaluar(1 | 2 | 4 | 8 | 16) == 6
+}

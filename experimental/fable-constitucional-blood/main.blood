@@ -11,15 +11,21 @@ struct Caso {
 }
 
 fn estado(caso: Caso) -> str {
-    if caso.hechos.trim() == "" { return "[ND] Faltan hechos." }
-    if caso.derecho_invocado.trim() == "" { return "[ND] Falta derecho invocado." }
-    if caso.fuente_primaria.trim() == "" || !caso.fuente_verificada {
-        return "[ND] Falta fuente primaria comprobada."
-    }
-    if !caso.competencia_verificada { return "[ND] Falta comprobar competencia." }
-    if !caso.plazo_verificado { return "[ND] Falta comprobar plazo." }
-    if !caso.revision_humana { return "[I] Antecedentes completos; pendiente revision humana." }
-    "[V] Controles documentales confirmados; sin conclusion sobre procedencia."
+    let marcas: u32 = 0
+    if caso.hechos.trim() != "" { marcas |= 1 }
+    if caso.derecho_invocado.trim() != "" { marcas |= 2 }
+    if caso.fuente_primaria.trim() != "" && caso.fuente_verificada { marcas |= 4 }
+    if caso.competencia_verificada { marcas |= 8 }
+    if caso.plazo_verificado { marcas |= 16 }
+    if caso.revision_humana { marcas |= 32 }
+    let codigo = evaluar_controles(marcas)
+    if codigo == 1 { return "[ND] Faltan hechos." }
+    if codigo == 2 { return "[ND] Falta derecho invocado." }
+    if codigo == 3 { return "[ND] Falta fuente primaria comprobada." }
+    if codigo == 4 { return "[ND] Falta comprobar competencia." }
+    if codigo == 5 { return "[ND] Falta comprobar plazo." }
+    if codigo == 6 { return "[I] Antecedentes completos; pendiente revision humana." }
+    "[I] Controles declarados completos; sin conclusion sobre procedencia."
 }
 
 pub fn main() {

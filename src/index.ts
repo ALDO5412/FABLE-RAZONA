@@ -61,6 +61,10 @@ export default {
     if (url.pathname === "/api/tests/synthetic-memory") {
       return syntheticMemory(request, env);
     }
+    if (url.pathname === "/api/tests/constitucional") {
+      const { constitutionalSynthetic } = await import("./constitucional-synthetic.js");
+      return constitutionalSynthetic(request, env);
+    }
     if (url.pathname === "/api/diagnostics/d1" && request.method === "GET") {
       const diagnosis = await d1Diagnostics(env);
       return json(diagnosis, diagnosis.ok ? 200 : 503);

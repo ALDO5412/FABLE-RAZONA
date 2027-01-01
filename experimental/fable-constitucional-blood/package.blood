@@ -3,4 +3,5 @@ Package {
     entry: "fable_constitucional.main"
     caps: []
     test_caps: []
+    ffi: Ffi { symbols: ["fable_constitucional_evaluar"] }
 }
