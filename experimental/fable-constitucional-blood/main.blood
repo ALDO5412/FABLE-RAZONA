@@ -1,0 +1,62 @@
+// FABLE Constitucional: triage documental puro y sin acceso a expedientes.
+// Las referencias son identificadores aportados y verificados por una persona.
+struct Caso {
+    hechos: str
+    derecho_invocado: str
+    fuente_primaria: str
+    fuente_verificada: bool
+    competencia_verificada: bool
+    plazo_verificado: bool
+    revision_humana: bool
+}
+
+fn estado(caso: Caso) -> str {
+    if caso.hechos.trim() == "" { return "[ND] Faltan hechos." }
+    if caso.derecho_invocado.trim() == "" { return "[ND] Falta derecho invocado." }
+    if caso.fuente_primaria.trim() == "" || !caso.fuente_verificada {
+        return "[ND] Falta fuente primaria comprobada."
+    }
+    if !caso.competencia_verificada { return "[ND] Falta comprobar competencia." }
+    if !caso.plazo_verificado { return "[ND] Falta comprobar plazo." }
+    if !caso.revision_humana { return "[I] Antecedentes completos; pendiente revision humana." }
+    "[V] Controles documentales confirmados; sin conclusion sobre procedencia."
+}
+
+pub fn main() {
+    let caso = Caso {
+        hechos: "Antecedentes sinteticos"
+        derecho_invocado: "Derecho invocado por el usuario"
+        fuente_primaria: "Referencia por verificar"
+        fuente_verificada: false
+        competencia_verificada: false
+        plazo_verificado: false
+        revision_humana: false
+    }
+    assert estado(caso) == "[ND] Falta fuente primaria comprobada."
+}
+
+test "no valida fuente sin comprobacion" {
+    let caso = Caso {
+        hechos: "Hechos sinteticos"
+        derecho_invocado: "Derecho A"
+        fuente_primaria: "Documento A"
+        fuente_verificada: false
+        competencia_verificada: true
+        plazo_verificado: true
+        revision_humana: true
+    }
+    assert estado(caso) == "[ND] Falta fuente primaria comprobada."
+}
+
+test "requiere revision humana" {
+    let caso = Caso {
+        hechos: "Hechos sinteticos"
+        derecho_invocado: "Derecho A"
+        fuente_primaria: "Documento A"
+        fuente_verificada: true
+        competencia_verificada: true
+        plazo_verificado: true
+        revision_humana: false
+    }
+    assert estado(caso) == "[I] Antecedentes completos; pendiente revision humana."
+}
