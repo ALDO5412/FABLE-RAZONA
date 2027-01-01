@@ -3,6 +3,8 @@ import { PROJECT_MEMORY, memoryStatus } from "./project-memory.js";
 import { handleGoogleDrive } from "./google-drive.js";
 import { d1Diagnostics } from "./d1-diagnostics.js";
 import { syntheticMemory } from "./synthetic-memory.js";
+import { clasificarDeudor } from "./quiebra-legal.js";
+
 
 export interface Env {
   ACCESS_TEAM_DOMAIN?: string;
@@ -85,6 +87,26 @@ export default {
     if (url.pathname === "/api/analyze" && request.method === "POST") {
       return json({ok:false,error:"NOT_ENABLED",notice:"Requiere almacenamiento seguro, trazabilidad y autorización explícita."},503);
     }
+
+    // Ruta sintética de clasificación FQ-01 (solo datos de prueba, no habilita casos reales)
+    if (url.pathname === "/api/quiebra/clasificar" && request.method === "POST") {
+      try {
+        const body = await request.json() as Record<string, unknown>;
+        // Fuerza modo sintético: rechaza si no lleva marca explícita
+        if (body.synthetic !== true) {
+          return json({ok:false, error:"SYNTHETIC_ONLY", notice:"Solo se aceptan clasificaciones sintéticas."}, 400);
+        }
+        const result = clasificarDeudor({
+          isLegalEntity: typeof body.isLegalEntity === "boolean" ? body.isLegalEntity : undefined,
+          isNaturalPerson: typeof body.isNaturalPerson === "boolean" ? body.isNaturalPerson : undefined,
+          hasCommercialActivity: typeof body.hasCommercialActivity === "boolean" ? body.hasCommercialActivity : undefined,
+        });
+        return json({ok:true, ...result, readyForCases:false, certification:"NOT_GRANTED"});
+      } catch {
+        return json({ok:false, error:"INVALID_JSON"}, 400);
+      }
+    }
+
     return json({ok:false,error:"NOT_FOUND"},404);
   }
 };
