@@ -50,6 +50,24 @@ on:
         description: 'With qualification: run the synthetic multi-file self-correction suite instead of the single-edit fixture'
         type: boolean
         default: false
+      canonical_memory_probe_mode:
+        description: 'Canonical D1 continuity probe mode for qualification-memory'
+        type: choice
+        default: off
+        options:
+          - off
+          - write
+          - recover
+      canonical_memory_case_id:
+        description: 'Synthetic TEST-* case id for canonical D1 continuity probe'
+        type: string
+        required: false
+        default: 'TEST-CANONICAL-CONTINUITY-PR39'
+      canonical_expected_previous_run_id:
+        description: 'Expected previous run id for continuity recovery (recover mode only)'
+        type: string
+        required: false
+        default: ''
       audit_reviewed:
         description: 'Confirm selected excerpt contains no secrets, personal or real case data'
         type: boolean
@@ -1536,6 +1554,12 @@ jobs:
     env:
       WRANGLER_SEND_METRICS: 'false'
       CI: 'true'
+      CANONICAL_PROBE_MODE: ${{ inputs.canonical_memory_probe_mode }}
+      CANONICAL_PROBE_CASE_ID: ${{ inputs.canonical_memory_case_id }}
+      CANONICAL_EXPECTED_PREVIOUS_RUN_ID: ${{ inputs.canonical_expected_previous_run_id }}
+      CANONICAL_PROBE_STATE_ID: 'TEST-CANONICAL-CONTINUITY-STATE-0001'
+      CANONICAL_WORKER_NAME: 'fable-memory-v2-canonical'
+      CF_ACCOUNT_ID: '3543787b81dd7a1931a127706f3b1848'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -1561,6 +1585,16 @@ jobs:
           config=$(mktemp -d)
           trap 'rm -rf -- "$config"' EXIT
           XDG_CONFIG_HOME="$config" node test/qualification/engineer-memory.mjs
+      - name: Persist and recover synthetic marker on canonical D1 (independent-run continuity probe)
+        if: env.CANONICAL_PROBE_MODE != 'off'
+        env:
+          CF_AUDIT_TOKEN: ${{ secrets.FABLE_AUDIT_READONLY }}
+          STAGING_ACCESS_JWT: ${{ secrets.STAGING_ACCESS_JWT }}
+          D06_SIGNING_KEY: ${{ secrets.D06_SIGNING_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/fable-open/canonical_memory_probe.mjs
 
 
   qualification-commit:
