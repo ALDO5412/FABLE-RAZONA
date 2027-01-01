@@ -1,0 +1,6 @@
+Package {
+    name: "fable_constitucional"
+    entry: "fable_constitucional.main"
+    caps: []
+    test_caps: []
+}
