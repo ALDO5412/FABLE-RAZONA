@@ -9,6 +9,8 @@ import urllib.parse
 import urllib.request
 from hashlib import sha256
 
+from probe_utils import assert_true, fail, http_json, read_json, require_env, OPENER
+
 
 REQUIRED = (
     "CANONICAL_PROBE_MODE",
@@ -20,40 +22,8 @@ REQUIRED = (
 )
 
 
-def fail(code: str) -> None:
-    raise RuntimeError(code)
-
-
-def assert_true(condition: bool, code: str) -> None:
-    if not condition:
-        fail(code)
-
-
 def canonical(value) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-
-
-def read_json(response, limit=1_048_576):
-    raw = response.read(limit + 1)
-    assert_true(len(raw) <= limit, "RESPONSE_LIMIT")
-    if not raw:
-        return {}
-    return json.loads(raw.decode("utf-8"))
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
-
-
-OPENER = urllib.request.build_opener(NoRedirect())
-
-
-def http_json(url: str, method="GET", headers=None, body=None, timeout=15):
-    request = urllib.request.Request(url, method=method, headers=headers or {}, data=body)
-    with OPENER.open(request, timeout=timeout) as response:
-        payload = read_json(response)
-        return response.status, payload
 
 
 def parse_jwt(token: str):
@@ -276,7 +246,7 @@ def read_current(memory_url: str, env: dict, auth: dict, mode: str, run_id: str,
 def main() -> None:
     env = dict(os.environ)
     for name in REQUIRED:
-        assert_true(bool(env.get(name)), f"MISSING_{name}")
+        require_env(env, name)
 
     mode = env["CANONICAL_PROBE_MODE"]
     assert_true(mode in ("write", "recover"), "INVALID_CANONICAL_PROBE_MODE")

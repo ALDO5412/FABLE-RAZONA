@@ -3,16 +3,7 @@ import os
 import urllib.error
 import urllib.request
 
-
-def fail(code: str) -> None:
-    raise RuntimeError(code)
-
-
-def require_env(name: str) -> str:
-    value = os.environ.get(name, "")
-    if not value:
-        fail(f"MISSING_{name}")
-    return value
+from probe_utils import fail, require_env, read_json, OPENER
 
 
 def cf_api(path: str, token: str):
@@ -25,8 +16,8 @@ def cf_api(path: str, token: str):
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:
-            body = json.loads(response.read(2_097_152))
+        with OPENER.open(request, timeout=15) as response:
+            body = read_json(response, limit=2_097_152)
     except urllib.error.HTTPError as error:
         fail(f"CF_API_HTTP_{error.code}")
     if body.get("success") is not True:
@@ -35,8 +26,9 @@ def cf_api(path: str, token: str):
 
 
 def main() -> None:
-    token = require_env("CF_AUDIT_TOKEN")
-    account = require_env("CF_ACCOUNT_ID")
+    env = dict(os.environ)
+    token = require_env(env, "CF_AUDIT_TOKEN")
+    account = require_env(env, "CF_ACCOUNT_ID")
 
     token_info = cf_api("/user/tokens/verify", token)
     if token_info.get("status") != "active":
