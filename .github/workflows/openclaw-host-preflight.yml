@@ -64,10 +64,10 @@ on:
         required: false
         default: 'TEST-CANONICAL-CONTINUITY-PR39'
       canonical_memory_origin:
-        description: 'Canonical remote MEMORY_V2 origin (defaults to staging ingress)'
+        description: 'Canonical remote MEMORY_V2 origin (required when the probe is not off)'
         type: string
         required: false
-        default: 'https://fable-razona-staging.aldofloresp.workers.dev'
+        default: ''
       canonical_expected_previous_run_id:
         description: 'Expected previous run id for continuity recovery (recover mode only)'
         type: string
@@ -1564,8 +1564,6 @@ jobs:
       CANONICAL_MEMORY_ORIGIN: ${{ inputs.canonical_memory_origin }}
       CANONICAL_EXPECTED_PREVIOUS_RUN_ID: ${{ inputs.canonical_expected_previous_run_id }}
       CANONICAL_PROBE_STATE_ID: 'TEST-CANONICAL-CONTINUITY-STATE-0001'
-      CANONICAL_WORKER_NAME: 'fable-memory-v2-canonical'
-      CF_ACCOUNT_ID: '3543787b81dd7a1931a127706f3b1848'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -1594,11 +1592,8 @@ jobs:
       - name: Persist and recover synthetic marker on canonical D1 (independent-run continuity probe)
         if: env.CANONICAL_PROBE_MODE != 'off'
         env:
-          CF_AUDIT_TOKEN: ${{ secrets.FABLE_AUDIT_READONLY }}
           STAGING_ACCESS_JWT: ${{ secrets.STAGING_ACCESS_JWT }}
           D06_SIGNING_KEY: ${{ secrets.D06_SIGNING_KEY }}
-          ACCESS_CLIENT_ID: ${{ secrets.PYTHON_ACCESS_CLIENT_ID }}
-          ACCESS_CLIENT_SECRET: ${{ secrets.PYTHON_ACCESS_CLIENT_SECRET }}
         shell: bash
         run: |
           set -euo pipefail

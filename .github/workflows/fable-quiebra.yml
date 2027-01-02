@@ -1,0 +1,99 @@
+name: FABLE QUIEBRA - candidato aislado
+on:
+  push:
+    branches: [refactor/quiebra-canonical-reconciled]
+    paths:
+      - 'plugin-candidate/runtime/fable_runtime/quiebra.py'
+      - 'plugin-candidate/runtime/fable_runtime/core.py'
+      - 'plugin-candidate/runtime/fable_runtime/mediation.py'
+      - 'plugin-candidate/runtime/policy.json'
+      - 'plugin-candidate/runtime/smoke_quiebra_d06_image.py'
+      - 'd06-bridge-worker/Dockerfile.python'
+      - 'plugin-candidate/runtime/test_quiebra.py'
+      - '.github/workflows/fable-quiebra.yml'
+permissions:
+  contents: read
+jobs:
+  quiebra-local-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: plugin-candidate/runtime
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ejecutar pruebas especializadas y verificar cobertura
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 -V | tee quiebra-environment.log
+          git rev-parse HEAD | tee -a quiebra-environment.log
+          python3 -m unittest -v test_quiebra 2>&1 | tee quiebra-tests.log
+          python3 - <<'PY'
+          import re
+          import unittest
+          from pathlib import Path
+          import test_quiebra as t
+          from fable_runtime.quiebra import MODULES
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit(message)
+          require(len(MODULES) >= 31 and len(t.VECTORS) >= 22, "Coverage baseline reduced")
+          expected = {f"test_{m}_{v}" for m in MODULES for v in t.VECTORS}
+          require(len(expected) == len(MODULES) * len(t.VECTORS), "Duplicate test vectors")
+          log = Path("quiebra-tests.log").read_text()
+          passed = set(re.findall(r"^(test_\w+) \(test_quiebra\.ModuleTests\.\w+\) \.\.\. ok$", log, re.M))
+          require(expected <= passed, "Missing successful vectors: " + str(sorted(expected - passed)))
+          count = unittest.defaultTestLoader.loadTestsFromModule(t).countTestCases()
+          match = re.search(r"^Ran (\d+) tests? in ", log, re.M)
+          require(match is not None and int(match[1]) == count and count >= 700, "Test count mismatch or baseline reduced")
+          require(re.search(r"^OK$", log, re.M) is not None, "Suite not fully successful")
+          print(f"Coverage verified: {len(MODULES)} routes, {len(expected)} vectors, {count} tests")
+          PY
+      - name: Ejecutar regresiones jurídicas existentes y registrar hashes
+        if: always()
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 -m unittest -v test_legal_adversarial test_pjud_evidence test_policia 2>&1 | tee quiebra-regressions.log
+          grep -Eq '^Ran 20 tests? in ' quiebra-regressions.log
+          sha256sum fable_runtime/core.py fable_runtime/mediation.py fable_runtime/quiebra.py policy.json test_quiebra.py quiebra-*.log | tee quiebra-sha256.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fable-quiebra-local-evidence
+          path: plugin-candidate/runtime/quiebra-*.log
+          if-no-files-found: error
+
+  quiebra-python-image-test:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/refactor/quiebra-canonical-reconciled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Construir y ejecutar imagen candidata sin secretos productivos
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          image="quiebra-d06:${GITHUB_SHA}"
+          docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" -t "$image" -f d06-bridge-worker/Dockerfile.python .
+          docker image inspect --format '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}} {{.Config.User}}' "$image" > evidence/d06-image.txt
+          docker run --rm --network none --entrypoint python "$image" -c 'from fable_runtime import quiebra, mediation; import hashlib; assert len(quiebra.MODULES) == 31 and not quiebra.FABLE_QUIEBRA_READY_FOR_CASES; print(quiebra.SCHEMA, mediation.VERIFIER_VERSION, hashlib.sha256(mediation.POLICY_PATH.read_bytes()).hexdigest())' | tee -a evidence/d06-image.txt
+          export D06_TRANSPORT_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+          export D06_SIGNING_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+          docker run -d --rm --name d06-runtime --network none -e D06_BIND_HOST=127.0.0.1 -e D06_PORT=18788 \
+            --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+            --mount "type=bind,src=$PWD/plugin-candidate/runtime/test_quiebra.py,dst=/tmp/test_quiebra.py,readonly" \
+            --mount "type=bind,src=$PWD/plugin-candidate/runtime/smoke_quiebra_d06_image.py,dst=/tmp/smoke_quiebra_d06_image.py,readonly" \
+            --env D06_TRANSPORT_TOKEN --env D06_SIGNING_KEY \
+            -e D06_REVIEWER_KEY=quiebra-synthetic-reviewer-key "$image" >/dev/null
+          trap 'docker stop d06-runtime >/dev/null' EXIT
+          docker exec -e PYTHONPATH=/app/runtime d06-runtime python /tmp/smoke_quiebra_d06_image.py | tee evidence/d06-runtime.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: d06-quiebra-image-and-http-evidence
+          if-no-files-found: error
+          path: evidence/

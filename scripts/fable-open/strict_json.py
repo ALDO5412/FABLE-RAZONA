@@ -1,4 +1,5 @@
 import json
+import math
 from typing import Any
 
 MAX_JSON_DEPTH = 64
@@ -19,6 +20,13 @@ def _reject_duplicate_keys(pairs):
 
 def _reject_constant(value):
     raise StrictJSONError("NON_FINITE_JSON_NUMBER")
+
+
+def _finite_float(value):
+    number = float(value)
+    if not math.isfinite(number):
+        raise StrictJSONError("NON_FINITE_JSON_NUMBER")
+    return number
 
 
 def _check_depth(raw: str) -> None:
@@ -72,6 +80,7 @@ def strict_loads(raw: str) -> Any:
             raw,
             object_pairs_hook=_reject_duplicate_keys,
             parse_constant=_reject_constant,
+            parse_float=_finite_float,
         )
     except RecursionError:
         raise StrictJSONError("JSON_DEPTH_LIMIT") from None

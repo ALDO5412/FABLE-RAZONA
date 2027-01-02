@@ -5,7 +5,8 @@ const REQUIRED = [
   "CANONICAL_PROBE_MODE",
   "CANONICAL_PROBE_CASE_ID",
   "CANONICAL_PROBE_STATE_ID",
-  "CANONICAL_WORKER_NAME",
+  "CANONICAL_MEMORY_ORIGIN",
+  "STAGING_ACCESS_JWT",
   "D06_SIGNING_KEY",
   "GITHUB_RUN_ID",
 ];
@@ -23,7 +24,6 @@ const mode = env.CANONICAL_PROBE_MODE;
 assert(mode === "write" || mode === "recover", "INVALID_CANONICAL_PROBE_MODE");
 assert(/^TEST-[A-Z0-9_-]{4,60}$/.test(env.CANONICAL_PROBE_CASE_ID), "INVALID_CASE_ID");
 assert(/^TEST-[A-Z0-9_-]{4,60}$/.test(env.CANONICAL_PROBE_STATE_ID), "INVALID_STATE_ID");
-assert(/^[a-z0-9][a-z0-9-]{1,62}$/.test(env.CANONICAL_WORKER_NAME), "INVALID_WORKER_NAME");
 assert(Buffer.byteLength(env.D06_SIGNING_KEY) >= 32, "INVALID_SIGNING_KEY");
 if (mode === "recover") assert(/^[0-9]{5,20}$/.test(env.CANONICAL_EXPECTED_PREVIOUS_RUN_ID || ""), "MISSING_EXPECTED_PREVIOUS_RUN_ID");
 
@@ -41,83 +41,51 @@ const parseJwt = token => {
   return claims;
 };
 
-const normalizeOrigin = value => {
-  if (!value) return null;
-  const parsed = new URL(value);
-  assert(parsed.protocol === "https:", "CANONICAL_ORIGIN_PROTOCOL_INVALID");
-  assert(!parsed.username && !parsed.password && !parsed.search && !parsed.hash, "CANONICAL_ORIGIN_SHAPE_INVALID");
+// Only a single, explicit origin inside the owner's account receives the Access JWT.
+const ALLOWED_HOST_SUFFIX = ".aldofloresp.workers.dev";
+
+const resolveAuth = () => {
+  let claims;
+  try {
+    claims = parseJwt(env.STAGING_ACCESS_JWT);
+  } catch {
+    throw Error("MALFORMED_ACCESS_JWT");
+  }
+  // /v2/memory requires a user identity; service tokens carry an empty sub and no email.
+  assert(Number.isFinite(claims.exp) && claims.exp > now() + 60, "ACCESS_JWT_EXPIRED");
+  return {principalSub: claims.sub, jwt: env.STAGING_ACCESS_JWT};
+};
+
+const resolveOrigin = async jwt => {
+  const parsed = new URL(env.CANONICAL_MEMORY_ORIGIN);
+  assert(parsed.protocol === "https:" && parsed.hostname.endsWith(ALLOWED_HOST_SUFFIX)
+    && !parsed.port && !parsed.username && !parsed.password && !parsed.search && !parsed.hash
+    && parsed.pathname === "/", "CANONICAL_ORIGIN_NOT_ALLOWED");
+  let response;
+  try {
+    response = await fetch(`${parsed.origin}/healthz`, {
+      method: "GET",
+      headers: {"cf-access-token": jwt},
+      redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    throw Error("CANONICAL_WORKER_UNREACHABLE");
+  }
+  assert(response.status < 300 || response.status >= 400, "CANONICAL_ACCESS_REDIRECT");
+  assert(response.ok, `CANONICAL_HEALTH_HTTP_${response.status}`);
+  const body = await readJson(response);
+  // Only the MEMORY_V2 worker publishes readyForCases on /healthz.
+  assert(body?.ok === true && body?.readyForCases === false, "CANONICAL_HEALTH_CONTRACT_MISMATCH");
   return parsed.origin;
 };
 
-const workerRouteCandidates = workerName => {
-  const candidates = new Set();
-  const configured = normalizeOrigin(env.CANONICAL_MEMORY_ORIGIN);
-  if (configured) candidates.add(configured);
-  const staging = "fable-razona-staging.aldofloresp.workers.dev";
-  candidates.add(`https://${staging}`);
-  const suffix = staging.split(".").slice(1).join(".");
-  candidates.add(`https://${workerName}.${suffix}`);
-  candidates.add(`https://${workerName}.workers.dev`);
-  return [...candidates];
-};
-
-const resolveOrigin = async workerName => {
-  const candidates = workerRouteCandidates(workerName);
-  for (const origin of candidates) {
-    try {
-      const response = await fetch(`${origin}/healthz`, {
-        method: "GET",
-        redirect: "error",
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!response.ok) continue;
-      const body = await readJson(response);
-      if (body?.ok === true && body?.readyForCases === false) return origin;
-    } catch {}
-  }
-  throw Error("CANONICAL_WORKER_UNREACHABLE");
-};
-
-const getIdentityViaServiceToken = async origin => {
-  if (!env.ACCESS_CLIENT_ID && !env.ACCESS_CLIENT_SECRET) return null;
-  assert(Boolean(env.ACCESS_CLIENT_ID) === Boolean(env.ACCESS_CLIENT_SECRET), "ACCESS_SERVICE_TOKEN_INCOMPLETE");
-  const response = await fetch(`${origin}/cdn-cgi/access/get-identity`, {
-    method: "GET",
-    headers: {
-      "CF-Access-Client-Id": env.ACCESS_CLIENT_ID,
-      "CF-Access-Client-Secret": env.ACCESS_CLIENT_SECRET,
-    },
-    redirect: "error",
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok) return null;
-  const body = await readJson(response);
-  const source = body?.identity ?? body;
-  const principalSub = source?.sub ?? source?.user_uuid ?? source?.id ?? source?.uuid ?? null;
-  const jwt = body?.token ?? body?.jwt ?? source?.token ?? source?.jwt ?? null;
-  if (typeof principalSub !== "string" || principalSub.length === 0) return null;
-  return {principalSub, jwt: typeof jwt === "string" && jwt.length > 0 ? jwt : null};
-};
-
-const resolveAuth = async origin => {
-  if (env.STAGING_ACCESS_JWT) {
-    try {
-      const claims = parseJwt(env.STAGING_ACCESS_JWT);
-      if (Number.isFinite(claims.exp) && claims.exp > now() + 60) {
-        return {principalSub: claims.sub, jwt: env.STAGING_ACCESS_JWT};
-      }
-    } catch {}
-  }
-  const fallback = await getIdentityViaServiceToken(origin);
-  assert(fallback?.principalSub, "ACCESS_IDENTITY_UNAVAILABLE");
-  return fallback;
-};
 const runId = env.GITHUB_RUN_ID;
 const caseId = env.CANONICAL_PROBE_CASE_ID;
 const stateId = env.CANONICAL_PROBE_STATE_ID;
 
-const origin = await resolveOrigin(env.CANONICAL_WORKER_NAME);
-const auth = await resolveAuth(origin);
+const auth = resolveAuth();
+const origin = await resolveOrigin(auth.jwt);
 const principalSub = auth.principalSub;
 const memoryUrl = new URL("/v2/memory", origin);
 memoryUrl.searchParams.set("case_id", caseId);
@@ -148,11 +116,7 @@ const signAndFetch = async ({request, permissions}) => {
     signingKey: env.D06_SIGNING_KEY,
   });
   const headers = new Headers(request.headers);
-  if (auth.jwt) headers.set("cf-access-jwt-assertion", auth.jwt);
-  if (env.ACCESS_CLIENT_ID && env.ACCESS_CLIENT_SECRET) {
-    headers.set("CF-Access-Client-Id", env.ACCESS_CLIENT_ID);
-    headers.set("CF-Access-Client-Secret", env.ACCESS_CLIENT_SECRET);
-  }
+  headers.set("cf-access-token", auth.jwt);
   headers.set("x-fable-verification", JSON.stringify(token));
   return fetch(request.url, {
     method: request.method,

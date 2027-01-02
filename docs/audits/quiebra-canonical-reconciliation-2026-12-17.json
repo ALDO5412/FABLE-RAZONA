@@ -1,0 +1,60 @@
+{
+  "architecture": "MEMORY_V2_PR39",
+  "canonical_branch": "refactor/quiebra-canonical-reconciled",
+  "predecessor": "9a61753622fa2bf26b7821d4902590284bd9754f",
+  "history_retained": [
+    {
+      "branch": "specialization/fable-quiebra-pr39",
+      "sha": "1fbd0773ee4e8aa74f7d46123894fb2500732e23"
+    },
+    {
+      "branch": "fix/quiebra-contraste-material-v2",
+      "sha": "246ce9f398eeff860880e6ea7ffd1a0b2a1576e8"
+    },
+    {
+      "branch": "test/quiebra-pr39-acceptance",
+      "sha": "75c8615d0812aeadb62d2d1aafa16f734836e137"
+    },
+    {
+      "branch": "test/quiebra-d06-executive-acceptance",
+      "sha": "0c99e0da28fa00e2d50cd09abde2accf254d308c"
+    }
+  ],
+  "runtime_scope": "one canonical quiebra.py, unchanged core.py and mediation.py, exactly one material review",
+  "local_synthetic_tests": 720,
+  "remote_certification": "pending actual remote tests; CI image smoke is not deployed D06/Drive/D1 evidence",
+  "ready_for_cases": false,
+  "retirement": {
+    "status": "completed",
+    "deleted_branches": [
+      "specialization/fable-quiebra-pr39",
+      "fix/quiebra-contraste-material-v2",
+      "test/quiebra-pr39-acceptance",
+      "test/quiebra-d06-executive-acceptance"
+    ],
+    "verified_remaining_branches": [
+      "refactor/quiebra-canonical-reconciled"
+    ],
+    "historical_commits_reachable": true,
+    "pr53": "closed, not merged into production",
+    "previous_audit_uses_pinned_commit_shas": true
+  },
+  "certification": {
+    "tested_commit": "3c0c0b4b1d7ec92d5fef5a76996f16ae48bf70fc",
+    "github_actions_run": 50175182602,
+    "conclusion": "success",
+    "specialized_tests": 700,
+    "regression_tests": 20,
+    "routes": 31,
+    "vectors": 682,
+    "image_health": 200,
+    "anonymous": 401,
+    "authenticated_transport": 200,
+    "legal_without_provider": "FAIL (expected)",
+    "substantive_legal_acceptance": "NOT_TESTED",
+    "remote_render": "NOT_TESTED",
+    "deployed_render_commit": "a7c4a044e9df8f10b79a9f79786e6e266c2f322e",
+    "parity": "no: quiebra.py and mediation.py differ; deployed mediation also contains restricted synthetic Drive grant",
+    "billing": "USD 0 billable observed after run; USD 5.30 / 12 included; budget USD 0 hard block"
+  }
+}

@@ -40,6 +40,14 @@ class StrictJSON(unittest.TestCase):
         with self.assertRaisesRegex(StrictJSONError, "INVALID_UNICODE"):
             strict_loads(r'{"x":"\ud800"}')
 
+    def test_overflowing_numbers_rejected(self):
+        for raw in ("1e999", "-1e999", '{"x":1e999}', "[1e400]", "[" + "9" * 400 + ".0]"):
+            with self.subTest(raw=raw[:20]):
+                with self.assertRaisesRegex(StrictJSONError, "NON_FINITE_JSON_NUMBER"):
+                    strict_loads(raw)
+
+    def test_finite_limits_preserved(self):
+        self.assertEqual(strict_loads('[1e308,-1.5,0.0,12,"1e999"]'), [1e308, -1.5, 0.0, 12, "1e999"])
 
 if __name__ == "__main__":
     unittest.main()
