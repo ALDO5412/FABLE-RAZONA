@@ -1591,6 +1591,8 @@ jobs:
           CF_AUDIT_TOKEN: ${{ secrets.FABLE_AUDIT_READONLY }}
           STAGING_ACCESS_JWT: ${{ secrets.STAGING_ACCESS_JWT }}
           D06_SIGNING_KEY: ${{ secrets.D06_SIGNING_KEY }}
+          ACCESS_CLIENT_ID: ${{ secrets.PYTHON_ACCESS_CLIENT_ID }}
+          ACCESS_CLIENT_SECRET: ${{ secrets.PYTHON_ACCESS_CLIENT_SECRET }}
         shell: bash
         run: |
           set -euo pipefail

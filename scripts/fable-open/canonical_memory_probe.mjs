@@ -8,7 +8,6 @@ const REQUIRED = [
   "CANONICAL_WORKER_NAME",
   "CF_ACCOUNT_ID",
   "CF_AUDIT_TOKEN",
-  "STAGING_ACCESS_JWT",
   "D06_SIGNING_KEY",
   "GITHUB_RUN_ID",
 ];
@@ -41,7 +40,6 @@ const parseJwt = token => {
   assert(parts.length === 3, "MALFORMED_ACCESS_JWT");
   const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
   assert(typeof claims.sub === "string" && claims.sub.length > 0, "ACCESS_JWT_SUB_MISSING");
-  assert(Number.isFinite(claims.exp) && claims.exp > now() + 60, "ACCESS_JWT_EXPIRED");
   return claims;
 };
 
@@ -94,13 +92,47 @@ const resolveOrigin = async workerName => {
   throw Error("CANONICAL_WORKER_UNREACHABLE");
 };
 
-const claims = parseJwt(env.STAGING_ACCESS_JWT);
-const principalSub = claims.sub;
+const getIdentityViaServiceToken = async origin => {
+  if (!env.ACCESS_CLIENT_ID && !env.ACCESS_CLIENT_SECRET) return null;
+  assert(Boolean(env.ACCESS_CLIENT_ID) === Boolean(env.ACCESS_CLIENT_SECRET), "ACCESS_SERVICE_TOKEN_INCOMPLETE");
+  const response = await fetch(`${origin}/cdn-cgi/access/get-identity`, {
+    method: "GET",
+    headers: {
+      "CF-Access-Client-Id": env.ACCESS_CLIENT_ID,
+      "CF-Access-Client-Secret": env.ACCESS_CLIENT_SECRET,
+    },
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) return null;
+  const body = await readJson(response);
+  const source = body?.identity ?? body;
+  const principalSub = source?.sub ?? source?.user_uuid ?? source?.id ?? source?.uuid ?? null;
+  const jwt = body?.token ?? body?.jwt ?? source?.token ?? source?.jwt ?? null;
+  if (typeof principalSub !== "string" || principalSub.length === 0) return null;
+  return {principalSub, jwt: typeof jwt === "string" && jwt.length > 0 ? jwt : null};
+};
+
+const resolveAuth = async origin => {
+  if (env.STAGING_ACCESS_JWT) {
+    try {
+      const claims = parseJwt(env.STAGING_ACCESS_JWT);
+      if (Number.isFinite(claims.exp) && claims.exp > now() + 60) {
+        return {principalSub: claims.sub, jwt: env.STAGING_ACCESS_JWT};
+      }
+    } catch {}
+  }
+  const fallback = await getIdentityViaServiceToken(origin);
+  assert(fallback?.principalSub, "ACCESS_IDENTITY_UNAVAILABLE");
+  return fallback;
+};
 const runId = env.GITHUB_RUN_ID;
 const caseId = env.CANONICAL_PROBE_CASE_ID;
 const stateId = env.CANONICAL_PROBE_STATE_ID;
 
 const origin = await resolveOrigin(env.CANONICAL_WORKER_NAME);
+const auth = await resolveAuth(origin);
+const principalSub = auth.principalSub;
 const memoryUrl = new URL("/v2/memory", origin);
 memoryUrl.searchParams.set("case_id", caseId);
 memoryUrl.searchParams.set("state_id", stateId);
@@ -130,7 +162,11 @@ const signAndFetch = async ({request, permissions}) => {
     signingKey: env.D06_SIGNING_KEY,
   });
   const headers = new Headers(request.headers);
-  headers.set("cf-access-jwt-assertion", env.STAGING_ACCESS_JWT);
+  if (auth.jwt) headers.set("cf-access-jwt-assertion", auth.jwt);
+  if (env.ACCESS_CLIENT_ID && env.ACCESS_CLIENT_SECRET) {
+    headers.set("CF-Access-Client-Id", env.ACCESS_CLIENT_ID);
+    headers.set("CF-Access-Client-Secret", env.ACCESS_CLIENT_SECRET);
+  }
   headers.set("x-fable-verification", JSON.stringify(token));
   return fetch(request.url, {
     method: request.method,
