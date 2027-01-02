@@ -21,6 +21,16 @@ class AdapterTest(unittest.TestCase):
     def test_bad_candidate(self):
         with self.assertRaises(Rejected):
             qualify(payload("process.exit(0)"),node_test)
+    def test_schema_drifts_are_rejected(self):
+        extra=json.dumps({"cases":["zero","positive","negative"],"edit":{"path":"ledger.js","find":"n >= 0","replace":"n > 0"},"explanation":"Exclude zero, count positive numbers.","extra":True}).encode()
+        with self.assertRaises(Rejected):
+            qualify(extra,node_test)
+        bad_edit=json.dumps({"cases":["zero","positive","negative"],"edit":{"path":"ledger.js","find":"n >= 0","replace":"n > 0","extra":True},"explanation":"Exclude zero, count positive numbers."}).encode()
+        with self.assertRaises(Rejected):
+            qualify(bad_edit,node_test)
+    def test_invalid_json_rejected(self):
+        with self.assertRaises((Rejected, json.JSONDecodeError)):
+            qualify(b"{",node_test)
     def test_test_failure(self):
         with self.assertRaisesRegex(Rejected,"MEDIATOR_TEST_REJECTED"):
             qualify(payload(),lambda _:False)

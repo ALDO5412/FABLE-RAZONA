@@ -1591,10 +1591,17 @@ jobs:
           config=$(mktemp -d)
           trap 'rm -rf -- "$config"' EXIT
           XDG_CONFIG_HOME="$config" node test/qualification/engineer-memory.mjs
-      - name: Persist and recover synthetic marker on canonical D1 (independent-run continuity probe)
+      - name: Verify Cloudflare audit token capability (non-sensitive)
         if: env.CANONICAL_PROBE_MODE != 'off'
         env:
           CF_AUDIT_TOKEN: ${{ secrets.FABLE_AUDIT_READONLY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/fable-open/cf_audit_token_check.mjs
+      - name: Persist and recover synthetic marker on canonical D1 (independent-run continuity probe)
+        if: env.CANONICAL_PROBE_MODE != 'off'
+        env:
           STAGING_ACCESS_JWT: ${{ secrets.STAGING_ACCESS_JWT }}
           D06_SIGNING_KEY: ${{ secrets.D06_SIGNING_KEY }}
           ACCESS_CLIENT_ID: ${{ secrets.PYTHON_ACCESS_CLIENT_ID }}

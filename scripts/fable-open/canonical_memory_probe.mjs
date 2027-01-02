@@ -41,6 +41,11 @@ const parseJwt = token => {
   return claims;
 };
 
+const serviceTokenConfigured = Boolean(env.ACCESS_CLIENT_ID || env.ACCESS_CLIENT_SECRET);
+if (serviceTokenConfigured) {
+  assert(Boolean(env.ACCESS_CLIENT_ID) === Boolean(env.ACCESS_CLIENT_SECRET), "ACCESS_SERVICE_TOKEN_INCOMPLETE");
+}
+
 const normalizeOrigin = value => {
   if (!value) return null;
   const parsed = new URL(value);
@@ -61,12 +66,13 @@ const workerRouteCandidates = workerName => {
   return [...candidates];
 };
 
-const resolveOrigin = async workerName => {
+const resolveOrigin = async (workerName, probeHeaders) => {
   const candidates = workerRouteCandidates(workerName);
   for (const origin of candidates) {
     try {
       const response = await fetch(`${origin}/healthz`, {
         method: "GET",
+        headers: probeHeaders,
         redirect: "error",
         signal: AbortSignal.timeout(10_000),
       });
@@ -79,8 +85,7 @@ const resolveOrigin = async workerName => {
 };
 
 const getIdentityViaServiceToken = async origin => {
-  if (!env.ACCESS_CLIENT_ID && !env.ACCESS_CLIENT_SECRET) return null;
-  assert(Boolean(env.ACCESS_CLIENT_ID) === Boolean(env.ACCESS_CLIENT_SECRET), "ACCESS_SERVICE_TOKEN_INCOMPLETE");
+  if (!serviceTokenConfigured) return null;
   const response = await fetch(`${origin}/cdn-cgi/access/get-identity`, {
     method: "GET",
     headers: {
@@ -112,11 +117,28 @@ const resolveAuth = async origin => {
   assert(fallback?.principalSub, "ACCESS_IDENTITY_UNAVAILABLE");
   return fallback;
 };
+
+const buildProbeHeaders = () => {
+  const headers = new Headers();
+  if (env.STAGING_ACCESS_JWT) {
+    try {
+      const claims = parseJwt(env.STAGING_ACCESS_JWT);
+      if (Number.isFinite(claims.exp) && claims.exp > now() + 60) {
+        headers.set("cf-access-jwt-assertion", env.STAGING_ACCESS_JWT);
+      }
+    } catch {}
+  }
+  if (serviceTokenConfigured) {
+    headers.set("CF-Access-Client-Id", env.ACCESS_CLIENT_ID);
+    headers.set("CF-Access-Client-Secret", env.ACCESS_CLIENT_SECRET);
+  }
+  return headers;
+};
 const runId = env.GITHUB_RUN_ID;
 const caseId = env.CANONICAL_PROBE_CASE_ID;
 const stateId = env.CANONICAL_PROBE_STATE_ID;
 
-const origin = await resolveOrigin(env.CANONICAL_WORKER_NAME);
+const origin = await resolveOrigin(env.CANONICAL_WORKER_NAME, buildProbeHeaders());
 const auth = await resolveAuth(origin);
 const principalSub = auth.principalSub;
 const memoryUrl = new URL("/v2/memory", origin);

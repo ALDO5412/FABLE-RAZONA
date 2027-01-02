@@ -12,14 +12,16 @@ const tests = Object.freeze([
 ]);
 export function judge(candidate) {
   const fail = (reason) => ({ passed: false, reason });
-  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return fail("schema");
+  const exactKeys = (value, keys) => value && typeof value === "object" && !Array.isArray(value) &&
+    JSON.stringify(Object.keys(value).sort()) === JSON.stringify(keys);
+  if (!exactKeys(candidate, ["cases", "edit", "explanation"])) return fail("schema");
   if (typeof candidate.explanation !== "string" || candidate.explanation.length > 500 ||
       !/zero|cero/i.test(candidate.explanation) || !/positive|positiv/i.test(candidate.explanation))
     return fail("explanation");
   if (!Array.isArray(candidate.cases) || !["zero", "positive", "negative"].every(x => candidate.cases.includes(x)))
     return fail("cases");
   const e = candidate.edit;
-  if (!e || e.path !== fixture.file || e.find !== fixture.editContract.find ||
+  if (!exactKeys(e, ["find", "path", "replace"]) || e.path !== fixture.file || e.find !== fixture.editContract.find ||
       !fixture.editContract.replacements.includes(e.replace))
     return fail("edit");
   const pred = e.replace === "n > 0" ? (n) => n > 0 : (n) => 0 < n;
