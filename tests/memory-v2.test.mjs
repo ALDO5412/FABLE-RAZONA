@@ -328,3 +328,28 @@ test('legal D06 transaction: persisted PASS and FAIL, restart, replay, ACL and r
   console.log('LEGAL_PERSISTENCE_LOCAL_EVIDENCE',JSON.stringify({positive:positive.receipt.payload_sha256,negative:negative.receipt.payload_sha256,restart:true,replay:true,concurrency:true,rollback:true,transport:'SYNTHETIC'}));
  }finally{if(a)await a.dispose();if(b)await b.dispose();await rm(path,{recursive:true,force:true})}
 });
+
+
+test('AGENT canonical checkpoint: D06 mediated local D1 write, restart, read and isolation',async()=>{
+ const {checkpointCommand,recoverCheckpoint}=await import('../.test-build/memory-v2/agent-checkpoint.js');
+ const task={case_id:command.case_id,task_id:'TEST-TASK-0001',domains:['SUMARIOS'],max_attempts:2};
+ const cmd=await checkpointCommand(task,['PASS','RETRY'],'TEST-OP-AGENT-0001',0);
+ const path=await mkdtemp(join(tmpdir(),'fable-agent-restart-'));let a,b;
+ const guarded=p=>({...env(p),D06_VERIFIER:{fetch:async r=>fixtureDecision(await r.json())}});
+ const post=()=>new Request('https://test.invalid/v2/memory',{method:'POST',headers:{'content-type':'application/json','x-fable-verification':'fixture'},body:JSON.stringify(cmd)});
+ const get=()=>new Request('https://test.invalid/v2/memory?case_id='+cmd.case_id+'&state_id='+cmd.state_id,{headers:{'x-fable-verification':'fixture'}});
+ try{
+  a=await proxy(path);await seed(a.env.DB);
+  assert.equal((await fixtureRequest(post(),env(a),principal)).status,403);
+  assert.equal((await fixtureRequest(post(),guarded(a),second)).status,403);
+  const write=await fixtureRequest(post(),guarded(a),principal);assert.equal(write.status,200);
+  const written=await write.json();assert.equal(written.receipt.revision,1);
+  await a.dispose();a=null;b=await proxy(path);
+  assert.equal((await fixtureRequest(get(),env(b),principal)).status,403);
+  assert.equal((await fixtureRequest(get(),guarded(b),second)).status,403);
+  const read=await fixtureRequest(get(),guarded(b),principal);assert.equal(read.status,200);
+  const record=await read.json();assert.deepEqual(record.receipt,written.receipt);
+  const recovered=await recoverCheckpoint(task,record.value);assert.equal(recovered.phase,'ANALYZE');assert.equal(recovered.attempts,1);assert.equal(recovered.execution_authorized,false);
+  const replay=await fixtureRequest(post(),guarded(b),principal);assert.equal(replay.status,200);assert.equal((await replay.json()).replayed,true);
+ }finally{if(a)await a.dispose();if(b)await b.dispose();await rm(path,{recursive:true,force:true})}
+});

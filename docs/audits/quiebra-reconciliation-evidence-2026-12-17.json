@@ -1,0 +1,236 @@
+{
+  "schema": "FABLE_QUIEBRA_RECONCILIATION_EVIDENCE_V1",
+  "architecture": "MEMORY_V2_PR39",
+  "date": "2026-12-17",
+  "scope": "eight paths from four pinned revisions, not full tree",
+  "status": "RECONCILIATION_PENDING",
+  "reference_candidate": "0c99e0da28fa00e2d50cd09abde2accf254d308c",
+  "ready_for_cases": false,
+  "certification": "NOT_GRANTED",
+  "revisions": [
+    {
+      "branch": "specialization/fable-quiebra-pr39",
+      "commit": "1fbd0773ee4e8aa74f7d46123894fb2500732e23",
+      "role": "HISTORICAL_V1"
+    },
+    {
+      "branch": "fix/quiebra-contraste-material-v2",
+      "commit": "be9efd683641ed6e59cc5b9e6a8dd4b6e7812cf9",
+      "role": "DUPLICATE_CORE_NOT_FULL_TREE"
+    },
+    {
+      "branch": "test/quiebra-d06-executive-acceptance",
+      "commit": "0c99e0da28fa00e2d50cd09abde2accf254d308c",
+      "role": "REFERENCE_CANDIDATE_NOT_CERTIFIED"
+    },
+    {
+      "branch": "test/quiebra-pr39-acceptance",
+      "commit": "75c8615d0812aeadb62d2d1aafa16f734836e137",
+      "role": "PRESERVE_UNIQUE_ACCEPTANCE_CONTROLS"
+    }
+  ],
+  "files": [
+    {
+      "path": ".github/workflows/fable-quiebra.yml",
+      "versions": [
+        {
+          "blob_sha": "7645d701b970fa1c77c44ea38b0f883a6b1703b7",
+          "commits": [
+            "1fbd0773ee4e8aa74f7d46123894fb2500732e23"
+          ]
+        },
+        {
+          "blob_sha": "e0cb7114749d04b5d6321973fc0ed4eb43c4487d",
+          "commits": [
+            "be9efd683641ed6e59cc5b9e6a8dd4b6e7812cf9"
+          ]
+        },
+        {
+          "blob_sha": "29968c871bdeebab3ca7f3be5baf4f3f50058f0f",
+          "commits": [
+            "0c99e0da28fa00e2d50cd09abde2accf254d308c"
+          ]
+        },
+        {
+          "blob_sha": "cc677e8fb886e5c773dafea27f26e761b0ef18fa",
+          "commits": [
+            "75c8615d0812aeadb62d2d1aafa16f734836e137"
+          ]
+        }
+      ],
+      "unretrieved": []
+    },
+    {
+      "path": "docs/FABLE_QUIEBRA_CATALOGO_ORIGINAL.md",
+      "versions": [
+        {
+          "blob_sha": "43cf43065f08acb90092c8cf1c1f131cb1a7b397",
+          "commits": [
+            "1fbd0773ee4e8aa74f7d46123894fb2500732e23",
+            "be9efd683641ed6e59cc5b9e6a8dd4b6e7812cf9",
+            "0c99e0da28fa00e2d50cd09abde2accf254d308c",
+            "75c8615d0812aeadb62d2d1aafa16f734836e137"
+          ]
+        }
+      ],
+      "unretrieved": []
+    },
+    {
+      "path": "docs/FABLE_QUIEBRA_CONTRASTE_V2.md",
+      "versions": [
+        {
+          "blob_sha": "4ad2405600e8b452e905f0ef88ae455601608091",
+          "commits": [
+            "be9efd683641ed6e59cc5b9e6a8dd4b6e7812cf9",
+            "0c99e0da28fa00e2d50cd09abde2accf254d308c"
+          ]
+        },
+        {
+          "blob_sha": "a29f7609da3fc36e19f1545eff8742f151b12887",
+          "commits": [
+            "75c8615d0812aeadb62d2d1aafa16f734836e137"
+          ]
+        }
+      ],
+      "unretrieved": [
+        "1fbd0773ee4e8aa74f7d46123894fb2500732e23"
+      ]
+    },
+    {
+      "path": "docs/FABLE_QUIEBRA_PR39.md",
+      "versions": [
+        {
+          "blob_sha": "fed231a44179a20cce471677011d7f7d2f722b09",
+          "commits": [
+            "1fbd0773ee4e8aa74f7d46123894fb2500732e23",
+            "be9efd683641ed6e59cc5b9e6a8dd4b6e7812cf9",
+            "0c99e0da28fa00e2d50cd09abde2accf254d308c",
+            "75c8615d0812aeadb62d2d1aafa16f734836e137"
+          ]
+        }
+      ],
+      "unretrieved": []
+    },
+    {
+      "path": "docs/FABLE_QUIEBRA_VALIDACION_2026-12-03.md",
+      "versions": [
+        {
+          "blob_sha": "40156649b046e0fc46f763e0d7a659951006ac51",
+          "commits": [
+            "1fbd0773ee4e8aa74f7d46123894fb2500732e23",
+            "be9efd683641ed6e59cc5b9e6a8dd4b6e7812cf9",
+            "0c99e0da28fa00e2d50cd09abde2accf254d308c",
+            "75c8615d0812aeadb62d2d1aafa16f734836e137"
+          ]
+        }
+      ],
+      "unretrieved": []
+    },
+    {
+      "path": "plugin-candidate/runtime/fable_runtime/core.py",
+      "versions": [
+        {
+          "blob_sha": "894bcbcb769f9bb2f3b974c97c38fa3e8e1eb81d",
+          "commits": [
+            "1fbd0773ee4e8aa74f7d46123894fb2500732e23",
+            "be9efd683641ed6e59cc5b9e6a8dd4b6e7812cf9",
+            "0c99e0da28fa00e2d50cd09abde2accf254d308c",
+            "75c8615d0812aeadb62d2d1aafa16f734836e137"
+          ]
+        }
+      ],
+      "unretrieved": []
+    },
+    {
+      "path": "plugin-candidate/runtime/fable_runtime/quiebra.py",
+      "versions": [
+        {
+          "blob_sha": "556dd8b71f1bf52ea9b5498cd7601ef5b2f1c041",
+          "commits": [
+            "1fbd0773ee4e8aa74f7d46123894fb2500732e23"
+          ]
+        },
+        {
+          "blob_sha": "3a54c8f3b338fb4840fd626c013486489e87a00b",
+          "commits": [
+            "be9efd683641ed6e59cc5b9e6a8dd4b6e7812cf9",
+            "0c99e0da28fa00e2d50cd09abde2accf254d308c"
+          ]
+        },
+        {
+          "blob_sha": "773f81d31ec62b371c6c0f5bd5fd1ec60c594b15",
+          "commits": [
+            "75c8615d0812aeadb62d2d1aafa16f734836e137"
+          ]
+        }
+      ],
+      "unretrieved": []
+    },
+    {
+      "path": "plugin-candidate/runtime/test_quiebra.py",
+      "versions": [
+        {
+          "blob_sha": "20a4d2d015b04cb99d2b92685df90ff49f311cea",
+          "commits": [
+            "1fbd0773ee4e8aa74f7d46123894fb2500732e23"
+          ]
+        },
+        {
+          "blob_sha": "290e488f0f12bee7510524e7ec0c721208e8a144",
+          "commits": [
+            "be9efd683641ed6e59cc5b9e6a8dd4b6e7812cf9",
+            "0c99e0da28fa00e2d50cd09abde2accf254d308c"
+          ]
+        },
+        {
+          "blob_sha": "55867ff90a7cb276dbe9c4b258fbbce8a2c5ebdf",
+          "commits": [
+            "75c8615d0812aeadb62d2d1aafa16f734836e137"
+          ]
+        }
+      ],
+      "unretrieved": []
+    }
+  ],
+  "metrics": {
+    "retrieved": 31,
+    "unique_blobs_by_path": 16,
+    "redundant_instances": 15
+  },
+  "unique_controls_to_preserve": [
+    {
+      "file": "plugin-candidate/runtime/fable_runtime/quiebra.py",
+      "acceptance_line": 123,
+      "control": "liquidacion_del_mandante_o_mandatario",
+      "canonical_status": "missing",
+      "severity": "HIGH"
+    },
+    {
+      "file": "plugin-candidate/runtime/test_quiebra.py",
+      "acceptance_lines": [
+        199,
+        205,
+        292
+      ],
+      "control": "exactly one material D06 review and missing mandate axis refusal",
+      "canonical_status": "weaker acceptance coverage",
+      "severity": "HIGH"
+    }
+  ],
+  "ci": {
+    "baseline_run": 49398854908,
+    "tests_passed": 719,
+    "active_audit_run": 50172663757,
+    "first_job_failure": "PILOT_RESOURCE_GATE_NOT_MET",
+    "inference_first_job": "NOT_EXECUTED"
+  },
+  "prohibitions": [
+    "delete historical branches",
+    "merge divergent revisions wholesale",
+    "relax resource gate",
+    "change production",
+    "repeat approved tests without material change",
+    "auto-correct before tool certification"
+  ],
+  "note": "Evidence manifest only; not an enforced runtime policy or certification."
+}
