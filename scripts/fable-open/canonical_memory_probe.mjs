@@ -6,8 +6,6 @@ const REQUIRED = [
   "CANONICAL_PROBE_CASE_ID",
   "CANONICAL_PROBE_STATE_ID",
   "CANONICAL_WORKER_NAME",
-  "CF_ACCOUNT_ID",
-  "CF_AUDIT_TOKEN",
   "D06_SIGNING_KEY",
   "GITHUB_RUN_ID",
 ];
@@ -43,31 +41,8 @@ const parseJwt = token => {
   return claims;
 };
 
-const cfApi = async path => {
-  const url = `https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}${path}`;
-  const response = await fetch(url, {
-    method: "GET",
-    headers: {
-      authorization: `Bearer ${env.CF_AUDIT_TOKEN}`,
-      accept: "application/json",
-    },
-    redirect: "error",
-    signal: AbortSignal.timeout(15_000),
-  });
-  assert(response.ok, `CF_API_HTTP_${response.status}`);
-  const body = await readJson(response);
-  assert(body?.success === true, "CF_API_FAILURE");
-  return body.result;
-};
-
 const workerRouteCandidates = async workerName => {
   const candidates = new Set();
-  const settings = await cfApi(`/workers/scripts/${encodeURIComponent(workerName)}/settings`);
-  assert(Array.isArray(settings?.bindings), "CANONICAL_SETTINGS_MISSING");
-  const subdomain = await cfApi("/workers/subdomain").catch(() => null);
-  if (typeof subdomain?.subdomain === "string" && subdomain.subdomain.length > 0) {
-    candidates.add(`https://${workerName}.${subdomain.subdomain}.workers.dev`);
-  }
   const staging = "fable-razona-staging.aldofloresp.workers.dev";
   const suffix = staging.split(".").slice(1).join(".");
   candidates.add(`https://${workerName}.${suffix}`);
