@@ -63,6 +63,11 @@ on:
         type: string
         required: false
         default: 'TEST-CANONICAL-CONTINUITY-PR39'
+      canonical_memory_origin:
+        description: 'Canonical remote MEMORY_V2 origin (defaults to staging ingress)'
+        type: string
+        required: false
+        default: 'https://fable-razona-staging.aldofloresp.workers.dev'
       canonical_expected_previous_run_id:
         description: 'Expected previous run id for continuity recovery (recover mode only)'
         type: string
@@ -1556,6 +1561,7 @@ jobs:
       CI: 'true'
       CANONICAL_PROBE_MODE: ${{ inputs.canonical_memory_probe_mode }}
       CANONICAL_PROBE_CASE_ID: ${{ inputs.canonical_memory_case_id }}
+      CANONICAL_MEMORY_ORIGIN: ${{ inputs.canonical_memory_origin }}
       CANONICAL_EXPECTED_PREVIOUS_RUN_ID: ${{ inputs.canonical_expected_previous_run_id }}
       CANONICAL_PROBE_STATE_ID: 'TEST-CANONICAL-CONTINUITY-STATE-0001'
       CANONICAL_WORKER_NAME: 'fable-memory-v2-canonical'

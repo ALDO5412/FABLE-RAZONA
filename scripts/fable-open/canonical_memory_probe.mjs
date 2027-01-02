@@ -41,9 +41,20 @@ const parseJwt = token => {
   return claims;
 };
 
-const workerRouteCandidates = async workerName => {
+const normalizeOrigin = value => {
+  if (!value) return null;
+  const parsed = new URL(value);
+  assert(parsed.protocol === "https:", "CANONICAL_ORIGIN_PROTOCOL_INVALID");
+  assert(!parsed.username && !parsed.password && !parsed.search && !parsed.hash, "CANONICAL_ORIGIN_SHAPE_INVALID");
+  return parsed.origin;
+};
+
+const workerRouteCandidates = workerName => {
   const candidates = new Set();
+  const configured = normalizeOrigin(env.CANONICAL_MEMORY_ORIGIN);
+  if (configured) candidates.add(configured);
   const staging = "fable-razona-staging.aldofloresp.workers.dev";
+  candidates.add(`https://${staging}`);
   const suffix = staging.split(".").slice(1).join(".");
   candidates.add(`https://${workerName}.${suffix}`);
   candidates.add(`https://${workerName}.workers.dev`);
@@ -51,7 +62,7 @@ const workerRouteCandidates = async workerName => {
 };
 
 const resolveOrigin = async workerName => {
-  const candidates = await workerRouteCandidates(workerName);
+  const candidates = workerRouteCandidates(workerName);
   for (const origin of candidates) {
     try {
       const response = await fetch(`${origin}/healthz`, {
